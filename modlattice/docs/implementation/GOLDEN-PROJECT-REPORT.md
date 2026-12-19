@@ -255,3 +255,13 @@ rm -rf /tmp/taskflow-golden && cargo run -q -p taskflow --bin taskflow-golden-pr
 echo $?                                                 # 期望 0；目录内 repo.db + content/
 python3 scripts/deps-check.py                            # 期望末行含「taskflow 无反向依赖」
 ```
+
+两次门禁实测（上述命令均在 `modlattice/` 下执行）：
+
+| HEAD | `check.sh` | 用例 | 日志 | 备注 |
+|---|---|---|---|---|
+| `b99378a`（代码收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** / 0 条代码或 doc 告警 | 1222 行 | 即 `F7-evidence.md` 的 `commit_id`/`execution_id` 来源 |
+| `0e76942`（docs 收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1226 行 | 本轮仅改 markdown，数字逐项不变 → 证据不因文档提交而漂移 |
+
+日志里出现的 7 处 `warning` 字样均为环境侧提示（`~/.cargo/config` 路径弃用）与
+`check.sh` 自身的步骤标题，**不是**代码/文档告警（按此区分计 0 告警）。
