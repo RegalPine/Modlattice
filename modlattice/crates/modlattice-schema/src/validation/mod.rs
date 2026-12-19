@@ -1,7 +1,36 @@
-//! 验证结果词表（MLT-IMPL-05 §9.2）。
+//! 验证（MLT-IMPL-05 §7.2 / §9）。
 //!
-//! 本模块只冻结**跨层稳定词表**与「未执行的检查不得记为通过」这一不变式；
-//! 四层规则引擎（Syntax / Structural / Semantic / Reference）在 F4 落地。
+//! ## 本模块的四层（§9.1）
+//!
+//! `Syntax / Structural / Semantic / Reference` 由 [`engine::ValidationEngine`] 依次执行，
+//! 并把**每一层的执行状态**单独记入 [`validation_result::ValidationResult`]。
+//! §9.1 的两条禁令在此落为可测性质：
+//!
+//! 1. 「验证结果必须明确每一类验证的执行状态」——`layer_results` 恒定四条；
+//! 2. 「不能因结构验证通过就宣称模型有效」——整体 `status` 由四层聚合得出，
+//!    任一非 `Passed` 都会把整体拉下 `Passed`。
+//!
+//! ## 已冻结的稳定词表
+//!
+//! [`Severity`] 与 [`ValidationStatus`] 是跨层词表（进持久化列值与对外契约），
+//! 先于引擎冻结；「未执行的检查不得记为通过」这条不变式由 [`ValidationStatus::is_passed`] 表达。
+
+mod engine;
+mod rule;
+mod validation_issue;
+mod validation_result;
+mod validator;
+
+pub use engine::{ValidationEngine, ValidationRequest};
+pub use rule::{
+    EvaluationStrategy, RuleType, ValidationLayer, ValidationRule, ValidationRuleImplementation,
+    ValidationRuleSet, rule_fn,
+};
+pub use validation_issue::{IssueLocation, ValidationIssue};
+pub use validation_result::{LayerResult, ValidationResult, ValidationResultBuilder};
+pub use validator::{
+    JsonSchemaValidator, SchemaValidator, StructuralFailure, normalize_instance_path,
+};
 
 use serde::{Deserialize, Serialize};
 

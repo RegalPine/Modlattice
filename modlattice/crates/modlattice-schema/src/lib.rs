@@ -1,31 +1,132 @@
 //! # modlattice-schema
 //!
-//! Schema 与模型运行时（MLT-IMPL-05 / MLT-ARCH-004）。
+//! Schema 定义与模型运行时（MLT-IMPL-05 / MLT-ARCH-004，组件归属见 MLT-ADR-018）。
 //!
 //! ## 职责
 //!
-//! 按 ADR-018 的裁决，Schema **定义**与 Loader/Parser/Resolver/Validation/Serialization
-//! 五类**运行时执行组件**全部落在本 crate，以模块而非 crate 达成「定义与执行机制分离」：
+//! 定义 Schema 契约的**结构、类型、解析、验证、序列化与兼容性判定**，并保证六条
+//! 纪律在类型层与构造期成立：定义五态生命周期且发布必经 VALIDATING（§4.2/§4.3）、
+//! 类型系统以 IMPL-05 §5.1 十类为 P0 且表外类型显式拒绝（§5.1 + ADR-018）、
+//! 解析五阶段逐一留痕且「解析成功 ≠ 验证通过」（§7.1）、四层验证齐备且
+//! 「未执行的检查不得记为通过」（§9）、Schema 引用解析确定性且禁止默认回退
+//! （§6.2）、兼容性四值中 UNKNOWN 不视为兼容且迁移只产新修订（§11）。
 //!
-//! - `validation`：验证结果词表（已落地）。
-//! - `definition` / `types` / `resolver` / `parser` / `serialization`：F4 落地。
-//!   `serialization` 复用 `modlattice-kernel` 的 canonical 口径，不另建摘要实现（ADR-017）。
+//! ## 模块地图（ADR-018：以模块而非 crate 达成关注点分离）
+//!
+//! | 模块 | 权威条款 | 职责 |
+//! |---|---|---|
+//! | [`definition`] | §4 | Schema 定义聚合与五态生命周期 |
+//! | [`types`] | §5 | 十类类型、字段、关系、约束、扩展与类型注册表 |
+//! | [`loader`] | §6.1 | 文档 → 定义（三不职责，结果恒 `DRAFT`） |
+//! | [`resolver`] | §6.2 / §7.2 / §8 | Schema 引用解析、六类类型识别、引用五问 |
+//! | [`parser`] | §7.1 | 模型解析五阶段（解析成功 ≠ 验证通过） |
+//! | [`validation`] | §9 | 四层验证引擎、结构化结果、规则要素、引擎端口 |
+//! | [`serialization`] | §10 | 契约文档与规范化摘要（复用 kernel，ADR-017） |
+//! | [`compatibility`] | §11 | 兼容性四值判定与迁移（产新修订，不覆盖原修订） |
+//! | [`error`] | §13 | 失败分类与稳定码（对齐 MLT-14-01 §9.3） |
 //!
 //! ## 非职责
 //!
-//! `modlattice-runtime` 只做装配，不承载本 crate 的任何业务语义（ADR-018 §Decision 2）；
-//! 本 crate 不依赖 SQLite、CLI（MLT-IMPL-02 §5.2）。
+//! - **不做持久化**：本 crate 无 SQLite/仓库依赖（MLT-IMPL-02 §5.2 禁项），加载器与
+//!   解析器都不触发事务；存取归 `modlattice-repository`（F5）。
+//! - **不做装配**：`modlattice-runtime` 只承载装配与 Handler 解析，任何验证/解析/
+//!   序列化语义都留在本 crate（ADR-018 §Decision 2，由
+//!   `modlattice-runtime/tests/architecture.rs` 断言锁定）。
+//! - **不做权限判定**：引用解析只区分「不存在」与「无权访问」两种结论，授权事实由
+//!   上层提供（F6 的授权钩子）。
+//!
+//! ## 词表口径（阶段 1 决策，随 ADR-018 归档）
+//!
+//! - **契约 JSON 键名一律 camelCase**，并用 `deny_unknown_fields` 关闭未知字段。
+//!   IMPL-05 未给出任何 JSON 样例，而错误定位路径已全线使用 camelCase
+//!   （`$.typeDefinitions` / `$.jsonSchema` / `$.extensionDefinitions`）；
+//!   再让文档键名走 snake_case 会让「同一条路径的两种写法」并存。枚举值沿用
+//!   `camelCase`（类型键等）与 `SCREAMING_SNAKE_CASE`（状态、结论、阶段）。
+//! - **不建第二套引用词表**：`SchemaId` / `SchemaReference` / `SchemaVersion` /
+//!   `ModelTypeKey` / `ModelReference` 全部复用 `modlattice-model`（F3 已 VERIFIED），
+//!   这是 MLT-IMPL-02 §5.2 允许 `schema → model` 边的唯一语义理由。
+//! - **文本规则是第二份实现**（见 `text.rs` 的模块文档）：model 侧同名规则为
+//!   `pub(crate)`，kernel 不承载文本规则；一致性由
+//!   `tests/text_rules_do_not_drift_between_model_and_schema.rs` 锁定，
+//!   「正式上移到 kernel」登记为阶段 2 收口项。
 //!
 //! ## 类型系统 interim 口径
 //!
-//! 阶段 1 的 P0 类型集合为 MLT-IMPL-05 §5.1 十类；MLT-ARCH-004 §5.2/§5.4/§5.6 与
-//! MLT-04-03 的其余口径**显式登记为未覆盖缺口**，不得写成已具备（ADR-018 §Decision 3、
-//! RISK-LEDGER R-4）。
+//! 阶段 1 的 P0 类型集合为 MLT-IMPL-05 §5.1 十类（[`PrimitiveType`]）；
+//! MLT-ARCH-004 §5.2 的 Number/Duration/Identifier/URI、§5.4 的 List/Set/Map、
+//! §5.6 的 Domain Type 与 MLT-04-03 的 Record/Union/Optional
+//! **显式登记为未覆盖缺口**，不实现、不写成已具备（ADR-018 §Decision 3、
+//! RISK-LEDGER R-4）。可扩展性由 [`TypeRegistry`] 与 [`TypeRef::Named`] 承担：
+//! 具名类型经注册表解析，新增类型不改核心运行时（§16 第 11 条）。
 
+pub mod compatibility;
+pub mod definition;
+pub mod error;
+pub mod loader;
+pub mod parser;
+pub mod resolver;
+pub mod serialization;
+pub mod types;
 pub mod validation;
+
+pub(crate) mod text;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-schema";
 
-// 公共 API 显式收口（MLT-IMPL-02 §15）。
-pub use validation::{Severity, ValidationStatus};
+// ---------------------------------------------------------------------------
+// 公共 API 显式收口（MLT-IMPL-02 §15）：按模块分组，只导出上层真正需要的名字。
+// ---------------------------------------------------------------------------
+
+// —— 跨层复用的身份与引用（复用 model 词表，见模块文档「词表口径」）——
+pub use modlattice_kernel::{ContentDigest, ModelId, RevisionId, SchemaId, Timestamp};
+pub use modlattice_model::{ModelReference, SchemaReference, SchemaVersion};
+
+// —— 定义与生命周期 ——
+pub use definition::{
+    JSON_SCHEMA_DIALECT, SchemaDefinition, SchemaIdentity, SchemaMetadata, SchemaName, SchemaStatus,
+};
+
+// —— 类型系统 ——
+pub use types::{
+    ConstraintDefinition, ConstraintKey, ConstraintKind, ConstraintTarget, ExtensionDefinition,
+    ExtensionKey, ExtensionPayload, FIELD_NAMESPACE, FieldDefinition, FieldIdentity, FieldKey,
+    MachineCheckable, PrimitiveType, RelationshipCardinality, RelationshipDefinition,
+    RelationshipDefinitionBuilder, RelationshipKey, RelationshipKind, RuleIdentity, TypeDefinition,
+    TypeKey, TypeRef, TypeRegistry,
+};
+
+// —— 加载 ——
+pub use loader::{LoadedSchema, MAX_SOURCE_BYTES, SchemaLoader};
+
+// —— 解析与解析器 ——
+pub use parser::{ModelParser, ParseBinding, ParseStage, ParsedModel, StageOutcome, StageRecord};
+pub use resolver::{
+    DirectoryEntry, DirectoryReferenceResolver, FORBIDDEN_LATEST, InMemorySchemaResolver,
+    ParsedReference, ReferenceKind, ReferenceOutcome, ReferenceProblem, ReferenceRequest,
+    ReferenceResolver, ResolvedTarget, SchemaResolver, TypeResolver, TypeRule, TypeRules,
+    collect_reference_candidates, is_reference_text, parse_reference,
+};
+
+// —— 验证 ——
+pub use validation::{
+    EvaluationStrategy, IssueLocation, JsonSchemaValidator, LayerResult, RuleType, SchemaValidator,
+    Severity, StructuralFailure, ValidationEngine, ValidationIssue, ValidationLayer,
+    ValidationRequest, ValidationResult, ValidationResultBuilder, ValidationRule,
+    ValidationRuleImplementation, ValidationRuleSet, ValidationStatus, normalize_instance_path,
+    rule_fn,
+};
+
+// —— 序列化与契约 ——
+pub use serialization::{
+    SchemaContract, canonical_contract_text, contract_digest, contract_of, instance_digest,
+};
+
+// —— 兼容性与迁移 ——
+pub use compatibility::{
+    ChangeAspect, ChangeEffect, CompatibilityAssessment, CompatibilityLevel, MigrationOutcome,
+    MigrationPlan, SchemaChange, assess,
+};
+
+// —— 错误 ——
+pub use error::{SchemaFailure, SchemaResult};

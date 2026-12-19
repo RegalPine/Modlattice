@@ -323,19 +323,34 @@ fn public_api_is_curated_at_crate_root() {
 }
 
 /// Schema/Model 运行时执行组件不得回流到 runtime（ADR-018 §Decision 2）。
+///
+/// 双向都锁：一面禁止 runtime 里有这些目录，一面要求 `modlattice-schema`
+/// 里确实存在它们——否则「全部落 schema」只是一句空话。
 #[test]
 fn runtime_does_not_host_schema_execution_components() {
     let dir = workspace_root().join("crates").join("modlattice-runtime");
-    for banned_dir in [
+    let modules = [
+        "definition",
+        "types",
         "loader",
         "parser",
         "resolver",
         "validation",
         "serialization",
-    ] {
+        "compatibility",
+    ];
+    for banned_dir in modules {
         assert!(
             !dir.join("src").join(banned_dir).exists(),
             "modlattice-runtime/src/{banned_dir} 不应存在：Schema 执行组件归 modlattice-schema（ADR-018）"
+        );
+    }
+    let schema_dir = workspace_root().join("crates").join("modlattice-schema");
+    for module in modules {
+        assert!(
+            schema_dir.join("src").join(module).exists()
+                || schema_dir.join("src").join(format!("{module}.rs")).exists(),
+            "modlattice-schema 缺少 {module} 模块：ADR-018 把执行组件全部判给了 schema crate"
         );
     }
     let lib_text = fs::read_to_string(dir.join("src").join("lib.rs")).unwrap();
@@ -343,6 +358,118 @@ fn runtime_does_not_host_schema_execution_components() {
         lib_text.contains("纯装配层"),
         "modlattice-runtime 必须在文档中声明自身为装配层（MLT-IMPL-02 §4.8）"
     );
+}
+
+/// Schema 侧词表不得与模型生命周期、执行状态互相顶替（ADR-018 口径 9）。
+///
+/// 三个生命周期词表存在**合法的字符串交集**（Schema 五态是 Model 六态的子集），
+/// 所以上一轮的「全互斥」断言不成立。本文件按可断言的口径做四件事：
+/// 1. Schema 生命周期不含 `VALID`——模型有「已验证」态，Schema 没有，混用会把
+///    「已验证」读成「已发布」；
+/// 2. 验证结论四值不泄漏进任何生命周期词表；
+/// 3. 执行十一态与两个生命周期词表零交集；
+/// 4. schema crate 源码不出现执行状态字面量（反向：模型层不出现 Schema 专有态）。
+#[test]
+fn schema_vocabularies_stay_separate_from_model_and_execution() {
+    use modlattice_capability::status::ExecutionStatus;
+    use modlattice_model::ModelStatus;
+    use modlattice_schema::{SchemaStatus, ValidationStatus};
+
+    let schema_lifecycle: BTreeSet<&str> = SchemaStatus::ALL
+        .iter()
+        .copied()
+        .map(SchemaStatus::as_str)
+        .collect();
+    assert_eq!(
+        schema_lifecycle.len(),
+        5,
+        "Schema 生命周期必须是 IMPL-05 §4.2 的五态"
+    );
+    assert!(
+        !schema_lifecycle.contains("VALID"),
+        "Schema 生命周期不得引入 VALID：那是模型资产的状态（IMPL-04 §12），不是 Schema 定义的"
+    );
+
+    let model_lifecycle: BTreeSet<&str> = ModelStatus::ALL
+        .iter()
+        .copied()
+        .map(ModelStatus::as_str)
+        .collect();
+    // Schema 五态必须都能在模型词表里找到同名项**或**明确不存在——这里要锁的是
+    // 「Schema 不得自造第六个生命周期名」（同 POC-06「词表复用而非另造」纪律）。
+    let invented: Vec<&&str> = schema_lifecycle
+        .iter()
+        .filter(|name| !model_lifecycle.contains(*name))
+        .collect();
+    assert!(
+        invented.is_empty(),
+        "Schema 生命周期自造了模型词表没有的状态名：{invented:?}"
+    );
+
+    let conclusions: BTreeSet<&str> = [
+        ValidationStatus::Passed,
+        ValidationStatus::Failed,
+        ValidationStatus::Partial,
+        ValidationStatus::NotExecuted,
+    ]
+    .iter()
+    .copied()
+    .map(ValidationStatus::as_str)
+    .collect();
+    assert_eq!(conclusions.len(), 4, "验证结论必须是 §9.2 的四值");
+    for name in &conclusions {
+        assert!(
+            !schema_lifecycle.contains(name),
+            "结论 {name} 泄漏进了 Schema 生命周期"
+        );
+        assert!(
+            !model_lifecycle.contains(name),
+            "结论 {name} 泄漏进了模型生命周期"
+        );
+    }
+
+    let execution: BTreeSet<&str> = ExecutionStatus::ALL
+        .iter()
+        .copied()
+        .map(ExecutionStatus::as_str)
+        .collect();
+    assert_eq!(execution.len(), 11, "执行状态必须是 ARCH-014 §8.1 的十一态");
+    for name in &execution {
+        assert!(
+            !schema_lifecycle.contains(name),
+            "执行状态 {name} 泄漏进了 Schema 生命周期"
+        );
+    }
+    // 验证结论与执行状态之间**唯一**合法的文本重叠是 `FAILED`：一次执行可以失败，
+    // 一份验证结论也可以失败，但二者是不同类型（`ExecutionStatus` vs `ValidationStatus`），
+    // 不得互相赋值或转换。除这一个字面量外出现任何交集，都是词表越界。
+    let shared: Vec<&&str> = conclusions
+        .iter()
+        .filter(|name| execution.contains(*name))
+        .collect();
+    assert_eq!(
+        shared,
+        vec![&"FAILED"],
+        "验证结论与执行状态只允许共享 FAILED 一个字面量"
+    );
+
+    // 源码层面：schema crate 不得把执行态字面量写进去（防止两状态机烧成一团）。
+    // `FAILED` 除外——它同时是 `StageOutcome::Failed` 与 `ValidationStatus::Failed` 的
+    // 稳定串（三个不同类型共享一个合法重叠），扫它只会产生误报。
+    let schema_dir = workspace_root().join("crates").join("modlattice-schema");
+    for (path, text) in sources(&schema_dir) {
+        for name in &execution {
+            if *name == "FAILED" {
+                continue;
+            }
+            let needle = format!("\"{name}\"");
+            assert!(
+                !text.contains(&needle),
+                "{} 把执行状态 {name} 写进了 Schema 层（词表越界）",
+                path.display()
+            );
+        }
+    }
 }
 
 /// 生命周期词表与执行状态词表不得混用（MLT-IMPL-04 §12 / MLT-ARCH-014 §8.1）。

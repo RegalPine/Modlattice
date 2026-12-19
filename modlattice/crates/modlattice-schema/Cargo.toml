@@ -12,5 +12,10 @@ workspace = true
 
 [dependencies]
 modlattice-kernel = { path = "../modlattice-kernel" }
+# MLT-IMPL-02 §5.2 允许 `schema → model`（仅确有语义需要时）：本 crate 复用 F3 已建的
+# `SchemaReference` / `SchemaVersion` / `ModelReference`，不另建第二套引用词表（ADR-018）。
+modlattice-model = { path = "../modlattice-model" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# ADR-003：结构约束由 JSON Schema 2020-12 承载，引擎以 `SchemaValidator` trait 隔离，可整体替换。
+jsonschema = { workspace = true }
