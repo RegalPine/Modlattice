@@ -133,10 +133,16 @@ impl Golden {
 
     /// 建一个合法 Task 并交出它的资产身份与修订。
     fn create_task(&self, project_id: &str) -> Value {
+        self.create_named_task(project_id, "收口 Golden Project", "gp-task-create")
+    }
+
+    /// 建指定标题的 Task。幂等键必须由调用方给出不同值，否则同键不同输入会撞
+    /// GP-09b 的冲突路径而不是真的建出第二个资产。
+    fn create_named_task(&self, project_id: &str, title: &str, key: &str) -> Value {
         self.ok(
             "taskflow.task.create",
-            json!({"project_id": project_id, "title": "收口 Golden Project", "priority": "HIGH"}),
-            Some("gp-task-create"),
+            json!({"project_id": project_id, "title": title, "priority": "HIGH"}),
+            Some(key),
         )
     }
 
@@ -157,11 +163,14 @@ impl Golden {
     }
 
     /// 按类型列出模型资产的 status 文本（用于「有没有多出第二条副作用」的反证）。
+    ///
+    /// 幂等键随 `model_type` 变化：同一测试里对两种类型各查一次时共用一个键会撞
+    /// 「同键不同输入 = 冲突」的纪律（GP-09b），那会把一次正常反证变成误报。
     fn discover_statuses(&self, model_type: &str) -> Vec<String> {
         let output = self.ok(
             "model.discover",
             json!({"model_type": model_type}),
-            Some("gp-discover"),
+            Some(&format!("gp-discover-{model_type}")),
         );
         output
             .get("items")
@@ -333,10 +342,58 @@ fn gp_03_create_valid_task_succeeds_with_four_layers_passed() {
     );
 }
 
+/// REQ-018 / §3.3 第 1 条：一个 Project 可以承载多个 Task，彼此身份与引用独立。
+///
+/// 这条不是凑数：`taskflow.task.project_known` 与 `taskflow.task.project_binding` 的输入
+/// 都是「从真实仓库读出的项目事实」，若实现把项目—任务关系误做成 1:1（例如按
+/// `project_id` 复用同一份内容或同一资产），第二次创建就会暴露。BASE-04 §4.1 REQ-018
+/// 要求的关系基数在此落地，§11.4 的「项目和任务创建、查询」行也才完整。
+#[test]
+fn gp_03b_one_project_hosts_many_tasks() {
+    let fixture = Golden::new("gp03b");
+    let (project_id, project_model, project_revision) = fixture.create_project();
+    let first = fixture.create_named_task(&project_id, "第一条任务", "gp03b-task-a");
+    let second = fixture.create_named_task(&project_id, "第二条任务", "gp03b-task-b");
+    assert_ne!(
+        string(&first, "task_id"),
+        string(&second, "task_id"),
+        "同一项目下的两个任务必须有两个业务身份（REQ-018）"
+    );
+    assert_ne!(
+        string(&first, "model_id"),
+        string(&second, "model_id"),
+        "业务身份不同，承载它们的模型资产也必须不同（§4.2 两个身份不得混用）"
+    );
+    for task in [&first, &second] {
+        assert_eq!(string(task, "project_id"), project_id);
+        assert_eq!(
+            string(task, "project_ref"),
+            format!("model://{project_model}?revision={project_revision}"),
+            "两条任务引用的是同一个项目资产的同一修订（§3.3 第 2 条）"
+        );
+        assert!(
+            is_passed(validation_of(task)),
+            "多条任务并存不是项目事实的异常：{:?}",
+            validation_of(task)
+        );
+    }
+    // 反证：任务是各自独立的模型资产，而不是被塞进项目载荷的内嵌字段。
+    assert_eq!(
+        fixture.discover_statuses("taskflow.task").len(),
+        2,
+        "库里应有两条 taskflow.task 资产"
+    );
+    assert_eq!(
+        fixture.discover_statuses("taskflow.project").len(),
+        1,
+        "项目资产不应因新增任务而被复制"
+    );
+}
+
 /// GP-04 创建无效 Task（标题去空白后为空）：验证失败，资产不被伪装成合格。
 ///
-/// 「无效」的判定来自 Semantic 层的领域规则（§3.3 第 3 条，TF 规则见
-/// `domain::rules`），而**不是** JSON Schema 的 minLength——这正是本案例要验证的
+/// 「无效」的判定来自 Semantic 层的领域规则（§3.3 第 4 条，规则键见
+/// `domain::rules::RULE_TASK_TITLE_NON_EMPTY`），而**不是** JSON Schema 的 minLength——这正是本案例要验证的
 /// 命题：领域规则不能只靠 JSON Schema 表达。因 FK 纪律（`validation_results` 要
 /// 引用已落库的模型与修订）实现是「先落库再验证」，所以无效资产会留在库里但
 /// **停留 DRAFT**；本用例把这一点也断言下来，免得「失败」只停留在返回值上。

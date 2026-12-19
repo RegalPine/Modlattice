@@ -50,11 +50,31 @@ RESULT_LINE = re.compile(
 def _integration_owner() -> dict[str, str]:
     """集成测试文件干 → 归属 crate（`Running tests/architecture-<hash>` 不带包名）。"""
     mapping: dict[str, str] = {}
-    for path in (ROOT / "crates").glob("*/tests/**/*.rs"):
-        parts = path.relative_to(ROOT).parts  # crates/<crate>/tests/<file>.rs
+    for path in list((ROOT / "crates").glob("*/tests/**/*.rs")) + list(
+        (ROOT / "examples").glob("*/tests/**/*.rs")
+    ):
+        # 两种路径形状一致：[crates|examples]/<member>/tests/<file>.rs，parts[1] 即成员目录名
+        parts = path.relative_to(ROOT).parts
         if len(parts) >= 2:
             mapping.setdefault(path.stem, parts[1])
     return mapping
+
+
+def _member_names() -> set[str]:
+    """workspace 成员包名（含示例 crate）：`Running unittests` 行不带包名，只能靠表子集反推。"""
+    names: set[str] = set()
+    for manifest in list((ROOT / "crates").glob("*/Cargo.toml")) + list(
+        (ROOT / "examples").glob("*/Cargo.toml")
+    ):
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("name ="):
+                names.add(line.split("=", 1)[1].strip().strip('"'))
+                break
+    return names
+
+
+MEMBER_NAMES = _member_names()
+DEPS_BIN = re.compile(r"deps/([A-Za-z0-9_]+)-[0-9a-f]{8,}")
 
 
 INTEGRATION_OWNER = _integration_owner()
@@ -92,6 +112,16 @@ def crate_of(target: str) -> str:
     hit = CRATE_RE.search(target)
     if hit:
         return hit.group(0).replace("_", "-")
+    # 非 modlattice_* 的 workspace 成员（如示例 crate taskflow）：从 deps 二进制名
+    # 反推表子集。`taskflow-<hash>` 与 `taskflow_golden_project-<hash>` 都归 taskflow。
+    bin_hit = DEPS_BIN.search(target)
+    if bin_hit:
+        token = bin_hit.group(1)
+        candidates = [
+            name for name in MEMBER_NAMES if token.replace("-", "_").startswith(name.replace("-", "_"))
+        ]
+        if candidates:
+            return max(candidates, key=len)
     stem = Path(target.split(" ")[0]).stem.split("-")[0]
     return INTEGRATION_OWNER.get(stem, stem) or "unknown"
 
