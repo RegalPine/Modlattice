@@ -57,6 +57,7 @@
 |---|---|---|---|
 | F1 | `44a52b6` / `9a501be` | 门禁六步全绿，`cargo test --workspace` 34 passed / 0 failed；8 个成员 crate + `examples/taskflow` 依赖边已受 `architecture.rs`（源码侧）+ `deps-check.py`（声明侧）双锁 | 不关闭任何风险。R-2 所列依赖项仅入白名单声明，尚未逐项实跑 |
 | F2 | `3c4dcd7` | 门禁六步全绿，**134 passed / 0 failed**（kernel 103：42 内联 + 59 集成 + 2 compile_fail 文档测试）。**R-2 的 Kernel 依赖子项已实测闭合**：kernel 外部依赖 = `serde`/`serde_json`/`sha2`/`thiserror`/`time`/`unicode-normalization`/`uuid` 七项，全部落在 ADR-017 §Decision 8 批准集内，无 async/DB/协议痕迹（10 个被禁标识 0 命中）；**ADR-017 同步推进 ACCEPTED** | R-001（模型过度复杂）在摘要口径维度得到收敛；R-004（领域边界）获得声明侧证据（kernel 零基础设施依赖）；R-4 **不变**（F2 未触及类型系统）；新增 **R-12** |
+| F3 | `413f82a` | 门禁六步全绿，**290 passed / 0 failed**（`modlattice-model` 157 例 = 88 内联 + 64 集成（9 文件）+ 5 compile_fail 文档测试）。**R-2 的 Model 层依赖子项实测闭合**：`modlattice-model` 内部依赖仅 `modlattice-kernel`、外部仅 `serde`/`serde_json`，无 rusqlite、无 async（`deps-check.py` 第 6 步 + `architecture.rs` 源码侧双锁）；跨词表纪律首次获得门禁 —— `lifecycle_and_execution_vocabularies_stay_disjoint` 断言 Model 六态 ∩ ARCH-014 执行十一态 = ∅，并禁止 model 源码出现执行态字面量、capability 源码引用 `ModelStatus` | R-001（模型过度复杂）在「Revision/Version/Baseline 三表语义独立」维度收敛；R-004（领域边界）取得第二个核心 crate 的声明侧证据；**R-1 的影响面被门禁收窄**（执行状态词表仍待裁决，但已与 Model 生命周期物理隔离，不再只靠注释约束）；R-4 **不变**（F3 的 `ModelTypeRegistry` 只登记「类型→层级」，不定义类型系统，IMPL-05 §5.1 十类待 F4）；R-11 **不变**（F3 无执行/沙箱代码）。不新增登记项：F3 发现的「同内容重复修订 → `content_digest` 相同而 `revision_id` 不同」已由计划 F5 的 `(revision_id, content_digest)` 幂等口径覆盖，无需另立风险 |
 
 ## 五、阶段 1 新增登记项
 
