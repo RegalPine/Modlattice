@@ -57,7 +57,7 @@
 - 端口：`poc/poc03-repo-port/src/lib.rs`（`TraceEdge`/`TraceKind`/`TraceChain`/`TraceRepository`、`ExecutionRecord`/`ExecutionStatus`/`ExecutionRepository`、`EvidenceRecord`/`EvidenceRepository`）
 - 测试：`poc/poc03-repo-testkit/src/lib.rs` 的 `traceability` / `execution_records` / `evidence_registry`，经 `run_conformance` 在 `poc03-repo-rusqlite`、`poc03-repo-sqlx`、`poc03-repo-diesel` 三件上全绿；`poc03-repo-rusqlite/tests/backup.rs` 验证恢复后可用
 - 报告：`poc/reports/poc03-repository-traceability.md` §3、§4.1
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

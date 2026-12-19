@@ -4,8 +4,10 @@
 校验四件事（对应分阶段计划 §D1「报告 front-matter ↔ ADR Validation Evidence ↔
 规范章节 ↔ crate/测试路径四向可解析」）：
 
-1. 每份 PoC 报告有完整 front-matter，且 crate/测试/正文提到的文件真实存在、引用的规范章节存在。
-2. 每份 ADR 记录符合 template.md 字段与 ARCH-015 §4.2 状态词表，Validation Evidence 路径可解析。
+1. 每份 PoC 报告有完整 front-matter，且 crate/测试/正文提到的文件真实存在、引用的规范章节存在；
+   `commit` 字段为哈希时必须能在 git 历史中解析（占位「待回填」仅记为提示）。
+2. 每份 ADR 记录符合 template.md 字段与 ARCH-015 §4.2 状态词表，Validation Evidence 路径可解析，
+   证据里的 commit 哈希真实存在。
 3. index.md 台账 ↔ ADR 记录 ↔ POC-RESULTS.md ↔ reports/README.md 四处状态一致。
 4. 分级纪律：POC-04~06 关联 ADR 严禁 ACCEPTED；ACCEPTED 的 ADR 必须有报告路径。
 
@@ -15,6 +17,8 @@
 import glob
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # poc/
@@ -79,6 +83,26 @@ def expand(pattern):
 
 def split_list(value):
     return [v.strip().strip("[]") for v in value.split(",") if v.strip().strip("[]")]
+
+
+def git_commits():
+    """仓库内全部 commit 短/长哈希；git 不可用或不在仓库时返回空集（跳过该校验）。"""
+    if not shutil.which("git"):
+        return set()
+    r = subprocess.run(
+        ["git", "-C", REPO, "log", "--all", "--format=%h %H"],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        return set()
+    out = set()
+    for line in r.stdout.splitlines():
+        out.update(line.split())
+    return out
+
+
+COMMITS = git_commits()
 
 
 def adrs_in(text):
@@ -198,7 +222,10 @@ for fn in sorted(os.listdir(REPORTS)):
     if "已知限制" not in text:
         problems.append(f"reports/{fn}: 缺「已知限制」段（§14.1）")
     commit = fields.get("commit", "").strip().strip("<>")
-    if not (re.fullmatch(r"[0-9a-f]{7,40}", commit) or "回填" in commit):
+    if re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        if COMMITS and commit not in COMMITS:
+            problems.append(f"reports/{fn}: commit {commit} 在 git 历史中不存在")
+    elif "回填" not in commit:
         problems.append(f"reports/{fn}: commit 字段既非哈希也非待回填 → {commit}")
     if fn not in load(os.path.join(REPORTS, "README.md")):
         problems.append(f"reports/README.md: 未索引 {fn}")
@@ -246,6 +273,12 @@ for fn in sorted(os.listdir(ADR_DIR)):
             problems.append(f"adr/{fn}: ACCEPTED 但证据未指向验证报告")
         if "待提交后回填" in ev:
             notes.append(f"adr/{fn}: ACCEPTED 但 commit_id 待提交后回填（阶段 0 产物未入库）")
+    for line in ev.splitlines():
+        if "commit" not in line.lower():
+            continue
+        for h in re.findall(r"\b[0-9a-f]{7,40}\b", line):
+            if COMMITS and h not in COMMITS:
+                problems.append(f"adr/{fn}: commit_id {h} 在 git 历史中不存在")
     if status not in ("ACCEPTED",) and "POC-0" not in text:
         problems.append(f"adr/{fn}: 未标注关联 POC")
 
@@ -282,6 +315,9 @@ for m in re.finditer(
     for p in re.findall(r"poc/reports/[a-z0-9_-]+\.md", ev):
         if not exists(p):
             problems.append(f"index.md {aid}: 证据位置不可解析 → {p}")
+    for h in re.findall(r"\.md@([0-9a-f]{7,40})", ev):
+        if COMMITS and h not in COMMITS:
+            problems.append(f"index.md {aid}: 证据 commit {h} 在 git 历史中不存在")
 
 res = load(os.path.join(ROOT, "POC-RESULTS.md"))
 if len(report_adr) != 6:

@@ -64,7 +64,7 @@ POC-04 `poc/poc04-generation-spike` 15 项测试全绿（`bash poc/scripts/check
 - 自动化测试：`poc/poc04-generation-spike/tests/determinism.rs`（6）、`tests/manifest_dry_run.rs`（6）、`tests/model_driven.rs`（3）、`tests/perf_probe.rs`（1，`#[ignore]` 显式运行）。
 - 复现命令：`bash poc/scripts/check.sh`、`cargo test -p poc04-generation-spike --release -- --ignored --nocapture`、`bash poc/scripts/spikebuild.sh`。
 - 验证报告：`poc/reports/poc04-generation-spike.md`（含候选对比矩阵与三项实测差异）。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**（本 ADR 未 ACCEPTED，DEFERRED 本身即为「证据不足以裁决」的显式记录）。
 
 ## Related Documents

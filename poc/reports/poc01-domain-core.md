@@ -6,7 +6,7 @@ poc: POC-01
 关联 ADR: [MLT-ADR-001, MLT-ADR-002, MLT-ADR-005]
 crate: poc/poc01-domain-core/, poc/poc01-tracing-probe/
 测试: poc/poc01-domain-core/tests/, poc/poc01-tracing-probe/tests/
-commit: 待提交后回填
+commit: d1d5825
 ---
 
 # POC-01 验证报告：Domain Core

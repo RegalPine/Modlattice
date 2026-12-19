@@ -1,24 +1,26 @@
 # ADR 决策台账（index）
 
 > 依据 `MLT-ARCH-015` §4.4（编号目录）与 §4.5（决策与证据台账）建立。**初值一律 PROPOSED**（§4.5：没有关联证据的项目保留为 PROPOSED）。批准时补录负责人、日期、实际证据位置、结论与受影响文档；未执行的 PoC 保持待验证。
+>
+> 证据位置中的 `报告路径@<sha>` 记法：`@` 后为该证据入库的 commit 短哈希（IMPL-01 §8.3 「测试证据关联 commit_id」要求）。阶段 0 全部证据入库于 `d1d5825`。
 
 | ADR | 决策范围 | 状态 | 关联 POC | 负责人 | 日期 | 证据位置 | Superseded By |
 |---|---|---|---|---|---|---|---|
-| MLT-ADR-001 | 系统总体架构与模块化单体、依赖方向 | ACCEPTED | POC-01 | 阶段 0 | 2026-12-19 | poc/reports/poc01-domain-core.md | - |
-| MLT-ADR-002 | 核心领域模型与资产身份 | ACCEPTED | POC-01 | 阶段 0 | 2026-12-19 | poc/reports/poc01-domain-core.md | - |
-| MLT-ADR-003 | Schema 表达与运行时（类型系统统一子项 DEFERRED） | ACCEPTED* | POC-02 | 阶段 0 | 2026-12-19 | poc/reports/poc02-model-schema.md | - |
-| MLT-ADR-004 | 模型仓库与版本存储（含 SQLite 驱动选型） | ACCEPTED | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md | - |
-| MLT-ADR-005 | Capability 与应用服务边界 | ACCEPTED | POC-01 | 阶段 0 | 2026-12-19 | poc/reports/poc01-domain-core.md | - |
-| MLT-ADR-006 | Agent 与 MCP 接入架构 | PROPOSED | POC-05 | - | - | poc/reports/poc05-agent-mcp-spike.md（仅 §11.2 十项中 4 项） | - |
-| MLT-ADR-007 | Prototype Package 与 Registry | PROPOSED | POC-04 | - | - | poc/reports/poc04-generation-spike.md（仅旁证，主题未覆盖） | - |
-| MLT-ADR-008 | Prototype Mapping 与 Generation Engine | DEFERRED | POC-04 | - | - | poc/reports/poc04-generation-spike.md | - |
-| MLT-ADR-009 | Workspace 与增量同步 | DEFERRED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md（仅 §12.2 十二项中 4 项；File Scanner/Diff/Sync Plan 零证据） | - |
-| MLT-ADR-010 | Traceability 与 Evidence | ACCEPTED* | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md | - |
-| MLT-ADR-011 | 身份、安全与执行隔离 | PROPOSED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md（边界机制已证；ARCH-012 §11.3 八项中 4 项零证据） | - |
+| MLT-ADR-001 | 系统总体架构与模块化单体、依赖方向 | ACCEPTED | POC-01 | 阶段 0 | 2026-12-19 | poc/reports/poc01-domain-core.md@d1d5825 | - |
+| MLT-ADR-002 | 核心领域模型与资产身份 | ACCEPTED | POC-01 | 阶段 0 | 2026-12-19 | poc/reports/poc01-domain-core.md@d1d5825 | - |
+| MLT-ADR-003 | Schema 表达与运行时（类型系统统一子项 DEFERRED） | ACCEPTED* | POC-02 | 阶段 0 | 2026-12-19 | poc/reports/poc02-model-schema.md@d1d5825 | - |
+| MLT-ADR-004 | 模型仓库与版本存储（含 SQLite 驱动选型） | ACCEPTED | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md@d1d5825 | - |
+| MLT-ADR-005 | Capability 与应用服务边界 | ACCEPTED | POC-01 | 阶段 0 | 2026-12-19 | poc/reports/poc01-domain-core.md@d1d5825 | - |
+| MLT-ADR-006 | Agent 与 MCP 接入架构 | PROPOSED | POC-05 | - | - | poc/reports/poc05-agent-mcp-spike.md@d1d5825（仅 §11.2 十项中 4 项） | - |
+| MLT-ADR-007 | Prototype Package 与 Registry | PROPOSED | POC-04 | - | - | poc/reports/poc04-generation-spike.md@d1d5825（仅旁证，主题未覆盖） | - |
+| MLT-ADR-008 | Prototype Mapping 与 Generation Engine | DEFERRED | POC-04 | - | - | poc/reports/poc04-generation-spike.md@d1d5825 | - |
+| MLT-ADR-009 | Workspace 与增量同步 | DEFERRED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md@d1d5825（仅 §12.2 十二项中 4 项；File Scanner/Diff/Sync Plan 零证据） | - |
+| MLT-ADR-010 | Traceability 与 Evidence | ACCEPTED* | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md@d1d5825 | - |
+| MLT-ADR-011 | 身份、安全与执行隔离 | PROPOSED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md@d1d5825（边界机制已证；ARCH-012 §11.3 八项中 4 项零证据） | - |
 | MLT-ADR-012 | Local 与 Server 部署结构 | PROPOSED | （阶段 7） | - | - | - | - |
-| MLT-ADR-013 | REST、CLI 与 MCP 契约 | DEFERRED | POC-05 | - | - | poc/reports/poc05-agent-mcp-spike.md（仅错误/Schema 映射起点） | - |
-| MLT-ADR-014 | 本地与服务端存储技术（SQLite/PostgreSQL） | ACCEPTED* | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md | - |
-| MLT-ADR-015 | 执行隔离与 Worker 技术 | PROPOSED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md（六候选方向仅 1 项有实测） | - |
+| MLT-ADR-013 | REST、CLI 与 MCP 契约 | DEFERRED | POC-05 | - | - | poc/reports/poc05-agent-mcp-spike.md@d1d5825（仅错误/Schema 映射起点） | - |
+| MLT-ADR-014 | 本地与服务端存储技术（SQLite/PostgreSQL） | ACCEPTED* | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md@d1d5825 | - |
+| MLT-ADR-015 | 执行隔离与 Worker 技术 | PROPOSED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md@d1d5825（六候选方向仅 1 项有实测） | - |
 
 ## 阶段 0 预期推进范围
 

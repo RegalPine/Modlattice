@@ -6,7 +6,7 @@ poc: POC-02
 关联 ADR: [MLT-ADR-003]
 crate: poc/poc02-model-schema/
 测试: poc/poc02-model-schema/tests/
-commit: 待提交后回填
+commit: d1d5825
 ---
 
 # POC-02 验证报告：Model & Schema 运行时

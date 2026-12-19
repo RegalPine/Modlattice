@@ -58,7 +58,7 @@
 - 端口：`poc/poc03-repo-port/src/lib.rs`（`BackupRepository`、`ContentStore`）、`poc/poc03-repo-port/src/content.rs`（`FsContentStore`/`MemContentStore`）
 - 测试：`poc/poc03-repo-rusqlite/tests/backup.rs`（1 项）、`poc/poc03-repo-diesel/tests/conformance.rs::diesel_applies_pragmas_via_typed_options`（快照+重开）、`tests/crash.rs`（4 项，含 SIGKILL）
 - 报告：`poc/reports/poc03-repository-traceability.md` §4.2/§4.3、§5.5
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

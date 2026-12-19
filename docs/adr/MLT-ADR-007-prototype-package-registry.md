@@ -56,7 +56,7 @@ POC-04 唯一可迁移的旁证是：Manifest 的 `outputs[].ownership` 与 `tar
 
 - 阶段 0 证据：**无**。POC-04 预研范围为模板引擎/Manifest/Dry Run，未触达 Package 与 Registry。
 - 旁证（不构成结论）：`poc/poc04-generation-spike/src/lib.rs`（`Manifest`/`Ownership` 最小形状）、`poc/reports/poc04-generation-spike.md` §6 已知限制第 2 条。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**（未 ACCEPTED）。
 
 ## Related Documents

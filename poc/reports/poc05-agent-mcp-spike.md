@@ -6,7 +6,7 @@ poc: POC-05
 关联 ADR: [MLT-ADR-006（PROPOSED）, MLT-ADR-013（DEFERRED）]
 crate: poc/poc05-agent-mcp-spike/
 测试: poc/poc05-agent-mcp-spike/tests/
-commit: 待提交后回填
+commit: d1d5825
 ---
 
 # POC-05 验证报告：Agent & MCP（预研 spike）

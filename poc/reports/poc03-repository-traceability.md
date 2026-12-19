@@ -6,7 +6,7 @@ poc: POC-03
 关联 ADR: [MLT-ADR-004, MLT-ADR-014]
 crate: poc/poc03-repo-port/, poc/poc03-repo-rusqlite/, poc/poc03-repo-sqlx/, poc/poc03-repo-diesel/, poc/poc03-repo-testkit/
 测试: poc/poc03-repo-*/tests/
-commit: 待提交后回填
+commit: d1d5825
 ---
 
 # POC-03 验证报告：Repository & Traceability

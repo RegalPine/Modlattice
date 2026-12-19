@@ -52,7 +52,7 @@ POC-02 `cargo test -p poc02-model-schema` 17 项全过：同 Schema 多实例校
 - 测试：`tests/{schema_validation,identity_content,cross_reference,version_compat}.rs`（17 项）
 - 基准：`benches/schema_validation.rs`（1k/10k/50k 校验延迟）
 - 报告：`poc/reports/poc02-model-schema.md`
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

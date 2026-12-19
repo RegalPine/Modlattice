@@ -6,7 +6,7 @@ poc: POC-04
 关联 ADR: [MLT-ADR-007（PROPOSED）, MLT-ADR-008（DEFERRED）]
 crate: poc/poc04-generation-spike/
 测试: poc/poc04-generation-spike/tests/
-commit: 待提交后回填
+commit: d1d5825
 ---
 
 # POC-04 验证报告：Prototype & Generation（预研 spike）

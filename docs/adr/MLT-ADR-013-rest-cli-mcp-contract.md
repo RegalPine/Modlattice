@@ -63,7 +63,7 @@ POC-05 的 4 项 `tests/error_mapping.rs` 与 4 项 `tests/roundtrip.rs` 只覆�
 - 已有部分证据：`poc/poc05-agent-mcp-spike/src/edge.rs`（`to_error_data` 唯一映射点）、`poc/poc05-agent-mcp-spike/tests/error_mapping.rs`（4 项）、`tests/roundtrip.rs`（4 项）。
 - 验证报告：`poc/reports/poc05-agent-mcp-spike.md` §4.2、§4.3、§6（明确列出未验项）。
 - 复现命令：`bash poc/scripts/check.sh`。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**——本 ADR 保持 DEFERRED 正是因为 REST/CLI 侧证据缺失；批准时必须补录三契约一致性测试的实际证据位置。
 
 ## Related Documents

@@ -69,7 +69,7 @@
 - 测试：`cargo test --workspace` → **45 项通过，0 失败**（POC-03 占 13 项：`tests/{conformance,crash,concurrency,backup}.rs` ×3 适配器 + port 单测）
 - 基准：`poc/poc03-repo-rusqlite/benches/pragma_matrix.rs`（2×3 PRAGMA 矩阵 + open/init 成本）、`poc/scripts/coldbuild.sh`（冷编译/依赖体积）
 - 报告：`poc/reports/poc03-repository-traceability.md`
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

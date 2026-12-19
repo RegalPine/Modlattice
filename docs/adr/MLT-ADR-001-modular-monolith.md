@@ -46,7 +46,7 @@ POC-01 以纯计算依赖（serde/uuid/thiserror/sha2）编译出完整领域内
 - 代码：`poc/poc01-domain-core/`、`poc/poc01-tracing-probe/`
 - 测试：`cargo test -p poc01-domain-core`（14 项全过，含 architecture 边界测试）
 - 报告：`poc/reports/poc01-domain-core.md`（含 criterion 基准与工具链结论）
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

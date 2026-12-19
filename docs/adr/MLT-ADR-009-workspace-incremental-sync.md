@@ -72,7 +72,7 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ign
 - 自动化测试：`tests/ownership.rs`（5：归属优先级、快照不一致、外部编辑现场保留）、`tests/journal_recovery.rs`（7：真实崩溃撕裂注入、孤儿识别、恶意文本不可伪造记录行）。
 - 复现命令：`bash poc/scripts/check.sh`、`cd poc && cargo test -p poc06-workspace-exec-spike --offline`、`cd poc && cargo test -p poc06-workspace-exec-spike --release --test perf_probe -- --ignored --nocapture`。
 - 验证报告：`poc/reports/poc06-workspace-exec-spike.md`（§1 十二项覆盖表、§4.2 负面用例结果、§4.3 §12.3 验收判定、§6 九条已知限制、§9 六项后续验证计划）。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**（本 ADR 为 DEFERRED，本身即"证据不足以裁决"的显式记录）。
 
 ## Related Documents

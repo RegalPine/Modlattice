@@ -18,8 +18,8 @@
 - [x] POC-01~03 已有结论（源码+自动化测试+验证报告+性能证据+已知限制+风险+ADR 更新+阶段 1 进入条件）——七要素逐项对照见 `../docs/adr/M0-EXIT-REVIEW.md` §1（15 / 17 / 13 项测试全绿，三组均有 `benches/` 实测数据）。
 - [x] POC-04~06 至少给出明确「待验证/候选」状态与后续验证计划——见 `M0-EXIT-REVIEW.md` §2（15 / 12 / 39 项全绿 + 各报告 §9 后续验证计划）。
 - [x] 未验证方案未写成既成事实——预研关联的 ADR-006/007/008/009/011/013/015 全为 PROPOSED/DEFERRED，无一份 ACCEPTED；由 `python3 poc/scripts/xref-check.py` 自动拦截（已纳入 `poc/scripts/check.sh`）。
-- [ ] **证据闭环待完成**：全阶段 0 产物尚未提交入库，commit_id 待回填（见 `M0-EXIT-REVIEW.md` §5 第 1 条）。
+- [x] **证据闭环已完成**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`，共 120 个文件）已于 commit `d1d5825` 入库，6 份报告与 14 份 ADR 的 commit 字段已回填为该哈希（回填本身在下一个 commit，不改变证据内容）。
 
 > 每次 PoC 交付后更新本表与 `docs/adr/index.md`，保持双向一致；一致性由 `poc/scripts/xref-check.py` 校验。
 >
-> **commit 待回填**：POC-01~06 的报告与全部 ADR 均将 `commit` 记为「待提交后回填」。当前阶段 0 产物（`poc/`、`docs/adr/`）尚未纳入 git（HEAD `e4fefb0`），需在得到提交授权后统一回填 commit_id，本表与 `docs/adr/index.md` 方可视为证据闭环。
+> **commit 已回填**：POC-01~06 的报告与全部 ADR 的 `commit` 字段均为 `d1d5825`（阶段 0 证据入库 commit）。`docs/adr/index.md` 的证据位置采用 `报告路径@d1d5825` 记法。本表与台账、报告、ADR 四处一致性仍由 `poc/scripts/xref-check.py` 逐项校验。

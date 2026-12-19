@@ -54,4 +54,4 @@
 3. PoC 完成后，在 Validation Evidence 填入 `poc/` 代码路径、测试、报告路径、commit_id、性能数据。
 4. 有充分证据且经决策负责人批准后，推进为 ACCEPTED 并在 `index.md` 补录负责人与日期；否则保持 PROPOSED/DEFERRED。
 5. 涉及可逆性评估时，在 Consequences 标注「可逆 / 半可逆 / 难逆」（ARCH-015 §2.4）。
-6. 台账与证据的一致性由 `poc/scripts/xref-check.py` 自动校验（已纳入 `poc/scripts/check.sh` 末步）：报告 front-matter ↔ ADR Validation Evidence ↔ 规范章节 ↔ crate/测试路径四向必须可解析，四处状态必须一致。
+6. 台账与证据的一致性由 `poc/scripts/xref-check.py` 自动校验（已纳入 `poc/scripts/check.sh` 末步）：报告 front-matter ↔ ADR Validation Evidence ↔ 规范章节 ↔ crate/测试路径四向必须可解析，四处状态必须一致；`commit` / `commit_id` 与台账的 `报告路径@<sha>` 若为哈希，还须在 git 历史中真实存在（防止证据指向不存在的提交）。

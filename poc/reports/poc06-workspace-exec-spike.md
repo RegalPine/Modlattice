@@ -6,7 +6,7 @@ poc: POC-06
 关联 ADR: [MLT-ADR-009, MLT-ADR-011, MLT-ADR-015]
 crate: poc/poc06-workspace-exec-spike/
 测试: poc/poc06-workspace-exec-spike/tests/
-commit: 待提交后回填
+commit: d1d5825
 ---
 
 # POC-06 验证报告：Workspace & Execution 预研 spike

@@ -2,7 +2,7 @@
 
 > 依据阶段 0 实施方案 §D（出口评审与收口）与 `MLT-ARCH-015` §14.1「阶段退出条件」、`docs/plans/Modlattice 分阶段实现计划.md` §3/§13.2（M0）逐项核对。
 > 本文件是「阶段 0 是否真完成」的收口结论，也是阶段 1 `modlattice/` 选型输入的**唯一权威清单**。
-> 评审日期：2026-12-19（工具链指纹 rustc/cargo 1.99.1，Darwin 25.6.0 arm64）。
+> 评审日期：2026-12-19（工具链指纹 rustc/cargo 1.99.1，Darwin 25.6.0 arm64）；证据入库 commit：`d1d5825`。
 
 ## 1. 出口判据逐项对照：POC-01~03（出口必须项，须齐备七要素）
 
@@ -39,7 +39,7 @@
 4. 四处一致：`index.md` 台账 ↔ ADR 记录文件 ↔ `poc/POC-RESULTS.md` ↔ `poc/reports/README.md`；预研 POC 关联 ADR 若为 ACCEPTED 即失败。
 5. 风险编号：RISK-LEDGER 覆盖 §15 R-001~R-010 + 计划 §14 R-1~R-6 + 阶段 0 新增 R-7~R-11；各 ADR `## Risks` 引用的编号必须在台账存在。
 
-**实测结果：检查 20 个文件（6 报告 + 14 ADR 记录 + 台账），0 项失败。** 唯一非阻断提示：7 份 ACCEPTED ADR 的 `commit_id` 仍为「待提交后回填」（见 §5）。
+**实测结果：检查 20 个文件（6 报告 + 14 ADR 记录 + 台账），0 项失败。** commit_id 已回填至证据入库 commit `d1d5825`，无遗留提示。
 
 > 收口过程中由该脚本抓到并修复的一处真实缺陷：`xref-check.py` 早期用 `os.path.relpath(相对输入, REPO)` 做仓库相对化，该调用会按**当前 CWD** 解析——因此从仓库根调用时全绿、而 `check.sh`（`cd poc` 后调用）却报 77 项假失败。已改为纯字符串前缀剥离 + `normpath`，现从仓库根 / `poc/` / `/tmp` 三种 CWD 运行结果一致（0 失败），且末次 `bash poc/scripts/check.sh` 全链（fmt + clippy + test + xref）退出码 0。
 
@@ -72,9 +72,9 @@
 
 另有子项 DEFERRED 但主体 ACCEPTED（标记 `ACCEPTED*`）：ADR-003 的类型系统统一（R-4）、ADR-010 的追溯深度与证据治理（R-5）、ADR-014 的服务端存储（PG 实跑，R-9）。
 
-## 5. 遗留阻断项与进入阶段 1 的前置条件
+## 5. 遗留项与进入阶段 1 的前置条件
 
-1. **commit_id 回填（唯一的证据闭环阻断项）**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`）当前**未纳入 git**（HEAD 仍为 `e4fefb0`，5 项未跟踪）。6 份报告与 14 份 ADR 的 commit 字段一律记为「待提交后回填」。按 §A3 规则「置『已结论』必须附验证报告路径 + commit」，**证据闭环需在一次提交后统一回填**方可宣告完成。此为本评审唯一尚未满足的形式条件（需用户授权提交，阶段 0 未获授权故不擅自 commit）。
+1. **commit_id 回填（已关闭）**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`，共 120 个文件，`poc/target/` 已由 `.gitignore` 排除）已于 commit **`d1d5825`** 入库（上一 commit 为 `e4fefb0`）。6 份报告与 14 份 ADR 的 commit 字段、`docs/adr/index.md` 的 `报告路径@d1d5825` 记法均已回填，§A3 规则「置『已结论』必须附验证报告路径 + commit」正式满足。回填自身产出的下一个 commit 只改元数据、不改证据内容，因此所有报告 front-matter 的测试/基准数值仍与 `d1d5825` 的代码一致（可由 `git show d1d5825` 复核）。
 2. **R-11（本阶段新增）**：Darwin 25.6.0/arm64 上 `setrlimit` 的 RLIMIT_AS/DATA/RSS 全部 `rc=-1 errno=22(EINVAL)`（内核直接拒收，非"设了不生效"），唯一替代是父侧 `proc_pid_rusage` 看门狗且 overshoot 显著（阈值 64MiB → 峰值中位 211MiB）→ 阶段 1 **禁止**采纳以 `RLIMIT_AS` 为前提的内存隔离设计，须先做 Linux/Windows 平台矩阵复验。
 3. **R-2 收口情况**：tracing ✅、SQLite 驱动 ✅ rusqlite、Tauri 保持候选、PostgreSQL 保持 DEFERRED。
 4. **未裁决口径不得被静默择一**：类型系统三套（R-4 / ARCH-004 §7.3）、执行状态第四套（R-1 / ARCH-011 §7.3）、文件所有权、能力域、测试分层——阶段 0 一律仅登记并引用 interim 权威。
@@ -85,6 +85,6 @@
 - 分阶段计划 §13.2 M0 条件 = 「POC-01~03 有结论 + ADR 机制建立」。
 - POC-01~03 七要素齐备且 ADR-001/002/003/004/005/010/014 已 ACCEPTED（子项显式 DEFERRED）→ **条件 1 达成**。
 - ADR 机制已建立：`docs/adr/`（README 流程规范 + template + index 台账 + 14 份记录，编号严格取自 ARCH-015 §4.4，未另造）+ `RISK-LEDGER.md`（R-001~R-010 / R-1~R-6 / R-7~R-11）+ 可重跑的 `xref-check.py` 一致性校验 → **条件 2 达成**。
-- 出口判据三条（`poc/POC-RESULTS.md`）全部满足并勾选。
+- 出口判据四条（`poc/POC-RESULTS.md`）全部满足并勾选（含证据闭环）。
 
-**结论：M0 达成，阶段 0 实质完成，可进入阶段 1。** 唯一形式遗留是 §5 第 1 条的 commit 回填——它是「证据可追溯」的必要条件，但不改变任何技术结论；一旦提交完成，回填 commit_id 后即可宣布证据闭环。阶段 1 的选型输入以 §4.1 为准，§4.2 的 8 项在对应阶段补做 PoC 前不得晋升。
+**结论：M0 达成，阶段 0 完成（含证据闭环），可进入阶段 1。** 出口判据四条（`poc/POC-RESULTS.md`）已全部勾选；§5 第 1 条的 commit 回填已关闭，不再有任何形式遗留。阶段 1 的选型输入以 §4.1 为准，§4.2 的 8 项在对应阶段补做 PoC 前不得晋升；进入阶段 1 时须同时带走 §5 第 2 条（R-11 禁用 `RLIMIT_AS` 前提设计）与第 4 条（四套未裁决口径仅登记）。

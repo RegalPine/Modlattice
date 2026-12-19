@@ -70,7 +70,7 @@ POC-05 `poc/poc05-agent-mcp-spike` 12 项测试全绿（`bash poc/scripts/check.
 - 自动化测试：`tests/roundtrip.rs`（4，进程内 tools/list、tools/call 与 Schema 方向）、`tests/boundary.rs`（4，SDK 依赖边界）、`tests/error_mapping.rs`（4，映射完备性与不降级）、`tests/perf_probe.rs`（2，`#[ignore]` 显式运行）。
 - 复现命令：`bash poc/scripts/check.sh`、`cargo test -p poc05-agent-mcp-spike --release -- --ignored --nocapture`、`bash poc/scripts/mcpbuild.sh`、`cargo tree -p poc05-agent-mcp-spike -e normal -i reqwest`。
 - 验证报告：`poc/reports/poc05-agent-mcp-spike.md`（含候选对比矩阵、依赖归因与三项实测非预期发现）。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**（本 ADR 未 ACCEPTED，PROPOSED 本身即为「证据不足以裁决」的显式记录）。
 
 ## Related Documents

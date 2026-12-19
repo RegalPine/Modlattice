@@ -77,7 +77,7 @@ POC-06 取得的是**六分之一方向的完整数据 + 五个方向的显式�
 - 复现命令：`bash poc/scripts/check.sh`、`cd poc && cargo test -p poc06-workspace-exec-spike --offline`、`cd poc && cargo test -p poc06-workspace-exec-spike --release --test perf_probe -- --ignored --nocapture`、`cd poc && cargo test -p poc06-workspace-exec-spike --release --test isolation_candidates -- --nocapture`。
 - 实测数据：rlimit 能力矩阵 7 行原文见 `poc/reports/poc06-workspace-exec-spike.md` §4.4；粗测四组见 §4.5（resolve 19.2µs／cancel 中位 0ms 最大 20ms／watchdog 峰值中位 211MiB 最大 228MiB／裸 3041µs vs sandbox-exec 11898µs）。
 - 验证报告：`poc/reports/poc06-workspace-exec-spike.md`（§5 六方向候选对比表含"可以给出/不可以给出"分界、§6 九条已知限制、§9 六项后续验证计划）。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**（本 ADR 未 ACCEPTED，PROPOSED + 显式空白登记即本阶段的正确终态）。
 
 ## Related Documents

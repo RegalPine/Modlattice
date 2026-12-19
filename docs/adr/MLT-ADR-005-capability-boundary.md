@@ -45,7 +45,7 @@ POC-01 `application_service.rs` 证明四能力组合用例可运行、校验失
 - 代码：`poc/poc01-domain-core/src/service.rs`
 - 测试：`tests/application_service.rs`、`tests/architecture.rs`
 - 报告：`poc/reports/poc01-domain-core.md`
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

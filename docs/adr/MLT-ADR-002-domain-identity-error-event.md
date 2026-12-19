@@ -48,7 +48,7 @@ POC-01 `identity_independent_of_element_insertion_order`、`error_taxonomy`（11
 - 代码：`poc/poc01-domain-core/src/{identity,error,event}.rs`
 - 测试：`tests/{domain_rules,error_taxonomy,event_serde}.rs`
 - 报告：`poc/reports/poc01-domain-core.md`
-- commit：待提交后回填
+- commit：d1d5825
 
 ## Related Documents
 

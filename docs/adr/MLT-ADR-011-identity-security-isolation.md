@@ -78,7 +78,7 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（4 项 `#[ignore]` �
 - rlimit 能力矩阵原文（Darwin 25.6.0 / arm64 / euid=501，每项独立进程）：见 `poc/reports/poc06-workspace-exec-spike.md` §4.4 代码块（`RLIMIT_AS/DATA/RSS hard=… rc=-1 errno=22`；`RLIMIT_FSIZE rc=0 cur=67108864`；`RLIMIT_CPU rc=0 cur=64`）。
 - 粗测数据：`POC06 PERF resolve: 单次=19.2µs`、`cancel: 中位数=0ms 最大=20ms`、`watchdog: 阈值=64MiB 峰值中位数=211MiB 峰值最大=228MiB overshoot=164MiB`、`启动成本: 裸 3041µs vs sandbox-exec 11898µs`。
 - 验证报告：`poc/reports/poc06-workspace-exec-spike.md`（§4.2 十二条负面用例表、§4.4 rlimit 矩阵与三条推论、§5 六方向候选对比 +「可以/不可以给出的结论」分界、§6 九条已知限制）。
-- commit_id：待提交后回填。
+- commit_id：d1d5825。
 - 免验证理由：**不适用**（本 ADR 未 ACCEPTED，PROPOSED 本身即为"证据不足以裁决"的显式记录）。
 
 ## Related Documents
