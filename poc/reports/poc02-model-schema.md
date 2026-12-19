@@ -50,7 +50,7 @@ commit: d1d5825
 | Schema validate | 50,000 | ≈ 10.5 ms |
 
   结论：校验延迟近似线性（10× 元素 → ~10× 耗时）。即使 50,000 元素的大模型，单次校验 ~10.5ms，**远低于** MLT-02-04 §4.1「典型模型 Schema 验证 P95 ≤ 2s」预算（余量 >190×），无 R-001 性能风险。
-- **大文档内存峰值：流式 vs 全量**（计划 §B2 明列证据项；夹具 `poc/poc02-model-schema/examples/memprobe.rs`，驱动 `poc/scripts/memprobe.sh`，release，Darwin/arm64，`getrusage(RUSAGE_SELF).ru_maxrss`，**每模式各自独立进程**——峰值单调不减，混跑会互相污染）：
+- **大文档内存峰值：流式 vs 全量**（计划 §B2 明列证据项，本小节由 commit `ea39e02` 补入；夹具 `poc/poc02-model-schema/examples/memprobe.rs`，驱动 `poc/scripts/memprobe.sh`，release，Darwin/arm64，`getrusage(RUSAGE_SELF).ru_maxrss`，**每模式各自独立进程**——峰值单调不减，混跑会互相污染）：
 
 | 元素数 | 文档字节 | floor（只写盘） | full（整棵 DOM） | stream（逐元素） | full 耗时 | stream 耗时 |
 |---|---|---|---|---|---|---|

@@ -57,7 +57,7 @@ POC-02 `cargo test -p poc02-model-schema` 17 项全过：同 Schema 多实例校
 - 基准：`benches/schema_validation.rs`（1k/10k/50k 校验延迟）
 - 内存对比夹具：`poc/poc02-model-schema/examples/memprobe.rs`（floor/full/stream/parity 四模式）+ `poc/scripts/memprobe.sh`（每模式独立进程，避开 ru_maxrss 单调污染）
 - 报告：`poc/reports/poc02-model-schema.md`
-- commit：d1d5825
+- commit：d1d5825（运行时机制主体证据）/ ea39e02（大文档内存夹具与实测补入）
 
 ## Related Documents
 

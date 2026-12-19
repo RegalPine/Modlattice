@@ -51,7 +51,7 @@
 |---|---|---|
 | MLT-ADR-001 | 模块化单体 + 单向依赖方向；工具链指纹 `edition=2024` / `resolver=3` 经实测确认可用（R-7 关闭） | POC-01 `architecture.rs` 清单+源码双锁断言 |
 | MLT-ADR-002 | 内容/UUID 驱动的身份 newtype、`DomainError` 稳定分类（对齐 MLT-14-01 §9.3 十一类）、纯数据可序列化 `DomainEvent`；结构化日志取 `tracing` | POC-01 15 项 + bench 数据；tracing probe 1 项 |
-| MLT-ADR-003 | Schema 运行时经可替换 `SchemaValidator` trait 封装（引擎 `jsonschema`），内容哈希与名称/路径无关 | POC-02 17 项；50k 元素 10.5ms |
+| MLT-ADR-003 | Schema 运行时经可替换 `SchemaValidator` trait 封装（引擎 `jsonschema`），内容哈希与名称/路径无关 | POC-02 17 项；50k 元素 10.5ms；大文档流式 9MiB vs 全量 167MiB（`ea39e02`） |
 | MLT-ADR-004 | **SQLite 驱动主选 rusqlite**；Repository 端口不暴露 SQL/事务对象；两阶段写入协议成立 | POC-03 13 项（三适配器同测）+ 崩溃注入；依赖 71 vs 311/80 节点、冷编译 9s vs 17s/16s |
 | MLT-ADR-005 | Capability 与应用服务边界：领域能力经统一 Port 组合，内存桩即可证明不依赖 DB | POC-01 `application_service` 3 项 |
 | MLT-ADR-010 | 追溯关系建模（`traces` 边表 + Requirement→Model→Artifact 两跳）+ Evidence Registry；执行状态复用 ARCH-014 §8.1 十一态 | POC-03 `cross_reference` 4 项、三适配器全绿 |
@@ -74,7 +74,7 @@
 
 ## 5. 遗留项与进入阶段 1 的前置条件
 
-1. **commit_id 回填（已关闭）**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`，共 120 个文件，`poc/target/` 已由 `.gitignore` 排除）已于 commit **`d1d5825`** 入库（上一 commit 为 `e4fefb0`）。6 份报告与 14 份 ADR 的 commit 字段、`docs/adr/index.md` 的 `报告路径@d1d5825` 记法均已回填，§A3 规则「置『已结论』必须附验证报告路径 + commit」正式满足。回填自身产出的下一个 commit 只改元数据、不改证据内容，因此所有报告 front-matter 的测试/基准数值仍与 `d1d5825` 的代码一致（可由 `git show d1d5825` 复核）。
+1. **commit_id 回填（已关闭）**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`，共 120 个文件，`poc/target/` 已由 `.gitignore` 排除）已于 commit **`d1d5825`** 入库（上一 commit 为 `e4fefb0`）。6 份报告与 14 份 ADR 的 commit 字段、`docs/adr/index.md` 的 `报告路径@d1d5825` 记法均已回填，§A3 规则「置『已结论』必须附验证报告路径 + commit」正式满足。回填自身产出的下一个 commit 只改元数据、不改证据内容，因此所有报告 front-matter 的测试/基准数值仍与 `d1d5825` 的代码一致（可由 `git show d1d5825` 复核）。收口后又补一次实测 commit **`ea39e02`**：补做计划 §B2 明列但首轮仅登记为「留后续」的「大文档流式 vs 全量内存峰值」证据（新增 `poc/poc02-model-schema/examples/memprobe.rs` 与 `poc/scripts/memprobe.sh`，实测数据已入 poc02 报告 §4 与 ADR-003），**未改变任何技术结论**。
 2. **R-11（本阶段新增）**：Darwin 25.6.0/arm64 上 `setrlimit` 的 RLIMIT_AS/DATA/RSS 全部 `rc=-1 errno=22(EINVAL)`（内核直接拒收，非"设了不生效"），唯一替代是父侧 `proc_pid_rusage` 看门狗且 overshoot 显著（阈值 64MiB → 峰值中位 211MiB）→ 阶段 1 **禁止**采纳以 `RLIMIT_AS` 为前提的内存隔离设计，须先做 Linux/Windows 平台矩阵复验。
 3. **R-2 收口情况**：tracing ✅、SQLite 驱动 ✅ rusqlite、Tauri 保持候选、PostgreSQL 保持 DEFERRED。
 4. **未裁决口径不得被静默择一**：类型系统三套（R-4 / ARCH-004 §7.3）、执行状态第四套（R-1 / ARCH-011 §7.3）、文件所有权、能力域、测试分层——阶段 0 一律仅登记并引用 interim 权威。
