@@ -6,7 +6,7 @@ poc: POC-01
 关联 ADR: [MLT-ADR-001, MLT-ADR-002, MLT-ADR-005]
 crate: poc/poc01-domain-core/, poc/poc01-tracing-probe/
 测试: poc/poc01-domain-core/tests/, poc/poc01-tracing-probe/tests/
-commit: d1d5825
+commit: d1d5825（主体证据）/ 5dc8ee9（事件发射吞吐基准补入）
 ---
 
 # POC-01 验证报告：Domain Core
@@ -56,7 +56,7 @@ commit: d1d5825
 
   结论：校验近似线性（10× 元素 → ~9× 耗时）；即使 10,000 元素模型，校验 <1ms、内容哈希 ~3ms，远低于 MLT-02-04 §4.1「典型模型 Schema 验证 P95 ≤ 2s」预算，无 R-001「过度复杂」性能风险。
 
-事件发射吞吐（`event_emit` 组，三档归因，`Throughput::Elements`）：
+事件发射吞吐（`event_emit` 组，三档归因，`Throughput::Elements`；本小节由 commit 5dc8ee9 补入，对应计划 §B1 明列的「事件发射吞吐」证据）：
 
 | 档位 | 规模 | mean | 吞吐 | 单位成本 |
 |---|---|---|---|---|

@@ -5,7 +5,7 @@
 规范章节 ↔ crate/测试路径四向可解析」）：
 
 1. 每份 PoC 报告有完整 front-matter，且 crate/测试/正文提到的文件真实存在、引用的规范章节存在；
-   `commit` 字段为哈希时必须能在 git 历史中解析（占位「待回填」仅记为提示）。
+   `commit` 字段为哈希时（可多个，以「主证据哈希 / 补测哈希」记法并列）必须能在 git 历史中解析（占位「待回填」仅记为提示）。
 2. 每份 ADR 记录符合 template.md 字段与 ARCH-015 §4.2 状态词表，Validation Evidence 路径可解析，
    证据里的 commit 哈希真实存在。
 3. index.md 台账 ↔ ADR 记录 ↔ POC-RESULTS.md ↔ reports/README.md 四处状态一致。
@@ -222,9 +222,12 @@ for fn in sorted(os.listdir(REPORTS)):
     if "已知限制" not in text:
         problems.append(f"reports/{fn}: 缺「已知限制」段（§14.1）")
     commit = fields.get("commit", "").strip().strip("<>")
-    if re.fullmatch(r"[0-9a-f]{7,40}", commit):
-        if COMMITS and commit not in COMMITS:
-            problems.append(f"reports/{fn}: commit {commit} 在 git 历史中不存在")
+    # 支持「主证据哈希（说明）/ 补测哈希（说明）」多值记法：抽出字段内全部哈希逐个校验。
+    hashes = re.findall(r"\b[0-9a-f]{7,40}\b", commit)
+    if hashes:
+        for h in hashes:
+            if COMMITS and h not in COMMITS:
+                problems.append(f"reports/{fn}: commit {h} 在 git 历史中不存在")
     elif "回填" not in commit:
         problems.append(f"reports/{fn}: commit 字段既非哈希也非待回填 → {commit}")
     if fn not in load(os.path.join(REPORTS, "README.md")):

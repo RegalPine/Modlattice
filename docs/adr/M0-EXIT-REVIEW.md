@@ -2,7 +2,7 @@
 
 > 依据阶段 0 实施方案 §D（出口评审与收口）与 `MLT-ARCH-015` §14.1「阶段退出条件」、`docs/plans/Modlattice 分阶段实现计划.md` §3/§13.2（M0）逐项核对。
 > 本文件是「阶段 0 是否真完成」的收口结论，也是阶段 1 `modlattice/` 选型输入的**唯一权威清单**。
-> 评审日期：2026-12-19（工具链指纹 rustc/cargo 1.99.1，Darwin 25.6.0 arm64）；证据入库 commit：`d1d5825`。
+> 评审日期：2026-12-19（工具链指纹 rustc/cargo 1.99.1，Darwin 25.6.0 arm64）；证据入库 commit：`d1d5825`（后续两次补测：`ea39e02`、`5dc8ee9`）。
 
 ## 1. 出口判据逐项对照：POC-01~03（出口必须项，须齐备七要素）
 
@@ -74,7 +74,7 @@
 
 ## 5. 遗留项与进入阶段 1 的前置条件
 
-1. **commit_id 回填（已关闭）**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`，共 120 个文件，`poc/target/` 已由 `.gitignore` 排除）已于 commit **`d1d5825`** 入库（上一 commit 为 `e4fefb0`）。6 份报告与 14 份 ADR 的 commit 字段、`docs/adr/index.md` 的 `报告路径@d1d5825` 记法均已回填，§A3 规则「置『已结论』必须附验证报告路径 + commit」正式满足。回填自身产出的下一个 commit 只改元数据、不改证据内容，因此所有报告 front-matter 的测试/基准数值仍与 `d1d5825` 的代码一致（可由 `git show d1d5825` 复核）。收口后又补一次实测 commit **`ea39e02`**：补做计划 §B2 明列但首轮仅登记为「留后续」的「大文档流式 vs 全量内存峰值」证据（新增 `poc/poc02-model-schema/examples/memprobe.rs` 与 `poc/scripts/memprobe.sh`，实测数据已入 poc02 报告 §4 与 ADR-003），**未改变任何技术结论**。
+1. **commit_id 回填（已关闭）**：阶段 0 全部产物（`.gitignore`、`README.md`、`docs/adr/`、`docs/plans/`、`poc/`，共 120 个文件，`poc/target/` 已由 `.gitignore` 排除）已于 commit **`d1d5825`** 入库（上一 commit 为 `e4fefb0`）。6 份报告与 14 份 ADR 的 commit 字段、`docs/adr/index.md` 的 `报告路径@d1d5825` 记法均已回填，§A3 规则「置『已结论』必须附验证报告路径 + commit」正式满足。回填自身产出的下一个 commit 只改元数据、不改证据内容，因此所有报告 front-matter 的测试/基准数值仍与 `d1d5825` 的代码一致（可由 `git show d1d5825` 复核）。收口后又补一次实测 commit **`ea39e02`**：补做计划 §B2 明列但首轮仅登记为「留后续」的「大文档流式 vs 全量内存峰值」证据（新增 `poc/poc02-model-schema/examples/memprobe.rs` 与 `poc/scripts/memprobe.sh`，实测数据已入 poc02 报告 §4 与 ADR-003），**未改变任何技术结论**。再补一次实测 commit **`5dc8ee9`**：补做计划 §B1 明列但首轮缺失的「事件发射吞吐」基准（新增 `event_emit` 三档归因，实测数据已入 poc01 报告 §4 与 ADR-002），同样**未改变任何技术结论**；`ea39e02` 与 `5dc8ee9` 两次补测后，门禁仍为 111 通过 / 0 失败 / 7 忽略。
 2. **R-11（本阶段新增）**：Darwin 25.6.0/arm64 上 `setrlimit` 的 RLIMIT_AS/DATA/RSS 全部 `rc=-1 errno=22(EINVAL)`（内核直接拒收，非"设了不生效"），唯一替代是父侧 `proc_pid_rusage` 看门狗且 overshoot 显著（阈值 64MiB → 峰值中位 211MiB）→ 阶段 1 **禁止**采纳以 `RLIMIT_AS` 为前提的内存隔离设计，须先做 Linux/Windows 平台矩阵复验。
 3. **R-2 收口情况**：tracing ✅、SQLite 驱动 ✅ rusqlite、Tauri 保持候选、PostgreSQL 保持 DEFERRED。
 4. **未裁决口径不得被静默择一**：类型系统三套（R-4 / ARCH-004 §7.3）、执行状态第四套（R-1 / ARCH-011 §7.3）、文件所有权、能力域、测试分层——阶段 0 一律仅登记并引用 interim 权威。

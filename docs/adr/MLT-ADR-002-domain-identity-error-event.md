@@ -49,7 +49,7 @@ POC-01 `identity_independent_of_element_insertion_order`、`error_taxonomy`（11
 - 测试：`tests/{domain_rules,error_taxonomy,event_serde}.rs`
 - 基准：`benches/domain.rs` 的 `event_emit` 组（仅发射 / 发射+序列化 / 端到端 `create_model` 三档归因）
 - 报告：`poc/reports/poc01-domain-core.md`
-- commit：d1d5825
+- commit：d1d5825（身份/错误/事件主体证据）/ 5dc8ee9（事件发射吞吐基准补入）
 
 ## Related Documents
 

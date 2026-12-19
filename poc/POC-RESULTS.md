@@ -22,4 +22,4 @@
 
 > 每次 PoC 交付后更新本表与 `docs/adr/index.md`，保持双向一致；一致性由 `poc/scripts/xref-check.py` 校验。
 >
-> **commit 已回填**：POC-01~06 的报告与全部 ADR 的 `commit` 字段均为 `d1d5825`（阶段 0 证据入库 commit）。`docs/adr/index.md` 的证据位置采用 `报告路径@d1d5825` 记法。本表与台账、报告、ADR 四处一致性仍由 `poc/scripts/xref-check.py` 逐项校验。
+> **commit 已回填**：POC-01~06 的报告与全部 ADR 的 `commit` 字段主值为 `d1d5825`（阶段 0 证据入库 commit）；计划明列但首轮缺失的两项证据已在后续实测 commit 补齐并在 commit 字段并列标注：`ea39e02`（POC-02 大文档流式 vs 全量内存峰值）、`5dc8ee9`（POC-01 事件发射吞吐基准）。`docs/adr/index.md` 的证据位置采用 `报告路径@d1d5825` 记法。本表与台账、报告、ADR 四处一致性仍由 `poc/scripts/xref-check.py` 逐项校验（含对 commit 字段与 `@sha` 记法的 git 历史存在性校验）。

@@ -6,7 +6,7 @@ poc: POC-02
 关联 ADR: [MLT-ADR-003]
 crate: poc/poc02-model-schema/
 测试: poc/poc02-model-schema/tests/
-commit: d1d5825
+commit: d1d5825（主体证据）/ ea39e02（大文档内存夹具与实测补入）
 ---
 
 # POC-02 验证报告：Model & Schema 运行时
