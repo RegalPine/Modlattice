@@ -299,3 +299,83 @@ python3 scripts/deps-check.py                            # 期望末行含「tas
    **62 套件 / 808 passed / 0 failed**，与 `b99378a` 逐数字一致。
 
 因此上述 808 passed / 0 failed 与真实运行结论在当前 HEAD 仍然成立。
+
+---
+
+## 10. 阶段 2 交付摘要（M2 出口）
+
+> 计划锚点：`docs/plans/Modlattice 分阶段实现计划.md` §5 P2-1 ~ P2-8；
+> 缓存计划文档：`阶段_2_需求理解与完整模型工程_0a839851.md`。
+> 阶段 2 基线：M1 出口 HEAD（`cargo test --workspace` 808 passed / 0 failed、`scripts/check.sh` 六项全绿）。
+
+### 10.1 交付矩阵
+
+| 切片 | 主题 | 新 Capability | 新架构门禁 | 集成测试 | 证据文档 |
+|---|---|---|---|---|---|
+| P2-1 | Requirement 领域建模与最小 CRUD | 5（`requirement.model.{create,read,update}` + `requirement.element.{add,update}`） | 2（`requirement_vocabulary_stays_within_layer` + `deps-check` 域集） | `requirement_e2e.rs` | `P2-1-evidence.md` |
+| P2-2 | 需求采集与文档解析 | 2（`requirement.source.import` + `requirement.structure.extract`） | 自屏蔽修正 | `requirement_source_e2e.rs`（14 例） | `P2-2-evidence.md` |
+| P2-3 | 歧义/冲突/完整性 + 人机澄清 | 3（`requirement.analysis.detect` + `clarification.{open,resolve}`） | `clarification_items_do_not_leak_into_model_lifecycle` | `requirement_clarification_e2e.rs`（11 例） | `P2-3-evidence.md` |
+| P2-4 | 需求 → 领域模型映射 | 1（`requirement.model.map`） | RequirementAssociation 自动补全 e2e | `requirement_mapping_e2e.rs`（8 例） | `P2-4-evidence.md` |
+| P2-5 | 完整 Model Engineering 与五层模型 | — | `model_layer_purity_preserved`（`ModelLayer` 四 → 五值 + `may_reference`） | 五层集成回归 | `P2-5-evidence.md` |
+| P2-6 | Model Mapping 基础能力 | 2（`model.mapping.apply` + `model.element.derive`） | `mapping_is_capability_entry_only` | `model_mapping_e2e.rs`（9 例） | `P2-6-evidence.md` |
+| P2-7 | 语义验证与质量门禁 | 2（`model.validate.semantic` + `model.quality.gate`） + `ExtendedType` 8 类 | `type_registry_extension_is_backward_compatible` | `model_validation_e2e.rs`（9 例） | `P2-7-evidence.md` |
+| P2-8 | TaskFlow 场景端到端（M1 移交件 R-16 关闭） | 2（`taskflow.requirement.model.create` + `taskflow.baseline.create`） | `taskflow_scenario_reuses_core_capabilities_no_second_entry` | `taskflow_scene_e2e.rs`（8 例：GP-11~14 + 3 装配契约） + `taskflow.requirement` 场景扩展 ModelType 注册 | `P2-8-evidence.md` |
+
+**合计**：新增 Capability **17 行**（对齐计划文档 §Capability 命名矩阵阶段 2 全集），新增架构门禁 **7 条**（P2-1 内 2 + P2-3/5/6/7/8 各 1），新增类型系统扩展 `ExtendedType` 8 值，新增 `taskflow.requirement` 场景 ModelType。
+
+### 10.2 阶段 2 三道门禁（收口 HEAD 复跑）
+
+| 门禁 | 命令 | 结果 |
+|---|---|---|
+| 全量测试 | `cargo test --workspace` | **1121 passed / 0 failed**（阶段 2 累计净增 +313，涵盖 Unit / Component / Integration / Contract / Architecture / Property 六层） |
+| 六项工程门禁 | `bash scripts/check.sh` | fmt / clippy / test / check / doc / deps 六项全绿 |
+| 文档零告警 | `cargo doc --workspace --no-deps` | 阶段 2 相关 crate（modlattice-requirement / modlattice-schema / modlattice-runtime / taskflow）零告警 |
+
+### 10.3 阶段 2 Golden Project 复跑（TaskFlow 场景端到端）
+
+`cargo run -q -p taskflow --bin taskflow-golden-project /tmp/p2-final-run` → 退出码 **0**：
+
+- MLT-IMPL-08 §11.3 GP-01 ~ GP-10 **全 PASS**（阶段 1 基线用例不回退）；
+- §3.3 第 7 条差分证据（Domain Rules Beyond Schema）**10 例全 PASS**；
+- 内联单测 + Integration：**29 lib tests + 14 golden_project tests + 10 domain_rules tests + 7 mcp_golden_project tests 全绿**；
+- `[小结] 调度 13 次（SUCCEEDED 9），Execution Record 回读 13 条，Evidence 记录 28 条，对照断言失败 0 条`（与 M1 逐字节一致）；
+- `taskflow.schemas::load()` 从 2 契约扩到 **3 契约**（`taskflow.project` / `taskflow.task` / `taskflow.requirement`），全部通过生产 `SchemaLoader` 加载 + Type Registry 闭合 + 摘要可复现。
+
+阶段 2 场景端到端在 modlattice-runtime 侧另立 `taskflow_scene_e2e.rs`（8 例：GP-11 ~ GP-14 + 装配契约 3 例），与上述 TaskFlow bin 输出互补——前者验证核心 capability 装配链（`requirement.model.create` / `requirement.model.map` / `model.revision.create`）经场景 Handler 委派可通，后者验证阶段 1 主链在阶段 2 收口 HEAD 上仍**可复现**。
+
+### 10.4 M2 达成条件对账
+
+计划文档 §Test Plan 与 §P2-8 出口判据的 M2 达成条件全部满足：
+
+- ✅ **P2-1 ~ P2-8 全 VERIFIED**：各片 `docs/implementation/P2-{n}-evidence.md` 字段齐备（IMPL-01 §8.3：`commit_id` / `crate` / `test_suite` / `execution_id` / `test_status` / `timestamp` / 失败详情）；
+- ✅ **阶段 2 出口判据「需求到模型闭环可运行、验证分层齐备」**：采集（P2-2）→ 分析（P2-3）→ 建模（P2-1）→ 映射（P2-4）→ 五层（P2-5）→ 转换（P2-6）→ 验证分层（P2-7）→ 场景端到端（P2-8），全链路 capability 注册齐 + Integration 覆盖；
+- ✅ **R-16 关闭**：M1 评审移交件（IMPL-01 §14 CH-001）在阶段 2 收口，架构门禁 `taskflow_scenario_reuses_core_capabilities_no_second_entry` 源码层锁定「无第二入口」纪律；
+- ✅ **无领域语义新增**（计划文档 §8「不引入新领域语义」）：P2-8 只做端到端复用；`taskflow.requirement` 场景扩展是 ModelType 注册与契约投影，与 `requirement.spec` 12 段结构互补而非替代；
+- ✅ **测试分层未破坏 F5 / F6 / F7 纪律**：跨 crate 集成用例仍走真实 `SqliteStore::open` 文件库、零 Mock；
+- ✅ **能力目录一致性未破坏**（P2-1 显式纪律）：每片只注册本切片所属行，未落地的行不得提前注册（F6 已 VERIFIED 的能力目录一致性保持）。
+
+### 10.5 阶段 2 已知缺口（显式登记不静默，移交后续）
+
+| 缺口 | 归属 | 说明 |
+|---|---|---|
+| LLM 类文档解析入口预留但不实现 | 阶段 3 | P2-2 边界，Agent 编排留阶段 3 |
+| Clarification Agent 参与入口预留（`ActorKind::AI_AGENT`） | 阶段 3 | P2-3 边界 |
+| Clarification UI 交互 | 阶段 7 | P2-3 边界 |
+| 完整模型转换 / 双向映射 | 阶段 4 | P2-6 边界 |
+| Operation 元模型构造 | 阶段 3 或后续专项 | F4 已登记缺口保持 |
+| Set 元素去重语义 / Duration 算术 / DomainType 与 TypeRegistry 联动 | 阶段 3 + P4 | P2-7 边界 |
+| F5 已登记的 7 项缺口（多进程真实并发 / fsync / GC / Outbox 投递器 / 快照整库重开演练等） | 阶段 6 或专项 | 计划文档 §跟进 F2 |
+| `text.rs` 上移到 kernel | P2-7 或 P2-8 收口项 | 计划文档 §跟进 F1，阶段 2 未落地，保留至阶段 3 |
+
+### 10.6 阶段 3 入口契约（解锁）
+
+阶段 2 VERIFIED 后进入阶段 3（智能体编排与人机协作）的入口前置：
+
+- `ActorKind::AI_AGENT` 就位（P2-1），Agent 参与路径无需再改枚举；
+- `ClarificationItem` 生命周期四态 + 决策端口（P2-3），Agent 编排接入点已钉；
+- `ExtendedType` 8 类 + `TypeRegistry` 分文件（P2-7），语义级判定不再受类型形态限制；
+- `model.mapping.apply` + `model.element.derive`（P2-6），双向映射的边侧原语已就位；
+- **无第二入口纪律**（P2-8）：阶段 3 若引入 Agent 编排能力，也必须经 Capability 入口，不得旁路。
+
+上述 8 项缺口与 5 项入口契约已在各片 `P2-{n}-evidence.md` §已知缺口 / §结论 登记，阶段 3 展开执行细节时以本 §10 为汇总索引，不重复罗列。
+

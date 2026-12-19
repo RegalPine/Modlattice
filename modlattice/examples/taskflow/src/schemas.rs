@@ -33,22 +33,34 @@ use modlattice_schema::{LoadedSchema, SchemaLoader};
 pub const PROJECT_SCHEMA_TEXT: &str = include_str!("../schemas/project.schema.json");
 /// Task Schema 契约文档（`schemas/task.schema.json`）。
 pub const TASK_SCHEMA_TEXT: &str = include_str!("../schemas/task.schema.json");
-/// 两份文档在仓库中的相对路径（进报告，便于人工核对）。
-pub const SCHEMA_FILES: [&str; 2] = [
+/// Requirement 场景扩展契约文档（`schemas/requirement.schema.json`，P2-8 新增）。
+///
+/// 复用 `crates/modlattice-requirement/schemas/requirement.schema.json` 的
+/// `requirement.spec` 核心字段（requirement_id / statement / acceptance_summary），
+/// 并加场景侧扩展（project_ref / iteration_tag）；正式 12 段 RequirementSpec 仍走核心契约。
+pub const REQUIREMENT_SCHEMA_TEXT: &str = include_str!("../schemas/requirement.schema.json");
+/// 三份文档在仓库中的相对路径（进报告，便于人工核对）。
+pub const SCHEMA_FILES: [&str; 3] = [
     "examples/taskflow/schemas/project.schema.json",
     "examples/taskflow/schemas/task.schema.json",
+    "examples/taskflow/schemas/requirement.schema.json",
 ];
 
-/// 加载完成的两个模型类型 Schema。
+/// `taskflow.requirement` 的模型类型键（P2-8 场景扩展注册入口）。
+pub const REQUIREMENT_MODEL_TYPE: &str = "taskflow.requirement";
+
+/// 加载完成的三个模型类型 Schema。
 #[derive(Debug, Clone)]
 pub struct TaskFlowSchemas {
     /// `taskflow.project` 的结构契约。
     pub project: LoadedSchema,
     /// `taskflow.task` 的结构契约。
     pub task: LoadedSchema,
+    /// `taskflow.requirement` 的场景扩展契约（阶段 2 P2-8）。
+    pub requirement: LoadedSchema,
 }
 
-/// 用真实加载器读入两份契约。
+/// 用真实加载器读入三份契约。
 ///
 /// 加载即校验：契约解析（`deny_unknown_fields`）、类型形态（Enum 必须有候选值、
 /// Reference 必须有目标）、`SchemaDefinition` 不变式（键唯一 + 载体方言 + 至少声明
@@ -58,6 +70,7 @@ pub fn load() -> Result<TaskFlowSchemas, DomainError> {
     Ok(TaskFlowSchemas {
         project: loader.load_json_text(PROJECT_SCHEMA_TEXT)?,
         task: loader.load_json_text(TASK_SCHEMA_TEXT)?,
+        requirement: loader.load_json_text(REQUIREMENT_SCHEMA_TEXT)?,
     })
 }
 
@@ -68,10 +81,10 @@ mod tests {
     use super::*;
     use modlattice_schema::{PrimitiveType, SchemaStatus};
 
-    /// 两份契约必须能被生产加载器整份读入（文件写歪了要在测试里炸，不是等到跑 main）。
+    /// 三份契约必须能被生产加载器整份读入（文件写歪了要在测试里炸，不是等到跑 main）。
     #[test]
-    fn both_contracts_load_through_the_production_loader() {
-        let schemas = load().expect("两份契约必然可加载");
+    fn all_contracts_load_through_the_production_loader() {
+        let schemas = load().expect("三份契约必然可加载");
         assert_eq!(
             schemas.project.definition.model_type().as_str(),
             "taskflow.project"
@@ -80,9 +93,14 @@ mod tests {
             schemas.task.definition.model_type().as_str(),
             "taskflow.task"
         );
+        assert_eq!(
+            schemas.requirement.definition.model_type().as_str(),
+            REQUIREMENT_MODEL_TYPE
+        );
         // 加载结果一律 DRAFT：发布状态是事实，不是契约内容。
         assert_eq!(schemas.project.definition.status(), SchemaStatus::Draft);
         assert_eq!(schemas.task.definition.status(), SchemaStatus::Draft);
+        assert_eq!(schemas.requirement.definition.status(), SchemaStatus::Draft);
     }
 
     /// §5 的六类信息在契约里确实各自有落点，而不是只靠 `jsonSchema` 近似。
@@ -121,9 +139,9 @@ mod tests {
         assert_eq!(task.reference().version().as_str(), "1.0.0");
     }
 
-    /// 两份契约的类型引用必须闭合（IMPL-05 §7.2）：验证引擎内部会走这条路。
+    /// 三份契约的类型引用必须闭合（IMPL-05 §7.2）：验证引擎内部会走这条路。
     #[test]
-    fn both_contracts_build_a_closed_type_registry() {
+    fn all_contracts_build_a_closed_type_registry() {
         let schemas = load().unwrap();
         let project = schemas
             .project
@@ -135,9 +153,44 @@ mod tests {
             .definition
             .type_registry()
             .expect("Task 契约的引用必须闭合");
-        // 6 个声明 vs 5 个声明（含引用目标投影）。
+        let requirement = schemas
+            .requirement
+            .definition
+            .type_registry()
+            .expect("Requirement 契约的引用必须闭合");
+        // 6 个声明 vs 5 个声明 vs 3 个声明（含引用目标投影）。
         assert_eq!(project.len(), 2);
         assert_eq!(task.len(), 5);
+        assert_eq!(requirement.len(), 3);
+    }
+
+    /// Requirement 场景扩展契约的 §5 六类信息落点：属性/类型/必填/引用/关系/版本齐。
+    #[test]
+    fn requirement_contract_carries_scene_extension_fields() {
+        let schemas = load().unwrap();
+        let requirement = &schemas.requirement.definition;
+        let object = requirement
+            .type_definition(REQUIREMENT_MODEL_TYPE)
+            .expect("Requirement 对象类型必须已声明");
+        // 属性定义：7 字段（复用 requirement.spec 的 identity/statement/acceptance + 场景扩展）。
+        assert_eq!(object.fields().len(), 7);
+        assert_eq!(object.base, PrimitiveType::Object);
+        // 必填约束：6 required + 1 optional（iteration_tag）。
+        assert_eq!(object.fields().iter().filter(|f| f.required).count(), 6);
+        // 引用约束：project_ref 指向 taskflow.project。
+        let reference = requirement
+            .type_definitions
+            .iter()
+            .find(|definition| definition.base == PrimitiveType::Reference)
+            .expect("项目引用类型必须已声明");
+        assert_eq!(
+            reference.reference_target.as_ref().unwrap().as_str(),
+            "taskflow.project"
+        );
+        // 关系：1 条 taskflow.requirement.in.project。
+        assert_eq!(requirement.relationship_definitions.len(), 1);
+        // 版本。
+        assert_eq!(requirement.version(), "1.0.0");
     }
 
     /// 契约摘要稳定：同一份文档两次加载的摘要必须逐位相同（Evidence 依赖这点）。
@@ -147,6 +200,12 @@ mod tests {
         let second = load().unwrap();
         assert_eq!(first.project.source_digest, second.project.source_digest);
         assert_eq!(first.task.source_digest, second.task.source_digest);
+        assert_eq!(
+            first.requirement.source_digest,
+            second.requirement.source_digest
+        );
         assert_ne!(first.project.source_digest, first.task.source_digest);
+        assert_ne!(first.project.source_digest, first.requirement.source_digest);
+        assert_ne!(first.task.source_digest, first.requirement.source_digest);
     }
 }

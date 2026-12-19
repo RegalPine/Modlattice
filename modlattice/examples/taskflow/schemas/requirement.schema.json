@@ -1,0 +1,191 @@
+{
+  "identity": "0180f100-0000-7000-8000-000000000003",
+  "modelType": "taskflow.requirement",
+  "name": "TaskFlow Requirement Schema",
+  "description": "taskflow.requirement 的场景扩展契约（MLT-IMPL-08 §5 + 阶段 2 P2-8）。复用 modlattice-requirement 的 requirement.spec 核心字段（requirement_id / statement / acceptance_summary）与场景专属扩展（project_ref 关联 taskflow.project、iteration_tag 迭代标签、created_at / updated_at）；完整的 12 段 RequirementSpec 契约由 crates/modlattice-requirement/schemas/requirement.schema.json 承载，本处只落场景侧最小可查字段。语义验证与追溯链路依赖 requirement.spec 契约（capability 侧走 requirement.model.create 委派）。",
+  "version": "1.0.0",
+  "typeDefinitions": [
+    {
+      "key": "taskflow.requirement",
+      "base": "object",
+      "name": "TaskFlow 需求",
+      "description": "TaskFlow 场景内承载的需求条目：身份 + 陈述 + 验收摘要 + 项目归属 + 迭代 + 时间戳。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000000301",
+          "key": "requirement_id",
+          "name": "需求业务身份",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "复用 requirement.spec 的 requirement_id 语义（UUIDv7 文本形态）；与承载本模型的 Model ID 是两个身份（MLT-05-03 §2.1 identity 段）。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000302",
+          "key": "statement",
+          "name": "需求陈述",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "对应 requirement.spec 的 statement 字段（MLT-05-03 §5）。这里只保证非空字符串形态，模糊词检测与量化性判定走核心 capability 层的 ValidationEngine（requirement.statement.* 规则集）。",
+          "constraints": ["taskflow.requirement.statement.non_empty"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000303",
+          "key": "acceptance_summary",
+          "name": "验收标准摘要",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "对应 requirement.spec 的 acceptanceCriteria 集合的场景侧摘要；完整 AC 集合的落库路径在 capability 侧（走 requirement.model.create → element.add）。MLT-05-03 §10 硬约束：非空。",
+          "constraints": ["taskflow.requirement.acceptance.non_empty"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000304",
+          "key": "project_ref",
+          "name": "所属项目资产引用",
+          "typeRef": { "named": { "key": "taskflow.project.reference" } },
+          "required": true,
+          "description": "场景扩展：需求必须归属一个 TaskFlow 项目，走钉定引用（无 latest）。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000305",
+          "key": "iteration_tag",
+          "name": "迭代标签",
+          "typeRef": { "base": { "base": "string" } },
+          "required": false,
+          "description": "场景扩展：可选迭代标签，用于 TaskFlow 场景内的分组；缺席即未指定。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000306",
+          "key": "created_at",
+          "name": "创建时间",
+          "typeRef": { "base": { "base": "datetime" } },
+          "required": true,
+          "description": "UTC RFC 3339。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000307",
+          "key": "updated_at",
+          "name": "最后变更时间",
+          "typeRef": { "base": { "base": "datetime" } },
+          "required": true,
+          "description": "UTC RFC 3339，每次内容变更时推进。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.project",
+      "base": "object",
+      "name": "被引用的项目资产",
+      "description": "引用目标声明（故意为空字段列表）：taskflow.project 的权威定义在 schemas/project.schema.json，本处只把类型键声明出来以满足 TypeRegistry 的具名引用闭合不变式（IMPL-05 §7.2）。",
+      "fields": [],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.project.reference",
+      "base": "reference",
+      "name": "项目资产引用",
+      "description": "指向 taskflow.project 模型的钉定引用。阶段 1 的 Reference 只支持 Model / Schema 两类目标（IMPL-05 §8）。",
+      "fields": [],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": "taskflow.project",
+      "constraints": []
+    }
+  ],
+  "relationshipDefinitions": [
+    {
+      "key": "taskflow.requirement.in.project",
+      "name": "需求归属项目",
+      "kind": "DEPENDENCY",
+      "source": "taskflow.requirement",
+      "target": "taskflow.project",
+      "sourceField": "project_ref",
+      "targetCardinality": { "min": 1, "max": 1 },
+      "description": "场景侧关系：每条需求恰好归属一个 TaskFlow 项目；跨层追溯（Requirement → Domain）由 requirement.model.map 能力走 AssociationKind::DerivedFrom 落地（MLT-05-07 §4），不在这里重复表达。"
+    }
+  ],
+  "constraintDefinitions": [
+    {
+      "key": "taskflow.requirement.statement.non_empty",
+      "name": "需求陈述非空",
+      "target": { "field": { "type_key": "taskflow.requirement", "field_key": "statement" } },
+      "kind": { "machineCheckable": { "textLength": { "min": 1, "max": 2000 } } },
+      "description": "结构层给出非空区间；正式的可验证性与模糊词判定属核心层。",
+      "severity": "ERROR",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.requirement.statement_non_empty", "version": 1 }
+    },
+    {
+      "key": "taskflow.requirement.acceptance.non_empty",
+      "name": "验收摘要非空",
+      "target": { "field": { "type_key": "taskflow.requirement", "field_key": "acceptance_summary" } },
+      "kind": { "machineCheckable": { "textLength": { "min": 1, "max": 2000 } } },
+      "description": "对齐 MLT-05-03 §10 可验证性硬约束：至少一条 AC 才允许入库；场景侧摘要非空是最低门槛。",
+      "severity": "ERROR",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.requirement.acceptance_non_empty", "version": 1 }
+    }
+  ],
+  "extensionDefinitions": [],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:modlattice:examples:taskflow:requirement",
+    "title": "TaskFlow Requirement",
+    "description": "taskflow.requirement 的结构层载体（MLT-IMPL-08 §5）。只承担场景侧属性定义/类型约束/必填约束；需求完整 12 段结构在 crates/modlattice-requirement/schemas/requirement.schema.json。",
+    "type": "object",
+    "required": ["requirement_id", "statement", "acceptance_summary", "project_ref", "created_at", "updated_at"],
+    "properties": {
+      "requirement_id": {
+        "type": "string",
+        "description": "需求业务身份（UUIDv7 文本形态）；与承载本模型的 Model ID 是两个身份。",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "statement": {
+        "type": "string",
+        "description": "需求陈述。minLength 只挡得住空串，挡不住全空白串——后者由核心 requirement.statement.* 规则处理。",
+        "minLength": 1,
+        "maxLength": 2000
+      },
+      "acceptance_summary": {
+        "type": "string",
+        "description": "验收标准摘要（对应 requirement.spec.acceptanceCriteria 集合的场景侧投影）。",
+        "minLength": 1,
+        "maxLength": 2000
+      },
+      "project_ref": {
+        "type": "string",
+        "description": "所属项目资产引用；钉定形态由 pattern 判定，可达性由引擎 Reference 层判定。",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@.+$"
+      },
+      "iteration_tag": {
+        "type": "string",
+        "description": "可选迭代标签。",
+        "maxLength": 100
+      },
+      "created_at": {
+        "type": "string",
+        "description": "创建时间，UTC RFC 3339。",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      },
+      "updated_at": {
+        "type": "string",
+        "description": "最后变更时间，UTC RFC 3339。",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      }
+    },
+    "additionalProperties": false
+  }
+}

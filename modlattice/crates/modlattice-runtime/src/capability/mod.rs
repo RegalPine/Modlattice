@@ -27,6 +27,9 @@
 pub mod contract_validator;
 pub mod execution_coordinator;
 pub mod handler_resolver;
+pub mod model;
+pub mod requirement;
+pub mod taskflow_scene;
 
 pub use contract_validator::SchemaContractValidator;
 
@@ -35,4 +38,18 @@ pub use execution_coordinator::{
 };
 pub use handler_resolver::{
     PersistentCapabilityCatalog, StaticHandlerResolver, persistent_registry,
+};
+pub use model::{
+    MODEL_CAPABILITY_VERSION, ModelCapabilitySpec, ModelMappingHandler, model_catalogue,
+};
+pub use requirement::{
+    REQUIREMENT_CAPABILITY_VERSION, REQUIREMENT_RULE_VERSION, RULE_ACCEPTANCE_OBSERVABILITY,
+    RULE_BEHAVIOR_ACTOR_BOUND, RULE_CONSTRAINT_QUANTIFIED, RULE_IDENTITY_STABLE,
+    RULE_TRACEABILITY_SOURCE_PRESENT, RULE_VERIFIABILITY_VAGUE_TERM_HINT,
+    RequirementCapabilitySpec, RequirementModelingHandler, VAGUE_TERMS, requirement_catalogue,
+    requirement_rules,
+};
+pub use taskflow_scene::{
+    TASKFLOW_SCENE_CAPABILITY_VERSION, TaskFlowSceneCapabilitySpec, TaskFlowSceneHandler,
+    taskflow_scene_catalogue,
 };

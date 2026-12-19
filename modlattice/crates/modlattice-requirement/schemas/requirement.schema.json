@@ -1,0 +1,1934 @@
+{
+  "identity": "0180f100-0000-7000-8000-000000001000",
+  "modelType": "requirement.spec",
+  "name": "Requirement Spec Schema",
+  "description": "requirement.spec 的正式 Schema 契约（MLT-05-03 §2.1 十二段结构 + MLT-02-02 §5.1 生命周期 + MLT-05-02 §6 分类）。整份文档由 modlattice-schema::SchemaLoader 加载：typeDefinitions 表达属性/类型/枚举约束，relationshipDefinitions 表达段间关系。跨段不变式（AC 至少 1 条 / Actor 至少 1 条 / ID 唯一）由 modlattice-requirement::spec::RequirementSpecBuilder::build 与 ValidationEngine 语义规则共同承担，本契约只落结构层可判定部分（§15 AC-01~AC-07、§16 D01~D10）。",
+  "version": "1.0.0",
+  "typeDefinitions": [
+    {
+      "key": "requirement.spec",
+      "base": "object",
+      "name": "需求规格聚合根",
+      "description": "MLT-05-03 §2.1 十二段结构的顶层容器：identity / category / assistTags / statement / context / actors / trigger / preconditions / behavior / postconditions / constraints / acceptanceCriteria / traceability。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001001",
+          "key": "identity",
+          "name": "身份段",
+          "typeRef": {
+            "named": {
+              "key": "requirement.identity"
+            }
+          },
+          "required": true,
+          "description": "§3.1：requirementId / status / revision 三字段。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001002",
+          "key": "category",
+          "name": "主分类",
+          "typeRef": {
+            "named": {
+              "key": "requirement.category"
+            }
+          },
+          "required": true,
+          "description": "MLT-05-02 §6.1 九类主分类之一。",
+          "constraints": [
+            "requirement.classification.vocabulary"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001003",
+          "key": "assistTags",
+          "name": "辅助标签",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.assist.tag"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "MLT-05-02 §6.2 十二类辅助标签，可空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001004",
+          "key": "statement",
+          "name": "陈述段",
+          "typeRef": {
+            "named": {
+              "key": "requirement.statement"
+            }
+          },
+          "required": true,
+          "description": "§3.1：name + statement。",
+          "constraints": [
+            "requirement.statement.length"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001005",
+          "key": "context",
+          "name": "业务背景",
+          "typeRef": {
+            "array": {
+              "of": {
+                "base": {
+                  "base": "string"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "§4.2 业务上下文文本条目数组。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001006",
+          "key": "actors",
+          "name": "主体集合",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.actor"
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "§4.1：至少 1 个 Actor；多主体拆分由语义规则 requirement.behavior.actor_bound 判定。",
+          "constraints": [
+            "requirement.actor.min_one"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001007",
+          "key": "trigger",
+          "name": "触发事件",
+          "typeRef": {
+            "named": {
+              "key": "requirement.trigger"
+            }
+          },
+          "required": false,
+          "description": "§5.1 可选。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001008",
+          "key": "preconditions",
+          "name": "前置条件集合",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.condition.expression"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "§5.2 条件表达式数组。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001009",
+          "key": "behavior",
+          "name": "行为段",
+          "typeRef": {
+            "named": {
+              "key": "requirement.behavior"
+            }
+          },
+          "required": true,
+          "description": "§6.1：actorLabel / target / action 三元组必填。",
+          "constraints": [
+            "requirement.behavior.triple_required"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001010",
+          "key": "postconditions",
+          "name": "后置条件集合",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.postcondition"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "§6.2 / §5.3：结果与条件分离。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001011",
+          "key": "constraints",
+          "name": "约束集合",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.constraint"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "§7：数值约束须六字段齐。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001012",
+          "key": "acceptanceCriteria",
+          "name": "验收标准集合",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.acceptance_criterion"
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "§8 / §10：至少 1 条 AC。",
+          "constraints": [
+            "requirement.acceptance.min_one",
+            "requirement.acceptance.observability"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001013",
+          "key": "traceability",
+          "name": "追溯段",
+          "typeRef": {
+            "named": {
+              "key": "requirement.traceability"
+            }
+          },
+          "required": true,
+          "description": "§3.2：sourceReferences 至少 1 条。",
+          "constraints": [
+            "requirement.traceability.source_present"
+          ]
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.identity",
+      "base": "object",
+      "name": "身份段",
+      "description": "§3.1：业务身份 + 生命周期状态 + 修订号。与承载它的 ModelId 独立（ADR-002 双身份分离）。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001021",
+          "key": "requirementId",
+          "name": "需求业务身份",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "UUID 文本；不得与 ModelId 互换。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001022",
+          "key": "status",
+          "name": "生命周期状态",
+          "typeRef": {
+            "named": {
+              "key": "requirement.status"
+            }
+          },
+          "required": true,
+          "description": "MLT-02-02 §5.1 权威七态。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001023",
+          "key": "revision",
+          "name": "修订号",
+          "typeRef": {
+            "base": {
+              "base": "integer"
+            }
+          },
+          "required": true,
+          "description": "从 1 起递增。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.statement",
+      "base": "object",
+      "name": "陈述段",
+      "description": "§3.1：name 短文本 + statement 规范化陈述。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001031",
+          "key": "name",
+          "name": "需求名称",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空、≤ 200。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001032",
+          "key": "statement",
+          "name": "规范化陈述",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空、≤ 2000。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.actor",
+      "base": "object",
+      "name": "需求主体",
+      "description": "§4.1：kind 必填、label 非空、reference 可选。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001041",
+          "key": "kind",
+          "name": "主体类别",
+          "typeRef": {
+            "named": {
+              "key": "requirement.actor.kind"
+            }
+          },
+          "required": true,
+          "description": "六值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001042",
+          "key": "label",
+          "name": "人读标签",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "去空白后仍须有内容。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001043",
+          "key": "reference",
+          "name": "系统内引用",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": false,
+          "description": "可选，缺席即无系统内绑定。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.trigger",
+      "base": "object",
+      "name": "触发事件",
+      "description": "§5.1：kind + description 双字段必填。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001051",
+          "key": "kind",
+          "name": "触发类别",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "P2-1 不做枚举化。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001052",
+          "key": "description",
+          "name": "触发描述",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.condition.expression",
+      "base": "object",
+      "name": "条件表达式",
+      "description": "§5.4：递归对象（kind + children + predicate）；组合节点 children 非空且 predicate=None，原子节点 children 空且 predicate=Some。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001061",
+          "key": "kind",
+          "name": "组合类型",
+          "typeRef": {
+            "named": {
+              "key": "requirement.condition.kind"
+            }
+          },
+          "required": true,
+          "description": "AND / OR / NOT / ATOMIC。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001062",
+          "key": "children",
+          "name": "子条件",
+          "typeRef": {
+            "array": {
+              "of": {
+                "named": {
+                  "key": "requirement.condition.expression"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "组合节点非空、原子节点空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001063",
+          "key": "predicate",
+          "name": "原子谓词",
+          "typeRef": {
+            "named": {
+              "key": "requirement.atomic.predicate"
+            }
+          },
+          "required": false,
+          "description": "ATOMIC 节点携带。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.atomic.predicate",
+      "base": "object",
+      "name": "原子谓词",
+      "description": "§5.5：subject + predicate 必填；attribute 可选。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001071",
+          "key": "subject",
+          "name": "条件主体",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空文本。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001072",
+          "key": "predicate",
+          "name": "判断表达式",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "P2-1 只做原文承载，不做解析。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001073",
+          "key": "attribute",
+          "name": "属性路径",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": false,
+          "description": "P2-7 类型系统承接后可正式校验。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.behavior",
+      "base": "object",
+      "name": "行为段",
+      "description": "§6.1：actorLabel / target / action 三字段必填；condition 可选。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001081",
+          "key": "actorLabel",
+          "name": "执行主体",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "Actor.label 或 reference 文本。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001082",
+          "key": "target",
+          "name": "操作对象",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001083",
+          "key": "action",
+          "name": "操作类型",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001084",
+          "key": "condition",
+          "name": "执行条件",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": false,
+          "description": "可选。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.expected_outcome",
+      "base": "object",
+      "name": "预期结果",
+      "description": "§6.2：kind + description 必填。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001091",
+          "key": "kind",
+          "name": "结果类别",
+          "typeRef": {
+            "named": {
+              "key": "requirement.outcome.kind"
+            }
+          },
+          "required": true,
+          "description": "六值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001092",
+          "key": "description",
+          "name": "结果描述",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.postcondition",
+      "base": "object",
+      "name": "后置条件条目",
+      "description": "§6.2 / §5.3：condition 可选 + outcome 必填。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001101",
+          "key": "condition",
+          "name": "条件表达式",
+          "typeRef": {
+            "named": {
+              "key": "requirement.condition.expression"
+            }
+          },
+          "required": false,
+          "description": "缺省即行为成功后必然。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001102",
+          "key": "outcome",
+          "name": "预期结果",
+          "typeRef": {
+            "named": {
+              "key": "requirement.expected_outcome"
+            }
+          },
+          "required": true,
+          "description": "结果与行为分离。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.constraint",
+      "base": "object",
+      "name": "约束",
+      "description": "§7.2：六要素齐 + 可选 numeric。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001111",
+          "key": "id",
+          "name": "约束身份",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "聚合内唯一。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001112",
+          "key": "kind",
+          "name": "约束类别",
+          "typeRef": {
+            "named": {
+              "key": "requirement.constraint.kind"
+            }
+          },
+          "required": true,
+          "description": "六值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001113",
+          "key": "statement",
+          "name": "约束陈述",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001114",
+          "key": "scope",
+          "name": "作用范围",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001115",
+          "key": "source",
+          "name": "来源",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "合规编号 / 业务方。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001116",
+          "key": "verification",
+          "name": "验证方法",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空文本。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001117",
+          "key": "severity",
+          "name": "严重级别",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "MUST / SHOULD / MAY；P0 字符串承载。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001118",
+          "key": "numeric",
+          "name": "数值约束",
+          "typeRef": {
+            "named": {
+              "key": "requirement.numeric_constraint"
+            }
+          },
+          "required": false,
+          "description": "可量化时携带。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.numeric_constraint",
+      "base": "object",
+      "name": "数值约束",
+      "description": "§7.3：value / unit / operator / applicability / testEnvironment / measurementMethod 六字段齐。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001121",
+          "key": "value",
+          "name": "数值/区间",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空文本。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001122",
+          "key": "unit",
+          "name": "单位",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001123",
+          "key": "operator",
+          "name": "比较运算符",
+          "typeRef": {
+            "named": {
+              "key": "requirement.comparator"
+            }
+          },
+          "required": true,
+          "description": "六值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001124",
+          "key": "applicability",
+          "name": "适用条件",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "无额外条件时显式书写。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001125",
+          "key": "testEnvironment",
+          "name": "测试环境",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001126",
+          "key": "measurementMethod",
+          "name": "测量方法",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.given_when_then",
+      "base": "object",
+      "name": "Given-When-Then",
+      "description": "§8.4：三字段齐。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001131",
+          "key": "given",
+          "name": "前置条件",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001132",
+          "key": "when",
+          "name": "触发行为",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001133",
+          "key": "then",
+          "name": "预期结果",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.waiver_record",
+      "base": "object",
+      "name": "豁免授权记录",
+      "description": "§11.3：reason + authorizedBy 均必填。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001141",
+          "key": "reason",
+          "name": "豁免原因",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001142",
+          "key": "authorizedBy",
+          "name": "授权主体",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.acceptance_criterion",
+      "base": "object",
+      "name": "验收标准",
+      "description": "§8.3：六字段齐 + §8.4 GWT 可选 + §11.3 waiver 可选（与 status=WAIVED 双向绑定）。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001151",
+          "key": "id",
+          "name": "AC 身份",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "聚合内唯一。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001152",
+          "key": "statement",
+          "name": "验收条件",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001153",
+          "key": "verificationMethod",
+          "name": "验证方法",
+          "typeRef": {
+            "named": {
+              "key": "requirement.verification.method"
+            }
+          },
+          "required": true,
+          "description": "四值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001154",
+          "key": "expectedResult",
+          "name": "预期结果",
+          "typeRef": {
+            "base": {
+              "base": "string"
+            }
+          },
+          "required": true,
+          "description": "非空白。",
+          "constraints": [
+            "requirement.acceptance.observability"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001155",
+          "key": "priority",
+          "name": "重要性",
+          "typeRef": {
+            "named": {
+              "key": "requirement.acceptance.priority"
+            }
+          },
+          "required": true,
+          "description": "三值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001156",
+          "key": "status",
+          "name": "验收状态",
+          "typeRef": {
+            "named": {
+              "key": "requirement.acceptance.status"
+            }
+          },
+          "required": true,
+          "description": "五值枚举。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001157",
+          "key": "gwt",
+          "name": "GWT",
+          "typeRef": {
+            "named": {
+              "key": "requirement.given_when_then"
+            }
+          },
+          "required": false,
+          "description": "行为型推荐。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001158",
+          "key": "evidenceRefs",
+          "name": "证据引用",
+          "typeRef": {
+            "array": {
+              "of": {
+                "base": {
+                  "base": "string"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "阶段 6 P6-3 承接。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001159",
+          "key": "waiver",
+          "name": "豁免记录",
+          "typeRef": {
+            "named": {
+              "key": "requirement.waiver_record"
+            }
+          },
+          "required": false,
+          "description": "status=WAIVED 时必带。",
+          "constraints": [
+            "requirement.acceptance.waiver_record_required"
+          ]
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.traceability",
+      "base": "object",
+      "name": "追溯段",
+      "description": "§3.2：sourceReferences ≥ 1；upstreamModelRefs / evidenceRefs 可选。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000001161",
+          "key": "sourceReferences",
+          "name": "原始来源",
+          "typeRef": {
+            "array": {
+              "of": {
+                "base": {
+                  "base": "string"
+                }
+              }
+            }
+          },
+          "required": true,
+          "description": "至少 1 条非空白。",
+          "constraints": [
+            "requirement.traceability.source_present"
+          ]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001162",
+          "key": "upstreamModelRefs",
+          "name": "上游模型引用",
+          "typeRef": {
+            "array": {
+              "of": {
+                "base": {
+                  "base": "string"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "P2-4 起正式使用。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000001163",
+          "key": "evidenceRefs",
+          "name": "验证证据",
+          "typeRef": {
+            "array": {
+              "of": {
+                "base": {
+                  "base": "string"
+                }
+              }
+            }
+          },
+          "required": false,
+          "description": "阶段 6 P6-3 承接。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.status",
+      "base": "enum",
+      "name": "Requirement 生命周期",
+      "description": "MLT-02-02 §5.1 权威七态。",
+      "fields": [],
+      "enumValues": [
+        "IMPORTED",
+        "ANALYZING",
+        "DRAFT",
+        "IN_REVIEW",
+        "CONFIRMED",
+        "SUPERSEDED",
+        "ARCHIVED"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.category",
+      "base": "enum",
+      "name": "主分类",
+      "description": "MLT-05-02 §6.1 九类。",
+      "fields": [],
+      "enumValues": [
+        "BUSINESS",
+        "USER",
+        "FUNCTIONAL",
+        "QUALITY",
+        "CONSTRAINT",
+        "DATA",
+        "INTERFACE",
+        "SECURITY",
+        "OPERATIONAL"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.assist.tag",
+      "base": "enum",
+      "name": "辅助标签",
+      "description": "MLT-05-02 §6.2 十二类。",
+      "fields": [],
+      "enumValues": [
+        "PERFORMANCE",
+        "RELIABILITY",
+        "AVAILABILITY",
+        "SCALABILITY",
+        "MAINTAINABILITY",
+        "USABILITY",
+        "INTEROPERABILITY",
+        "PORTABILITY",
+        "PRIVACY",
+        "COMPLIANCE",
+        "ACCESSIBILITY",
+        "OBSERVABILITY"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.actor.kind",
+      "base": "enum",
+      "name": "Actor 类别",
+      "description": "MLT-05-03 §4.1 六值。",
+      "fields": [],
+      "enumValues": [
+        "HUMAN_USER",
+        "BUSINESS_ROLE",
+        "EXTERNAL_SYSTEM",
+        "INTERNAL_SYSTEM",
+        "AI_AGENT",
+        "SCHEDULED_PROCESS"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.condition.kind",
+      "base": "enum",
+      "name": "条件组合类型",
+      "description": "MLT-05-03 §5.4 四类。",
+      "fields": [],
+      "enumValues": [
+        "AND",
+        "OR",
+        "NOT",
+        "ATOMIC"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.outcome.kind",
+      "base": "enum",
+      "name": "预期结果类别",
+      "description": "MLT-05-03 §6.2 六类。",
+      "fields": [],
+      "enumValues": [
+        "STATE_CHANGE",
+        "DATA_CHANGE",
+        "BUSINESS_EVENT",
+        "NOTIFICATION",
+        "EXTERNAL_INTERACTION",
+        "OBSERVABLE_OUTPUT"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.constraint.kind",
+      "base": "enum",
+      "name": "约束类别",
+      "description": "MLT-05-03 §7.1 六类。",
+      "fields": [],
+      "enumValues": [
+        "BUSINESS",
+        "TECHNICAL",
+        "DATA",
+        "SECURITY",
+        "REGULATORY",
+        "OPERATIONAL"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.comparator",
+      "base": "enum",
+      "name": "比较运算符",
+      "description": "MLT-05-03 §7.3 运算符。",
+      "fields": [],
+      "enumValues": [
+        "LT",
+        "LE",
+        "EQ",
+        "GE",
+        "GT",
+        "RANGE"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.verification.method",
+      "base": "enum",
+      "name": "验收方法",
+      "description": "MLT-05-03 §11.1 四类。",
+      "fields": [],
+      "enumValues": [
+        "INSPECTION",
+        "ANALYSIS",
+        "DEMONSTRATION",
+        "TEST"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.acceptance.status",
+      "base": "enum",
+      "name": "验收状态",
+      "description": "MLT-05-03 §11.3 五类。",
+      "fields": [],
+      "enumValues": [
+        "NOT_EVALUATED",
+        "PASSED",
+        "FAILED",
+        "BLOCKED",
+        "WAIVED"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "requirement.acceptance.priority",
+      "base": "enum",
+      "name": "验收重要性",
+      "description": "MLT-05-03 §8.3 三档。",
+      "fields": [],
+      "enumValues": [
+        "CRITICAL",
+        "MAJOR",
+        "MINOR"
+      ],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    }
+  ],
+  "relationshipDefinitions": [
+    {
+      "key": "requirement.spec.has_actor",
+      "name": "需求关联主体",
+      "kind": "COMPOSITION",
+      "source": "requirement.spec",
+      "target": "requirement.actor",
+      "sourceField": "actors",
+      "targetCardinality": {
+        "min": 1,
+        "max": null
+      },
+      "description": "MLT-05-03 §4.1：至少一个 Actor。"
+    },
+    {
+      "key": "requirement.spec.has_precondition",
+      "name": "需求前置条件",
+      "kind": "ASSOCIATION",
+      "source": "requirement.spec",
+      "target": "requirement.condition.expression",
+      "sourceField": "preconditions",
+      "targetCardinality": {
+        "min": 0,
+        "max": null
+      },
+      "description": "MLT-05-03 §5.2。"
+    },
+    {
+      "key": "requirement.spec.has_postcondition",
+      "name": "需求后置条件",
+      "kind": "ASSOCIATION",
+      "source": "requirement.spec",
+      "target": "requirement.postcondition",
+      "sourceField": "postconditions",
+      "targetCardinality": {
+        "min": 0,
+        "max": null
+      },
+      "description": "MLT-05-03 §6.2。"
+    },
+    {
+      "key": "requirement.spec.has_trigger",
+      "name": "需求触发事件",
+      "kind": "ASSOCIATION",
+      "source": "requirement.spec",
+      "target": "requirement.trigger",
+      "sourceField": "trigger",
+      "targetCardinality": {
+        "min": 0,
+        "max": 1
+      },
+      "description": "MLT-05-03 §5.1。"
+    },
+    {
+      "key": "requirement.spec.has_constraint",
+      "name": "需求约束",
+      "kind": "ASSOCIATION",
+      "source": "requirement.spec",
+      "target": "requirement.constraint",
+      "sourceField": "constraints",
+      "targetCardinality": {
+        "min": 0,
+        "max": null
+      },
+      "description": "MLT-05-03 §7.2。"
+    },
+    {
+      "key": "requirement.spec.has_acceptance",
+      "name": "需求验收标准",
+      "kind": "COMPOSITION",
+      "source": "requirement.spec",
+      "target": "requirement.acceptance_criterion",
+      "sourceField": "acceptanceCriteria",
+      "targetCardinality": {
+        "min": 1,
+        "max": null
+      },
+      "description": "MLT-05-03 §10：至少一条 AC 才可判可验证。"
+    }
+  ],
+  "constraintDefinitions": [],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Requirement Spec",
+    "description": "与 typeDefinitions 同源的 JSON Schema 载体（ADR-018 双形态一致性），供运行时结构验证与外部工具链对接使用。",
+    "type": "object",
+    "required": [
+      "identity",
+      "category",
+      "statement",
+      "actors",
+      "behavior",
+      "acceptanceCriteria",
+      "traceability"
+    ],
+    "properties": {
+      "identity": {
+        "type": "object",
+        "required": [
+          "requirementId",
+          "status",
+          "revision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "requirementId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "IMPORTED",
+              "ANALYZING",
+              "DRAFT",
+              "IN_REVIEW",
+              "CONFIRMED",
+              "SUPERSEDED",
+              "ARCHIVED"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "BUSINESS",
+          "USER",
+          "FUNCTIONAL",
+          "QUALITY",
+          "CONSTRAINT",
+          "DATA",
+          "INTERFACE",
+          "SECURITY",
+          "OPERATIONAL"
+        ]
+      },
+      "assistTags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "PERFORMANCE",
+            "RELIABILITY",
+            "AVAILABILITY",
+            "SCALABILITY",
+            "MAINTAINABILITY",
+            "USABILITY",
+            "INTEROPERABILITY",
+            "PORTABILITY",
+            "PRIVACY",
+            "COMPLIANCE",
+            "ACCESSIBILITY",
+            "OBSERVABILITY"
+          ]
+        }
+      },
+      "statement": {
+        "type": "object",
+        "required": [
+          "name",
+          "statement"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
+      },
+      "context": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "actors": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "label"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "HUMAN_USER",
+                "BUSINESS_ROLE",
+                "EXTERNAL_SYSTEM",
+                "INTERNAL_SYSTEM",
+                "AI_AGENT",
+                "SCHEDULED_PROCESS"
+              ]
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reference": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "trigger": {
+        "type": "object",
+        "required": [
+          "kind",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "preconditions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/condition"
+        }
+      },
+      "behavior": {
+        "type": "object",
+        "required": [
+          "actorLabel",
+          "target",
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "actorLabel": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "condition": {
+            "type": "string"
+          }
+        }
+      },
+      "postconditions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome"
+          ],
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/condition"
+            },
+            "outcome": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "description"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "STATE_CHANGE",
+                    "DATA_CHANGE",
+                    "BUSINESS_EVENT",
+                    "NOTIFICATION",
+                    "EXTERNAL_INTERACTION",
+                    "OBSERVABLE_OUTPUT"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "constraints": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "kind",
+            "statement",
+            "scope",
+            "source",
+            "verification",
+            "severity"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "BUSINESS",
+                "TECHNICAL",
+                "DATA",
+                "SECURITY",
+                "REGULATORY",
+                "OPERATIONAL"
+              ]
+            },
+            "statement": {
+              "type": "string",
+              "minLength": 1
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "verification": {
+              "type": "string",
+              "minLength": 1
+            },
+            "severity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "numeric": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "unit",
+                "operator",
+                "applicability",
+                "testEnvironment",
+                "measurementMethod"
+              ],
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "LT",
+                    "LE",
+                    "EQ",
+                    "GE",
+                    "GT",
+                    "RANGE"
+                  ]
+                },
+                "applicability": {
+                  "type": "string"
+                },
+                "testEnvironment": {
+                  "type": "string"
+                },
+                "measurementMethod": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "acceptanceCriteria": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "statement",
+            "verificationMethod",
+            "expectedResult",
+            "priority",
+            "status"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "statement": {
+              "type": "string",
+              "minLength": 1
+            },
+            "verificationMethod": {
+              "type": "string",
+              "enum": [
+                "INSPECTION",
+                "ANALYSIS",
+                "DEMONSTRATION",
+                "TEST"
+              ]
+            },
+            "expectedResult": {
+              "type": "string",
+              "minLength": 1
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "CRITICAL",
+                "MAJOR",
+                "MINOR"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "NOT_EVALUATED",
+                "PASSED",
+                "FAILED",
+                "BLOCKED",
+                "WAIVED"
+              ]
+            },
+            "gwt": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "given",
+                "when",
+                "then"
+              ],
+              "properties": {
+                "given": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "when": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "then": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "evidenceRefs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "waiver": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reason",
+                "authorizedBy"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "authorizedBy": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "traceability": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sourceReferences"
+        ],
+        "properties": {
+          "sourceReferences": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "upstreamModelRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "additionalProperties": false,
+    "$defs": {
+      "condition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "AND",
+              "OR",
+              "NOT",
+              "ATOMIC"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "predicate": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "subject",
+              "predicate"
+            ],
+            "properties": {
+              "subject": {
+                "type": "string",
+                "minLength": 1
+              },
+              "predicate": {
+                "type": "string",
+                "minLength": 1
+              },
+              "attribute": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

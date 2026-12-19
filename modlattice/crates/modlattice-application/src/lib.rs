@@ -17,7 +17,11 @@
 //! Handler 只做契约转换，用例逻辑不得写进 Handler。
 
 pub mod capability;
+pub mod clarification;
+pub mod engineering;
 pub mod error;
+pub mod mapping;
+pub mod requirement;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-application";
@@ -27,3 +31,4 @@ pub use capability::{
     CapabilityDiscoveryService, CapabilityExecutionService, CapabilityRegistrationService,
 };
 pub use error::ApplicationError;
+pub use requirement::{ElementKind, RequirementModelingService};

@@ -11,6 +11,7 @@
 //! | `type_registry` | §5.1 尾句 | 可扩展点：具名类型注册表 |
 
 mod constraint_definition;
+mod extended_type;
 mod extension_definition;
 mod field_definition;
 mod primitive_type;
@@ -22,6 +23,7 @@ pub use constraint_definition::{
     ConstraintDefinition, ConstraintKey, ConstraintKind, ConstraintTarget, MachineCheckable,
     RuleIdentity,
 };
+pub use extended_type::ExtendedType;
 pub use extension_definition::{ExtensionDefinition, ExtensionKey, ExtensionPayload};
 pub use field_definition::{FIELD_NAMESPACE, FieldDefinition, FieldIdentity, FieldKey};
 pub use primitive_type::PrimitiveType;

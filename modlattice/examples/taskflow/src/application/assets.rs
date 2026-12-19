@@ -51,7 +51,7 @@ use crate::domain::rules::ProjectFact;
 use crate::domain::task::TASK_MODEL_TYPE;
 use crate::domain::{Project, ProjectStatus};
 use crate::error::{TaskFlowError, TaskFlowResult};
-use crate::schemas::{TaskFlowSchemas, load as load_schemas};
+use crate::schemas::{REQUIREMENT_MODEL_TYPE, TaskFlowSchemas, load as load_schemas};
 
 /// §10 第 1 类证据：模型资产被创建。
 pub const EVIDENCE_TYPE_MODEL_CREATION: &str = "MODEL_CREATION";
@@ -79,23 +79,31 @@ pub struct Assets {
 impl Assets {
     /// 在指定数据目录上打开仓库并装载契约。
     ///
-    /// 两份 Schema 会写进 `schemas` 表（§9 表清单里的 `schemas`）——这样后续的
+    /// 三份 Schema 会写进 `schemas` 表（§9 表清单里的 `schemas`）——这样后续的
     /// Schema 解析走的是仓库而不是内存变量，主链第四段才有东西可查。
+    ///
+    /// 层级划分（P2-5）：`taskflow.project` / `taskflow.task` 属 Domain 层（阶段 1
+    /// 既定），`taskflow.requirement` 属 Requirement 层（阶段 2 P2-8 场景扩展）。
     pub fn open(dir: &Path) -> TaskFlowResult<Self> {
         let store = Arc::new(SqliteStore::open(dir)?);
         let schemas = load_schemas()?;
         let mut types = ModelTypeRegistry::new();
-        for (key, display) in [
-            (PROJECT_MODEL_TYPE, "TaskFlow 项目"),
-            (TASK_MODEL_TYPE, "TaskFlow 任务"),
+        for (key, layer, display) in [
+            (PROJECT_MODEL_TYPE, ModelLayer::Domain, "TaskFlow 项目"),
+            (TASK_MODEL_TYPE, ModelLayer::Domain, "TaskFlow 任务"),
+            (
+                REQUIREMENT_MODEL_TYPE,
+                ModelLayer::Requirement,
+                "TaskFlow 需求（场景扩展）",
+            ),
         ] {
             types.register(ModelTypeDefinition::new(
                 ModelTypeKey::new(key).map_err(TaskFlowError::Domain)?,
-                ModelLayer::Domain,
+                layer,
                 display,
             ))?;
         }
-        for loaded in [&schemas.project, &schemas.task] {
+        for loaded in [&schemas.project, &schemas.task, &schemas.requirement] {
             SchemaRepository::save(&*store, &loaded.definition)?;
         }
         let references = Arc::new(ModelCatalogReferenceResolver::new(Arc::clone(&store)));
@@ -112,6 +120,7 @@ impl Assets {
         let loaded = match model_type {
             PROJECT_MODEL_TYPE => &self.schemas.project,
             TASK_MODEL_TYPE => &self.schemas.task,
+            REQUIREMENT_MODEL_TYPE => &self.schemas.requirement,
             other => {
                 return Err(TaskFlowError::NotFound {
                     what: "Schema",

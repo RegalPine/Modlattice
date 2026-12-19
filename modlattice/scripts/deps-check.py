@@ -22,9 +22,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # 阶段 1 成员 crate。
 KERNEL = "modlattice-kernel"
-DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema"]
+DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema", "modlattice-requirement"]
 CORE = DOMAIN + ["modlattice-repository", "modlattice-capability", "modlattice-application"]
-ALL = CORE + ["modlattice-storage-sqlite", "modlattice-runtime"]
+ALL = CORE + ["modlattice-storage-sqlite", "modlattice-runtime", "modlattice-mcp"]
 
 # Golden Project 示例工程（MLT-IMPL-08）：它是依赖图的叶子，不得被任何核心 crate 引用。
 TASKFLOW = "taskflow"
@@ -35,10 +35,10 @@ TASKFLOW_ALLOWED_THIRDPARTY = {"serde", "serde_json", "thiserror"}
 FORBIDDEN_EDGES = {
     "禁令 1 kernel 不依赖任何下层/上层模块": {KERNEL: set(ALL) - {KERNEL}},
     "禁令 2 领域 crate 不依赖基础设施 crate": {
-        crate: {"modlattice-storage-sqlite", "modlattice-runtime"} for crate in DOMAIN
+        crate: {"modlattice-storage-sqlite", "modlattice-runtime", "modlattice-mcp"} for crate in DOMAIN
     },
     "禁令 3 领域模块不直接依赖协议入口": {
-        crate: {"modlattice-application", "modlattice-runtime"} for crate in DOMAIN
+        crate: {"modlattice-application", "modlattice-runtime", "modlattice-mcp"} for crate in DOMAIN
     },
     "禁令 4 不得通过 common 绕过领域边界": {crate: {"modlattice-common"} for crate in ALL},
     "禁令 5 入口层不复制领域业务规则（runtime 不得被 application 依赖）": {
@@ -47,6 +47,10 @@ FORBIDDEN_EDGES = {
     "禁令 6 Port 与 Adapter 不混合定义": {
         "modlattice-repository": {"modlattice-storage-sqlite"},
         "modlattice-storage-sqlite": {"modlattice-application", "modlattice-runtime"},
+    },
+    # 阶段 3 新增（ARCH-007 §2.1）：核心 crate 不得依赖 MCP 适配层。
+    "禁令 8 核心 crate 不得依赖 MCP 适配层": {
+        crate: {"modlattice-mcp"} for crate in CORE
     },
 }
 
@@ -66,13 +70,14 @@ KERNEL_WHITELIST = {
 FORBIDDEN_THIRDPARTY = {
     "modlattice-kernel": {
         "tokio", "async-std", "futures", "sqlx", "diesel", "rusqlite", "axum",
-        "reqwest", "rmcp", "jsonschema", "chrono", "tauri",
+        "reqwest", "rmcp", "jsonschema", "chrono", "tauri", "schemars",
     },
-    "modlattice-model": {"rusqlite", "sqlx", "diesel", "jsonschema", "axum", "rmcp", "tokio"},
-    "modlattice-schema": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio"},
-    "modlattice-repository": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio"},
-    "modlattice-capability": {"rusqlite", "axum", "rmcp", "tokio", "jsonschema"},
-    "modlattice-application": {"rusqlite", "axum", "rmcp", "tokio"},
+    "modlattice-model": {"rusqlite", "sqlx", "diesel", "jsonschema", "axum", "rmcp", "tokio", "schemars"},
+    "modlattice-schema": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "schemars"},
+    "modlattice-requirement": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
+    "modlattice-repository": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "schemars"},
+    "modlattice-capability": {"rusqlite", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
+    "modlattice-application": {"rusqlite", "axum", "rmcp", "tokio", "schemars"},
 }
 
 

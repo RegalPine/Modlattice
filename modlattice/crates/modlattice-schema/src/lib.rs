@@ -89,11 +89,11 @@ pub use definition::{
 
 // —— 类型系统 ——
 pub use types::{
-    ConstraintDefinition, ConstraintKey, ConstraintKind, ConstraintTarget, ExtensionDefinition,
-    ExtensionKey, ExtensionPayload, FIELD_NAMESPACE, FieldDefinition, FieldIdentity, FieldKey,
-    MachineCheckable, PrimitiveType, RelationshipCardinality, RelationshipDefinition,
-    RelationshipDefinitionBuilder, RelationshipKey, RelationshipKind, RuleIdentity, TypeDefinition,
-    TypeKey, TypeRef, TypeRegistry,
+    ConstraintDefinition, ConstraintKey, ConstraintKind, ConstraintTarget, ExtendedType,
+    ExtensionDefinition, ExtensionKey, ExtensionPayload, FIELD_NAMESPACE, FieldDefinition,
+    FieldIdentity, FieldKey, MachineCheckable, PrimitiveType, RelationshipCardinality,
+    RelationshipDefinition, RelationshipDefinitionBuilder, RelationshipKey, RelationshipKind,
+    RuleIdentity, TypeDefinition, TypeKey, TypeRef, TypeRegistry,
 };
 
 // —— 加载 ——

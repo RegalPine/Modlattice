@@ -11,23 +11,34 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 阶段 1 的八个成员 crate（MLT-IMPL-02 §3 基线 + ADR-018 归属裁决）。
-const CRATES: [&str; 8] = [
+/// 阶段 1 + P2-1 + 阶段 3 成员 crate（MLT-IMPL-02 §3 基线 + ADR-018 + P2-1 + ARCH-007）。
+const CRATES: [&str; 10] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
+    "modlattice-requirement",
     "modlattice-repository",
     "modlattice-storage-sqlite",
     "modlattice-capability",
     "modlattice-application",
     "modlattice-runtime",
+    "modlattice-mcp",
 ];
 
 /// 领域层 crate（不得依赖基础设施实现，MLT-IMPL-02 §5.3 第 2 条）。
-const DOMAIN: [&str; 3] = ["modlattice-kernel", "modlattice-model", "modlattice-schema"];
+const DOMAIN: [&str; 4] = [
+    "modlattice-kernel",
+    "modlattice-model",
+    "modlattice-schema",
+    "modlattice-requirement",
+];
 
 /// 基础设施 crate。
-const INFRA: [&str; 2] = ["modlattice-storage-sqlite", "modlattice-runtime"];
+const INFRA: [&str; 3] = [
+    "modlattice-storage-sqlite",
+    "modlattice-runtime",
+    "modlattice-mcp",
+];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -259,7 +270,7 @@ fn public_api_is_curated_at_crate_root() {
     assert_eq!(modlattice_kernel::ErrorCategory::ALL.len(), 11);
     assert_eq!(err.to_external().1, modlattice_kernel::code::INVALID_VALUE);
 
-    assert_eq!(modlattice_model::ModelLayer::ALL.len(), 4);
+    assert_eq!(modlattice_model::ModelLayer::ALL.len(), 5);
     assert_eq!(modlattice_model::ModelLayer::Domain.as_str(), "DOMAIN");
 
     assert!(!modlattice_schema::ValidationStatus::NotExecuted.is_passed());
@@ -530,4 +541,569 @@ fn lifecycle_and_execution_vocabularies_stay_disjoint() {
             path.display()
         );
     }
+}
+
+/// P2-1 入口门禁：Requirement 七态 vs Model 六态 vs Execution 十一态三方隔离。
+///
+/// 三套词表分属不同对象（MLT-02-02 §5.1 / IMPL-04 §12 / ARCH-014 §8.1）；任何两条
+/// 候选词重叠都会导致下游按字面量误当同一状态，属词表越界。
+///
+/// 本断言同时担任反向扫描：
+/// 1. `modlattice-requirement` 源码不得引用 `ModelStatus` / `ExecutionStatus`（领域侧不应
+///    预知模型资产与能力执行的实现）；
+/// 2. 模型侧、能力侧源码不得引用 `RequirementStatus`（三套状态机各自封开）。
+#[test]
+fn requirement_vocabulary_stays_within_layer() {
+    use modlattice_capability::status::ExecutionStatus;
+    use modlattice_model::ModelStatus;
+    use modlattice_requirement::RequirementStatus;
+
+    let requirement: BTreeSet<&str> = RequirementStatus::ALL
+        .iter()
+        .copied()
+        .map(RequirementStatus::as_str)
+        .collect();
+    let lifecycle: BTreeSet<&str> = ModelStatus::ALL
+        .iter()
+        .copied()
+        .map(ModelStatus::as_str)
+        .collect();
+    let execution: BTreeSet<&str> = ExecutionStatus::ALL
+        .iter()
+        .copied()
+        .map(ExecutionStatus::as_str)
+        .collect();
+
+    assert_eq!(
+        requirement.len(),
+        7,
+        "Requirement 生命周期必须是 MLT-02-02 §5.1 七态"
+    );
+    assert_eq!(lifecycle.len(), 6, "Model 生命周期必须是 IMPL-04 §12 六态");
+    assert_eq!(
+        execution.len(),
+        11,
+        "Execution 状态必须是 ARCH-014 §8.1 十一态"
+    );
+
+    // Requirement 与 Execution 两词表面向不同对象（需求 vs. 一次能力执行）：
+    // MLT-02-02 §5.1 / ARCH-014 §8.1 无同名候选，本断言防未来默默扩充时碰撞。
+    let req_vs_exec: Vec<&&str> = requirement
+        .iter()
+        .filter(|s| execution.contains(*s))
+        .collect();
+    assert!(
+        req_vs_exec.is_empty(),
+        "Requirement 与 Execution 词表存在同名状态：{req_vs_exec:?}"
+    );
+
+    // Requirement 与 Model 存在自然同名候选（DRAFT / ARCHIVED），属两个不同枚举类型的
+    // 独立语义（一条需求可 DRAFT、一个模型资产可 DRAFT）。隔离纪律落在下面两条源码扫描：
+    // 代码中不得将一方枚举当作另一方的值使用。
+
+    // 方向一：requirement crate 不得引用 ModelStatus / ExecutionStatus 标识。
+    let requirement_dir = workspace_root()
+        .join("crates")
+        .join("modlattice-requirement");
+    for (path, text) in sources(&requirement_dir) {
+        // 允许注释中出现“ModelStatus”“ExecutionStatus”作为纪律说明，但不允许 `modlattice_model::ModelStatus`
+        // 或 `modlattice_capability::status::ExecutionStatus` 这种实际引用形式。
+        assert!(
+            !text.contains("modlattice_model::ModelStatus")
+                && !text.contains("modlattice_capability::status::ExecutionStatus"),
+            "{} 存在对 ModelStatus / ExecutionStatus 的实际引用（三方词表隔离）",
+            path.display()
+        );
+    }
+
+    // 方向二：model / capability 层不得引用 RequirementStatus。
+    for crate_name in ["modlattice-model", "modlattice-capability"] {
+        let dir = workspace_root().join("crates").join(crate_name);
+        for (path, text) in sources(&dir) {
+            assert!(
+                !text.contains("RequirementStatus") && !text.contains("modlattice_requirement::"),
+                "{} 引用了 RequirementStatus（下层不知需求域）",
+                path.display()
+            );
+        }
+    }
+}
+
+/// P2-1 入口门禁：schema JSON 契约的身份段与 taskflow 不冲突。
+#[test]
+fn requirement_schema_identity_does_not_collide_with_taskflow() {
+    // taskflow 已用 0180f100-...00001 / ...00002；本契约以 ...01000 段开头。
+    let text = modlattice_requirement::REQUIREMENT_SCHEMA_TEXT;
+    assert!(
+        text.contains("0180f100-0000-7000-8000-000000001000"),
+        "requirement.schema.json 契约身份段必须以 ...1000 开头"
+    );
+    let taskflow_dir = workspace_root()
+        .join("examples")
+        .join("taskflow")
+        .join("schemas");
+    for (path, tf_text) in sources(&taskflow_dir) {
+        assert!(
+            !tf_text.contains("0180f100-0000-7000-8000-000000001000"),
+            "{} 已使用 ...1000 身份段，与 requirement.schema.json 冲突",
+            path.display()
+        );
+    }
+}
+
+/// 禁令 7：`modlattice-mcp` 是全 workspace 中唯一允许 `use rmcp::` 的 crate
+/// （ADR-016 + ADR-006 + ARCH-007 §6.1）。
+///
+/// SDK 类型不得泄漏到任何核心 crate 的类型签名中——POC-05 §5.3 约束的产品化延续。
+#[test]
+fn only_mcp_crate_may_reference_rmcp() {
+    // 核心 9 crate 源码不得出现 rmcp 标识（仅扫 src/，排除测试基础设施文件自身）。
+    for crate_name in CRATES {
+        if crate_name == "modlattice-mcp" {
+            continue;
+        }
+        let dir = workspace_root().join("crates").join(crate_name);
+        for (path, text) in sources(&dir) {
+            // 跳过本文件（架构测试自身包含被扫描的字符串字面量）。
+            if path.ends_with("architecture.rs") {
+                continue;
+            }
+            assert!(
+                !text.contains("use rmcp") && !text.contains("rmcp::"),
+                "{crate_name} 出现 rmcp 引用（禁令 7：rmcp 仅限 modlattice-mcp）：{}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// 禁令 8：核心 9 crate 不得引用 `modlattice_mcp`（依赖方向：runtime → mcp，不可反向）。
+///
+/// MCP crate 是协议适配层，核心领域 crate 不应知道其存在（ARCH-007 §2.1）。
+#[test]
+fn core_crates_do_not_reference_mcp_adapter() {
+    for crate_name in CRATES {
+        if crate_name == "modlattice-mcp" {
+            continue;
+        }
+        let dir = workspace_root().join("crates").join(crate_name);
+        for (path, text) in sources(&dir) {
+            // 跳过本文件。
+            if path.ends_with("architecture.rs") {
+                continue;
+            }
+            assert!(
+                !text.contains("modlattice_mcp::") && !text.contains("use modlattice_mcp"),
+                "{crate_name} 引用了 modlattice_mcp（禁令 8：核心 crate 不得依赖 MCP 适配层）：{}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// MCP crate 不得直接包含存储/DB 标识（ARCH-007 §6.1 末句：Gateway 不直接访问模型文件或数据库）。
+#[test]
+fn mcp_crate_does_not_access_storage_directly() {
+    let dir = workspace_root().join("crates").join("modlattice-mcp");
+    const FORBIDDEN: [&str; 5] = [
+        "rusqlite",
+        "sqlite",
+        "std::fs::File",
+        "std::fs::OpenOptions",
+        "std::net::TcpListener",
+    ];
+    for (path, text) in sources(&dir) {
+        for needle in FORBIDDEN {
+            assert!(
+                !text.contains(needle),
+                "{} 出现被禁标识 `{needle}`（ARCH-007 §6.1：Gateway 不直接访问存储）",
+                path.display()
+            );
+        }
+    }
+}
+
+/// P2-3 架构门禁：ClarificationItem 生命周期与 Requirement 七态 / Model 六态 / Execution 十一态
+/// 四方词表隔离（MLT-05-04 §6）。澄清条目不得被当作模型资产生命周期状态处理。
+#[test]
+fn clarification_items_do_not_leak_into_model_lifecycle() {
+    use modlattice_capability::status::ExecutionStatus;
+    use modlattice_model::ModelStatus;
+    use modlattice_requirement::{ClarificationStatus, RequirementStatus};
+
+    let clarification: BTreeSet<&str> = [
+        ClarificationStatus::Open,
+        ClarificationStatus::InDiscussion,
+        ClarificationStatus::Resolved,
+        ClarificationStatus::Closed,
+    ]
+    .iter()
+    .copied()
+    .map(ClarificationStatus::as_str)
+    .collect();
+    let requirement: BTreeSet<&str> = RequirementStatus::ALL
+        .iter()
+        .copied()
+        .map(RequirementStatus::as_str)
+        .collect();
+    let lifecycle: BTreeSet<&str> = ModelStatus::ALL
+        .iter()
+        .copied()
+        .map(ModelStatus::as_str)
+        .collect();
+    let execution: BTreeSet<&str> = ExecutionStatus::ALL
+        .iter()
+        .copied()
+        .map(ExecutionStatus::as_str)
+        .collect();
+
+    assert_eq!(
+        clarification.len(),
+        4,
+        "Clarification 生命周期必须是 MLT-05-04 §6 四态"
+    );
+
+    // 与 Requirement 七态同名字隔离：OPEN / IN_DISCUSSION / RESOLVED / CLOSED 均不应
+    // 命中七态词面（IMPORTED / ANALYZING / DRAFT / IN_REVIEW / CONFIRMED / SUPERSEDED / ARCHIVED）。
+    let clash_with_requirement: Vec<&&str> = clarification
+        .iter()
+        .filter(|s| requirement.contains(*s))
+        .collect();
+    assert!(
+        clash_with_requirement.is_empty(),
+        "Clarification 与 Requirement 词表存在同名状态：{clash_with_requirement:?}"
+    );
+
+    // 与 Model 六态无同名候选。
+    let clash_with_model: Vec<&&str> = clarification
+        .iter()
+        .filter(|s| lifecycle.contains(*s))
+        .collect();
+    assert!(
+        clash_with_model.is_empty(),
+        "Clarification 与 Model 词表存在同名状态：{clash_with_model:?}"
+    );
+
+    // 与 Execution 十一态无同名候选。
+    let clash_with_execution: Vec<&&str> = clarification
+        .iter()
+        .filter(|s| execution.contains(*s))
+        .collect();
+    assert!(
+        clash_with_execution.is_empty(),
+        "Clarification 与 Execution 词表存在同名状态：{clash_with_execution:?}"
+    );
+
+    // 源码扫描：model / capability / schema 层不得引用 ClarificationStatus。
+    for crate_name in [
+        "modlattice-model",
+        "modlattice-capability",
+        "modlattice-schema",
+    ] {
+        let dir = workspace_root().join("crates").join(crate_name);
+        for (path, text) in sources(&dir) {
+            assert!(
+                !text.contains("ClarificationStatus") && !text.contains("ClarificationItem"),
+                "{crate_name} 引用了 Clarification 域（下层不知澄清域）：{}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// P2-5 架构门禁：五层 ModelLayer 体系不越层（ARCH-003）。
+///
+/// - 层级词表恰为 5 个（BUSINESS → REQUIREMENT → DOMAIN → SOFTWARE → IMPLEMENTATION）；
+/// - `depth()` 严格单调递增；
+/// - `may_reference` 不对称（同层不互相引用、下层不可引用上层）；
+/// - `Business` 为顶层（不引用任何层）、`Implementation` 为底层（不被任何层引用）；
+/// - ModelLayer 枚举仅 `modlattice-model` 定义，其他 crate 不重新定义同名 enum。
+#[test]
+fn model_layer_purity_preserved() {
+    use modlattice_model::ModelLayer;
+
+    // 一：词表恰为5。
+    assert_eq!(ModelLayer::ALL.len(), 5, "ARCH-003 五层模型体系");
+    let names: BTreeSet<&str> = ModelLayer::ALL
+        .iter()
+        .copied()
+        .map(ModelLayer::as_str)
+        .collect();
+    assert_eq!(
+        names,
+        BTreeSet::from([
+            "BUSINESS",
+            "REQUIREMENT",
+            "DOMAIN",
+            "SOFTWARE",
+            "IMPLEMENTATION",
+        ]),
+        "五层词面必须与 ARCH-003 对齐"
+    );
+
+    // 二：depth 单调递增且区间 [0, 4]。
+    let depths: Vec<u8> = ModelLayer::ALL
+        .iter()
+        .copied()
+        .map(ModelLayer::depth)
+        .collect();
+    for window in depths.windows(2) {
+        assert!(window[0] < window[1], "depth 必须单调递增：{:?}", depths);
+    }
+    assert_eq!(depths.first().copied(), Some(0));
+    assert_eq!(depths.last().copied(), Some(4));
+
+    // 三：may_reference 不对称（同层/逆向均拒绝）。
+    for upper in ModelLayer::ALL {
+        for lower in ModelLayer::ALL {
+            let forward = upper.may_reference(lower);
+            let backward = lower.may_reference(upper);
+            // 同层：两个方向都 false。
+            if upper == lower {
+                assert!(!forward && !backward, "{upper} 不得引用同层");
+            } else {
+                // 异层：两个方向刚好一个 true。
+                assert!(
+                    forward ^ backward,
+                    "{upper} ↔ {lower} 必须恰好一个方向合法（实测 f={forward} b={backward}）"
+                );
+            }
+        }
+    }
+
+    // 四：BUSINESS 顶层不引用任何东西；IMPLEMENTATION 底层不被任何层引用。
+    assert!(
+        ModelLayer::ALL
+            .iter()
+            .all(|&l| !ModelLayer::Business.may_reference(l)),
+        "BUSINESS 必须为顶层，may_reference 恒返 false"
+    );
+    assert!(
+        ModelLayer::ALL
+            .iter()
+            .all(|&l| !l.may_reference(ModelLayer::Implementation)),
+        "IMPLEMENTATION 必须为底层，任何层对它 may_reference 恒返 false"
+    );
+
+    // 五：ModelLayer enum 只在 modlattice-model 定义（其他 crate 不得重新定义同名 enum）。
+    for crate_name in [
+        "modlattice-kernel",
+        "modlattice-requirement",
+        "modlattice-schema",
+        "modlattice-capability",
+        "modlattice-application",
+    ] {
+        let dir = workspace_root().join("crates").join(crate_name);
+        for (path, text) in sources(&dir) {
+            assert!(
+                !text.contains("pub enum ModelLayer"),
+                "{crate_name} 重新定义了 ModelLayer，应仅从 modlattice-model 引入：{}",
+                path.display()
+            );
+        }
+    }
+}
+
+/// P2-6 架构门禁：模型映射必经 Capability 入口，无旁路（计划文档 §69）。
+///
+/// - `model.mapping.apply` / `model.element.derive` 两条必须已登记；
+/// - 映射函数 `apply_mapping_rules` / `derive_element` 仅存在于
+///   `modlattice-runtime/src/capability/model.rs`，不得在 application / domain crate 内重现；
+/// - 其他 crate 不得直接引用 `model::mapping` 模块。
+#[test]
+fn mapping_is_capability_entry_only() {
+    use modlattice_runtime::capability::model::model_catalogue;
+
+    // 一：两条能力已登记。
+    let ids: Vec<&str> = model_catalogue().iter().map(|s| s.id).collect();
+    assert!(
+        ids.contains(&"model.mapping.apply"),
+        "mapping.apply 必须登记"
+    );
+    assert!(
+        ids.contains(&"model.element.derive"),
+        "element.derive 必须登记"
+    );
+
+    // 二：映射实现仅住在装配层单一文件。
+    let host = workspace_root()
+        .join("crates")
+        .join("modlattice-runtime")
+        .join("src")
+        .join("capability")
+        .join("model.rs");
+    let host_text = fs::read_to_string(&host).expect("model.rs 必须存在");
+    assert!(host_text.contains("fn apply_mapping_rules"));
+    assert!(host_text.contains("fn derive_element"));
+
+    // 三：其他 crate 不得内嵌同名函数（避免旁路）。
+    for crate_name in [
+        "modlattice-kernel",
+        "modlattice-model",
+        "modlattice-requirement",
+        "modlattice-schema",
+        "modlattice-application",
+        "modlattice-capability",
+    ] {
+        let dir = workspace_root().join("crates").join(crate_name);
+        for (path, text) in sources(&dir) {
+            assert!(
+                !text.contains("fn apply_mapping_rules") && !text.contains("fn derive_element"),
+                "{crate_name} 内存在映射旁路入口：{}",
+                path.display()
+            );
+        }
+    }
+
+    // 四：runtime 内部除本 capability/model.rs 外不得直接引用两个函数名。
+    let runtime_dir = workspace_root().join("crates").join("modlattice-runtime");
+    let this_file = Path::new(file!())
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    for (path, text) in sources(&runtime_dir) {
+        if path == host {
+            continue;
+        }
+        // 本门禁自身含“apply_mapping_rules”字串（注释与断言），排除自指。
+        if path.file_name().map(|n| n.to_string_lossy().into_owned()) == Some(this_file.clone()) {
+            continue;
+        }
+        assert!(
+            !text.contains("apply_mapping_rules(") && !text.contains("derive_element("),
+            "runtime 存在绕过 Capability 的映射调用：{}",
+            path.display()
+        );
+    }
+}
+
+/// P2-7 架构门禁：类型系统向后兼容（计划文档 §70）。
+///
+/// - `PrimitiveType::ALL` 仍为 10 项，十项稳字串不变（string/integer/decimal/boolean/
+///   date/datetime/object/array/enum/reference）；
+/// - `ExtendedType::ALL` 恰为 8 项（number/duration/identifier/uri/list/set/map/
+///   domain-type），与 `PrimitiveType` 词面无交集；
+/// - 两套 enum 分住不同文件（`primitive_type.rs` / `extended_type.rs`），避免契约
+///   摘要回退到旧词表。
+#[test]
+fn type_registry_extension_is_backward_compatible() {
+    use modlattice_schema::{ExtendedType, PrimitiveType};
+
+    // 一：PrimitiveType 十项完全保持阶段 1 F4 定稿。
+    assert_eq!(
+        PrimitiveType::ALL.len(),
+        10,
+        "基础类型不得增删（阶段 1 F4 契约锁定）"
+    );
+    let primitive: BTreeSet<&str> = PrimitiveType::ALL
+        .iter()
+        .copied()
+        .map(PrimitiveType::as_str)
+        .collect();
+    assert_eq!(
+        primitive,
+        BTreeSet::from([
+            "string",
+            "integer",
+            "decimal",
+            "boolean",
+            "date",
+            "datetime",
+            "object",
+            "array",
+            "enum",
+            "reference",
+        ]),
+        "基础类型稳字串不得重命名"
+    );
+
+    // 二：ExtendedType 恰为 8 项 + 与基础不交叉。
+    assert_eq!(
+        ExtendedType::ALL.len(),
+        8,
+        "ARCH-004 §5.2/§5.4 八类扩展类型"
+    );
+    let extended: BTreeSet<&str> = ExtendedType::ALL
+        .iter()
+        .copied()
+        .map(ExtendedType::as_str)
+        .collect();
+    for name in &extended {
+        assert!(
+            !primitive.contains(name),
+            "扩展类型 `{name}` 与基础类型词面交叉，破坏向后兼容"
+        );
+    }
+
+    // 三：两套 enum 分文件存放（避免旧契约摘要受影响）。
+    let schema_dir = workspace_root().join("crates").join("modlattice-schema");
+    let primitive_file = schema_dir
+        .join("src")
+        .join("types")
+        .join("primitive_type.rs");
+    let extended_file = schema_dir
+        .join("src")
+        .join("types")
+        .join("extended_type.rs");
+    let primitive_text = fs::read_to_string(&primitive_file).expect("primitive_type.rs 必须存在");
+    let extended_text = fs::read_to_string(&extended_file).expect("extended_type.rs 必须存在");
+    assert!(
+        primitive_text.contains("pub enum PrimitiveType")
+            && !primitive_text.contains("pub enum ExtendedType"),
+        "PrimitiveType 与 ExtendedType 必须分文件，否则契约摘要不稳定"
+    );
+    assert!(
+        extended_text.contains("pub enum ExtendedType")
+            && !extended_text.contains("pub enum PrimitiveType"),
+        "ExtendedType 定义应仅在 extended_type.rs 内"
+    );
+}
+
+/// P2-8 架构门禁：TaskFlow 场景不新建第二入口（计划文档 §71）。
+///
+/// - `taskflow_scene_catalogue` 两条能力的 `delegatesTo` 必须落在已登记的
+///   `requirement_catalogue` / `model_catalogue` / F5 已 VERIFIED 核心能力集合内；
+/// - 场景 Handler 内部不得直接调用 `modlattice_application::RequirementModelingService`
+///   与 `Baseline` 相关应用服务（必经核心 Handler 一层），否则形成旁路入口。
+#[test]
+fn taskflow_scenario_reuses_core_capabilities_no_second_entry() {
+    use modlattice_runtime::capability::{
+        model_catalogue, requirement_catalogue, taskflow_scene_catalogue,
+    };
+
+    // 一：场景能力已登记两条。
+    let scene: Vec<&str> = taskflow_scene_catalogue().iter().map(|s| s.id).collect();
+    assert!(scene.contains(&"taskflow.requirement.model.create"));
+    assert!(scene.contains(&"taskflow.baseline.create"));
+
+    // 二：委托目标均在核心能力集合内。
+    let mut core: Vec<&str> = requirement_catalogue().iter().map(|s| s.id).collect();
+    core.extend(model_catalogue().iter().map(|s| s.id));
+    // F5 已 VERIFIED：`model.revision.create` 属 examples/taskflow 的 catalogue，不在 core crate。
+    core.push("model.revision.create");
+    for spec in taskflow_scene_catalogue() {
+        assert!(
+            core.contains(&spec.delegates_to),
+            "{} 委托目标 {} 不在核心能力集合（可能造成旁路入口）",
+            spec.id,
+            spec.delegates_to
+        );
+    }
+
+    // 三：场景 Handler 文件不得直接引用应用服务类型。
+    let scene_file = workspace_root()
+        .join("crates")
+        .join("modlattice-runtime")
+        .join("src")
+        .join("capability")
+        .join("taskflow_scene.rs");
+    let text = fs::read_to_string(&scene_file).expect("taskflow_scene.rs 必须存在");
+    assert!(
+        !text.contains("RequirementModelingService::new"),
+        "场景 Handler 直接构造应用服务，会形成绕过核心 Capability 的第二入口"
+    );
+    assert!(
+        !text.contains("use modlattice_application::"),
+        "场景 Handler 应只依赖领域对象与能力契约，不直接引入应用服务层"
+    );
 }

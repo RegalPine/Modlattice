@@ -302,7 +302,13 @@ fn project_instance_is_not_a_model_layer() {
         .collect();
     assert_eq!(
         words,
-        vec!["REQUIREMENT", "DOMAIN", "SOFTWARE", "IMPLEMENTATION"]
+        vec![
+            "BUSINESS",
+            "REQUIREMENT",
+            "DOMAIN",
+            "SOFTWARE",
+            "IMPLEMENTATION"
+        ]
     );
     for forbidden in ["PROJECT", "INSTANCE"] {
         assert!(
@@ -316,7 +322,7 @@ fn project_instance_is_not_a_model_layer() {
         chain.model.metadata().model_type().as_str(),
         "taskflow.project.instance"
     );
-    assert_eq!(ModelLayer::ALL.len(), 4);
+    assert_eq!(ModelLayer::ALL.len(), 5);
 }
 
 #[test]

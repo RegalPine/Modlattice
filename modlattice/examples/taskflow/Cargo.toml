@@ -34,3 +34,8 @@ modlattice-runtime = { path = "../../crates/modlattice-runtime" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+# GP MCP 验证测试：通过 MCP ToolRegistry 证明 TaskFlow 能力可被外部 Agent 发现与调用
+# （ARCH-007 §14.1）。仅测试依赖，不影响生产二进制。
+modlattice-mcp = { path = "../../crates/modlattice-mcp" }

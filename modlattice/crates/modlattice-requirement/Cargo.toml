@@ -1,0 +1,24 @@
+[package]
+name = "modlattice-requirement"
+description = "Requirement 领域对象与领域规则：属性/条件/验收标准（MLT-05-03 / MLT-02-02 §5.1 / MLT-ARCH-003 深化）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# 依赖边由 scripts/deps-check.py + modlattice-runtime/tests/architecture.rs 双向强制：
+# 只允许指向 kernel / model / schema；禁止 storage-sqlite / runtime / capability / application
+# （避免形成第二个能力入口，与 ADR-005 一致）。
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-model = { path = "../modlattice-model" }
+modlattice-schema = { path = "../modlattice-schema" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# P2-2 文档导入层需 sha256 摘要作幂等键（MLT-05-01 §7），与 kernel ADR-017 canonical 摘要同库。
+sha2 = { workspace = true }
