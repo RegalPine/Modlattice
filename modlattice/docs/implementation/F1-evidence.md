@@ -97,8 +97,13 @@
 - **未创建**：`modlattice-common`（IMPL-02 §13 空壳禁令）、`modlattice-cli`、`modlattice-server`（属 P1，且 IMPL-08 §2.2 不在阶段 1 范围）。
 - `examples/taskflow` 位于 `[workspace] exclude`，携真实内容时（F7）移入 members；理由见 `examples/README.md`。
 - 依赖面（`cargo tree -e normal --workspace`）：8 成员 + 34 个唯一第三方包，**无 async 运行时 / DB / 协议 SDK**。
-- 已声明但暂未接线的依赖：`jsonschema`（F4 接入）、`rusqlite`（F5 接入）——只在
+- 已声明但暂未接线的依赖：`jsonschema`（F4 接入）、`rusqlite`（F5 接入）、`criterion`（阶段 1 不接线）——只在
   `[workspace.dependencies]` 定义版本，未进入任何 crate 的 `[dependencies]`，因此不构成可引用面。
+  其中 `criterion` 是计划 §F1 统一清单列出、但阶段 1 没有 `[[bench]]` 目标的那一项（IMPL-01 §8 的六层测试
+  不含基准层），故仅按清单锁定版本并对齐 `poc/Cargo.toml` 的 `0.5`，待 CONS-012 性能基准落地时随首个
+  `[[bench]]` 接线（RISK-LEDGER R-6 已登记该承接项）。实测该条不被任何成员继承 → 不进入解析图：
+  `cargo check --workspace --offline` 通过，且 `Cargo.lock` 的 sha256 在加入前后一致
+  （`789fb2a7…3838a36834d`），因此对本阶段测试数字零影响。
 
 ## 已知缺口（不在 F1 关闭）
 
@@ -107,3 +112,6 @@
 2. `rust-toolchain.toml` 固定精确版本 `1.99.1`，若协作者机器无该 toolchain 需 `rustup toolchain install`。
 3. 根 `tests/` 的挂载点映射靠文档 + 测试宿主约束，没有工具能阻止有人在根目录新建 `tests/*.rs`
    并误以为它会被执行（已在 `tests/README.md` 顶部标注为陷阱）。
+4. 基准层未建立：阶段 1 无 `[[bench]]`，`criterion` 按清单统一版本但未接线（见上方结构事实）。因此
+   POC-02 的规模实测结论（50k 元素 ≈ 10.5ms、余量 >190×）属**外部 PoC 证据**，未在 `modlattice/` 产品链
+   内复现；正式基准随 CONS-012 承接（计划 §14 R-6），不得在阶段 1 宣称性能已达基线。

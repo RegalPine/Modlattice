@@ -39,6 +39,13 @@ unicode-normalization = "0.1"
 jsonschema = { version = "0.49", default-features = false }
 rusqlite = { version = "0.32", features = ["bundled"] }
 
+# 基准测试（分阶段计划 §F1 已列入统一清单，版本对齐 poc/Cargo.toml 的 0.5）。
+# 阶段 1 无 `[[bench]]` 目标：IMPL-01 §8 的六层测试不含基准层，性能基准随 CONS-012 落地
+# （RISK-LEDGER R-6 已登记为实施承接项）。此处仅统一版本号，不被任何成员继承 → 不进入
+# 解析图、不改写 Cargo.lock；接入时须随首个 `[[bench]]` 一并声明（criterion 为同步基准
+# harness，与 ADR-016 的全同步执行模型一致，不构成引入 tokio 的例外）。
+criterion = "0.5"
+
 [workspace.lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"
