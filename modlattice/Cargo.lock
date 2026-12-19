@@ -553,6 +553,7 @@ dependencies = [
  "modlattice-repository",
  "modlattice-schema",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

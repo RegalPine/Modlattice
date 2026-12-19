@@ -5,8 +5,8 @@
 //! ## 职责
 //!
 //! - `config`：运行配置与数据目录布局（已落地，ADR-014）。
-//! - `assembly`：把 SQLite adapter、Schema 运行时、Capability Registry/Executor 与
-//!   应用服务接线成一个可运行内核 —— F5/F6 落地。
+//! - `capability`：能力侧端口桥接（Handler 解析、契约目录、执行记账、执行器装配）
+//!   —— MLT-IMPL-07 §12 指定的 `modlattice-runtime/capability/*`。
 //!
 //! ## 非职责（由测试强制）
 //!
@@ -19,11 +19,12 @@
 //! 上述三条在 `tests/architecture.rs`（MLT-IMPL-02 §5.2/§5.3 六条禁令）与
 //! `scripts/deps-check.py` 中被自动校验。
 
+pub mod capability;
 pub mod config;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-runtime";
 
-// 公共 API 显式收口（MLT-IMPL-02 §15）：对外只暴露运行配置，F5/F6 的 `assembly`
-// 入口（`Modlattice::new()` 类）在此追加，不得让上层直接取用内部装配模块。
+// 公共 API 显式收口（MLT-IMPL-02 §15）：对外只暴露运行配置与能力侧装配入口；
+// 上层拿到的始终是 `modlattice-capability` 定义的端口 trait 对象，而不是本 crate 的具体类型。
 pub use config::{CONTENT_DIR_NAME, DB_FILE_NAME, RuntimeConfig};

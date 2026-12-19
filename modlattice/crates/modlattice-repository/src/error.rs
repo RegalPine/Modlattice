@@ -49,6 +49,12 @@ pub enum ConflictKind {
     /// 与修订指针无关，因此不能复用 `RevisionPointer`：后者的稳定码是
     /// `REVISION_CONFLICT`，会把「状态机拒绝」误报成「并发覆盖」。
     ExecutionState,
+    /// 能力契约定义的五态迁移非法（MLT-IMPL-07 §4.3）。
+    ///
+    /// 与 `ExecutionState` 分开：前者是「一次执行已定格」，后者是「一份契约
+    /// 的生命周期不允许该迁移」，稳定码也不同（`INVALID_STATE` vs
+    /// `EXECUTION_TERMINAL_LOCKED`），合并会让调用方把两者当作同一种补救。
+    CapabilityState,
 }
 
 impl ConflictKind {
@@ -61,17 +67,19 @@ impl ConflictKind {
             ConflictKind::SchemaPublished => "SchemaPublished",
             ConflictKind::RowVersion => "RowVersion",
             ConflictKind::ExecutionState => "ExecutionState",
+            ConflictKind::CapabilityState => "CapabilityState",
         }
     }
 
     /// 词表，供测试断言未增删。
-    pub const ALL: [ConflictKind; 6] = [
+    pub const ALL: [ConflictKind; 7] = [
         ConflictKind::RevisionPointer,
         ConflictKind::RevisionNumber,
         ConflictKind::VersionLabel,
         ConflictKind::SchemaPublished,
         ConflictKind::RowVersion,
         ConflictKind::ExecutionState,
+        ConflictKind::CapabilityState,
     ];
 
     /// 该形态对应的 L2 稳定码。
@@ -83,6 +91,8 @@ impl ConflictKind {
             ConflictKind::SchemaPublished => code::INCOMPATIBLE_ASSET,
             // 终态锁定有自己的稳定码（ADR-010），不复用修订/版本冲突码。
             ConflictKind::ExecutionState => code::EXECUTION_TERMINAL_LOCKED,
+            // 能力定义五态无专用稳定码，取内核的「状态不允许该操作」。
+            ConflictKind::CapabilityState => code::INVALID_STATE,
         }
     }
 }
@@ -115,6 +125,11 @@ pub enum AssetKind {
     /// 单列一类而不是复用 `Migration`：快照冲突（同名目录已存在）与结构版本迁移
     /// 失败是两回事，混用会让调用方把「备份重名」当成「库需要升级」。
     Backup,
+    /// 能力契约登记（`capability_definitions` / `capability_registrations`）。
+    ///
+    /// IMPL-07 §15 P0-11 要求注册表落 SQLite，其冲突语义（同一 (ID, Version)
+    /// 不得静默覆盖，§4.2）与修订/版本冲突不同对象，必须能被调用方分辨。
+    Capability,
 }
 
 impl AssetKind {
@@ -132,11 +147,15 @@ impl AssetKind {
             AssetKind::Evidence => "Evidence",
             AssetKind::Migration => "Migration",
             AssetKind::Backup => "Backup",
+            AssetKind::Capability => "Capability",
         }
     }
 
+    /// 词表规模（供测试锁死「未增删」）。
+    pub const COUNT: usize = 12;
+
     /// 词表，供测试断言未增删。
-    pub const ALL: [AssetKind; 11] = [
+    pub const ALL: [AssetKind; 12] = [
         AssetKind::Model,
         AssetKind::Revision,
         AssetKind::Version,
@@ -148,6 +167,7 @@ impl AssetKind {
         AssetKind::Evidence,
         AssetKind::Migration,
         AssetKind::Backup,
+        AssetKind::Capability,
     ];
 }
 

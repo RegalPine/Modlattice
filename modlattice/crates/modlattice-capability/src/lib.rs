@@ -20,6 +20,16 @@
 //! 该并入与否属未裁决项（RISK-LEDGER R-1），阶段 1 一律以 ARCH-014 §8.1 十一态为准，
 //! 纪律与 POC-03/POC-06 的 `status_vocabulary_is_reused_not_invented` 一致。
 
+pub mod definition;
+pub mod discovery;
+pub mod error;
+pub mod execution;
+pub mod executor;
+pub mod handler;
+pub mod idempotency;
+pub mod identity;
+pub mod permission;
+pub mod registry;
 pub mod status;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
@@ -27,4 +37,37 @@ pub const CRATE_NAME: &str = "modlattice-capability";
 
 // 公共 API 显式收口（MLT-IMPL-02 §15）：状态机词表与迁移守卫是对外契约，
 // `allowed_next` / `can_transition_to` 等细节留在 `status` 模块内供测试取用。
+pub use definition::{
+    CapabilityCategory, CapabilityDefinition, CapabilityDefinitionBuilder, CapabilityStatus,
+    ExecutionMode, RiskLevel, SideEffect, TimeoutPolicy,
+};
+pub use discovery::{Availability, CapabilityDescriptor, CapabilityQuery};
+pub use error::{CapabilityError, CapabilityErrorKind, CapabilityResult};
+pub use execution::{
+    BusinessOutcome, CapabilityExecutionRequest, CapabilityExecutionResult, EvidenceEntry,
+    EvidenceLedger, ExecutionDraft, ExecutionFinalization, ExecutionJournal, business_outcome,
+};
+pub use executor::{
+    CancellationSignal, CapabilityExecutor, CapabilityExecutorService,
+    EVIDENCE_TYPE_CAPABILITY_EXECUTION, ExecutorBuilder, subject_label,
+};
+pub use handler::{
+    CapabilityHandler, CapabilityInput, CapabilityOutput, ContractValidator, HandlerResolver,
+    RESERVED_INPUT_KEYS, StructuralValidator, contract_violation, forged_identity_field,
+    forgery_error, lift_domain_error,
+};
+pub use idempotency::{IdempotencyDecision, IdempotencyPolicy, PriorExecution, decide};
+pub use identity::{
+    CapabilityId, CapabilityMatrixRef, CapabilityProvenance, CapabilityVersion, HandlerId,
+    VersionCompatibility,
+};
+pub use permission::{
+    ApprovalRecord, AuthorizationDecision, AuthorizationRequest, Delegation, DenyAll, GrantRecord,
+    PermissionCheckPort, PolicyGate, is_delegated_subject,
+};
+pub use registry::{
+    CapabilityCatalog, CapabilityRegistry, CatalogRegistry, HandlerLinkage, InMemoryRegistry,
+    Registration, StoredCapability, check_definition, registration_conflict, unresolved,
+    verify_linkage,
+};
 pub use status::{ExecutionStatus, ensure_transition};

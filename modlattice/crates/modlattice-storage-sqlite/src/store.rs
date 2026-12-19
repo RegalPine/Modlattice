@@ -331,11 +331,25 @@ pub(crate) fn map_sql(error: rusqlite::Error) -> RepositoryError {
 }
 
 /// SQL 失败且**明确是唯一约束**时的原始判定（各调用方按自己的语义转成 Conflict）。
+///
+/// 必须看 `extended_code` 而不是只看 `code == ConstraintViolation`：SQLite 把主键、
+/// 唯一索引、外键、NOT NULL、CHECK 全都归在 `SQLITE_CONSTRAINT` 基础码下，只看基础码
+/// 会把「外键找不到父行」误报成「身份已存在」——那是两种完全不同的处置（前者是引用
+/// 完整性缺陷需恢复，后者是重复写入可幂等）。因此只放行 UNIQUE / PRIMARY KEY / ROWID
+/// 三种扩展码（后两者覆盖 `INTEGER PRIMARY KEY` 与显式 UNIQUE 的具体表现差异）。
 pub(crate) fn is_unique_violation(error: &rusqlite::Error) -> bool {
+    // SQLite 扩展结果码：SQLITE_CONSTRAINT(19) | (n << 8)。
+    const CONSTRAINT_PRIMARYKEY: i32 = 19 | (6 << 8);
+    const CONSTRAINT_UNIQUE: i32 = 19 | (8 << 8);
+    const CONSTRAINT_ROWID: i32 = 19 | (10 << 8);
     matches!(
         error,
         rusqlite::Error::SqliteFailure(failure, _)
             if failure.code == rusqlite::ErrorCode::ConstraintViolation
+                && matches!(
+                    failure.extended_code,
+                    CONSTRAINT_PRIMARYKEY | CONSTRAINT_UNIQUE | CONSTRAINT_ROWID
+                )
     )
 }
 

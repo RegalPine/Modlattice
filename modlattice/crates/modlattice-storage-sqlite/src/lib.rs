@@ -24,6 +24,7 @@ pub mod execution_store;
 pub mod migrations;
 pub mod model_store;
 pub mod pragma;
+pub mod registry_store;
 pub mod schema_store;
 pub mod store;
 pub mod trace_store;

@@ -10,9 +10,10 @@
 //! - [`query`]：§12 的过滤、分页与**显式排序**口径（排序键白名单即禁无限制动态 SQL 的落点）。
 //! - [`record`]：端口入参与读侧投影（CAS 凭据、回执、不一致条目、Outbox 行、追溯边）。
 //! - [`content_store`]：内容寻址存储端口（ADR-014）与 canonical 文本口径（ADR-017）。
-//! - 十个端口 trait：[`ModelRepository`]、[`SchemaRepository`]、[`ValidationResultRepository`]、
+//! - 十一个端口 trait：[`ModelRepository`]、[`SchemaRepository`]、[`ValidationResultRepository`]、
 //!   [`VersionRepository`]、[`BaselineRepository`]、[`TraceRepository`]、[`ExecutionRepository`]、
-//!   [`EvidenceRepository`]、[`BackupRepository`]、[`ContentStore`]。
+//!   [`EvidenceRepository`]、[`BackupRepository`]、[`ContentStore`]、[`CapabilityRegistryRepository`]。
+//!   第十一个端口对应 MLT-IMPL-07 §15 P0-11「SQLite 持久化适配」（F6 落地）。
 //!
 //! ## 非职责
 //!
@@ -32,6 +33,7 @@
 //! 取舍理由与影响记录在 `docs/implementation/F5-evidence.md`。
 
 pub mod backup_repository;
+pub mod capability_repository;
 pub mod content_store;
 pub mod error;
 pub mod execution_repository;
@@ -48,6 +50,7 @@ pub const CRATE_NAME: &str = "modlattice-repository";
 
 // 公共 API 显式收口（MLT-IMPL-02 §15）。
 pub use backup_repository::{BackupReceipt, BackupRepository, BackupVerification};
+pub use capability_repository::{CapabilityRegistryRepository, RegisteredCapability};
 pub use content_store::{ContentStore, LoadedContent, canonical_content_text};
 pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{

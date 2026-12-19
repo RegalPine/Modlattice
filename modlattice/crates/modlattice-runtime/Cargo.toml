@@ -19,6 +19,6 @@ modlattice-storage-sqlite = { path = "../modlattice-storage-sqlite" }
 modlattice-capability = { path = "../modlattice-capability" }
 modlattice-application = { path = "../modlattice-application" }
 serde = { workspace = true }
-
-[dev-dependencies]
+# `ContractValidator` 端口的签名用 `serde_json::Value`（capability 的公开 API 即如此），
+# 装配层要实现它就绕不开该类型；不是「顺手多引一个依赖」。
 serde_json = { workspace = true }
