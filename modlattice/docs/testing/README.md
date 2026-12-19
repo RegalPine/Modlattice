@@ -4,16 +4,16 @@
 本 workspace 是 virtual workspace，**根 `tests/` 不会被 `cargo test --workspace` 执行**，
 映射关系见 `../../tests/README.md`。
 
-## 六层落位（截至 F6）
+## 六层落位（截至 F7，阶段 1 已收尾）
 
 | 层 | 位置 | 阶段 1 状态 |
 |---|---|---|
-| Unit | 各 crate `src` 内 `#[cfg(test)] mod tests` | F2~F6 持续累加（按 `F6-evidence.md` 的 `units` 套件计数）：kernel 42 / model 91 / schema 153 / repository 37 / **capability 94（F6 新增 90）** / storage-sqlite 17 / runtime 3 / application 2 |
-| Component | 各 crate `tests/`（共 42 个文件） | kernel 10 文件（IMPL-03 §12 十项）、model 9、schema 12、**capability 3（F6 新增 `registry_conformance.rs` 12 例与 `cap_executor_authorization.rs` 9 例，沿用 F1 的 `execution_status_contract.rs` 2 例）** |
-| Integration | `crates/modlattice-storage-sqlite/tests/*.rs`、`crates/modlattice-runtime/tests/integration.rs` | F5：`sqlite_repository.rs` 12 + `sqlite_recovery.rs` 7 + `conformance.rs` 10；**F6：`sqlite_capability_registry.rs` 9 + `integration.rs` 12**（均 `SqliteStore::open` 真实文件库） |
-| Contract | `crates/modlattice-schema/tests/`、`crates/modlattice-capability/tests/` | F4：Schema 契约与引擎差分（`validator_engine_substitution`、`validation_engine_layers`）；**F6：能力契约判定差分 `runtime/tests/contract_validation.rs` 4 例（结构级子集 vs JSON Schema 引擎）**，`registry_conformance.rs` 六项 × 内存/目录**两后端共用同一批断言体** |
-| Architecture | `crates/modlattice-runtime/tests/architecture.rs` + `scripts/deps-check.py` | **F1 已就位并生效**，F6 时 12 例（含词表隔离与「runtime 不得承载 Schema 执行组件」双向断言） |
-| Golden Project | `examples/taskflow/tests/golden_project.rs`（GP-01~GP-10） | F7 |
+| Unit | 各 crate `src` 内 `#[cfg(test)] mod tests` | F2~F7 持续累加（按 `F7-evidence.md` 的 `units` 套件计数）：kernel 42 / model 91 / schema 153 / repository 37 / capability 94 / storage-sqlite 17 / runtime 3 / application 2 / **taskflow 28（F7 新增：domain identity·project·task·rules、application services·assets·schemas、capabilities、error 六模块）** |
+| Component | 各 crate `tests/` + `examples/taskflow/tests/`（共 44 个文件） | kernel 10 文件（IMPL-03 §12 十项）、model 9、schema 11、capability 3、**F7 新增 2：`golden_project.rs` 14 例与 `domain_rules_beyond_schema.rs` 10 例** |
+| Integration | `crates/modlattice-storage-sqlite/tests/*.rs`、`crates/modlattice-runtime/tests/integration.rs`、`examples/taskflow/tests/golden_project.rs` | F5：`sqlite_repository.rs` 12 + `sqlite_recovery.rs` 7 + `conformance.rs` 10；F6：`sqlite_capability_registry.rs` 9 + `integration.rs` 12；**F7：GP 用例与 `main.rs` 均 `SqliteStore::open` 真实文件库（`repo.db` + `content/` 两位前缀目录）并回读 `executions`/`execution_evidence`/`validation_results`/`models`/`model_revisions`** |
+| Contract | `crates/modlattice-schema/tests/`、`crates/modlattice-capability/tests/`、`examples/taskflow/{schemas,tests}` | F4：Schema 契约与引擎差分（`validator_engine_substitution`、`validation_engine_layers`）；F6：能力契约判定差分 `runtime/tests/contract_validation.rs` 4 例，`registry_conformance.rs` 六项 × 两后端共用同一批断言体；**F7：十项能力的输入/输出契约来自 `schemas/{project,task}.schema.json` 两份 SchemaContract（经生产加载器 + 闭合类型注册表断言），另加 10 例「领域规则不能仅靠 JSON Schema 表达」的差分层证据（含反空转对照，防差分本身空转）** |
+| Architecture | `crates/modlattice-runtime/tests/architecture.rs` + `scripts/deps-check.py` | **F1 已就位并生效**，12 例（含词表隔离与「runtime 不得承载 Schema 执行组件」双向断言）；**F7 在 `deps-check.py` 加两条新禁令：任何核心 crate 不得反向依赖 `taskflow`（IMPL-08 §505）、`taskflow` 必须在 workspace members 内（防 GP 测试与门禁脱钩）** |
+| Golden Project | `examples/taskflow/tests/golden_project.rs` + `tests/domain_rules_beyond_schema.rs` + `src/main.rs` | **F7 已填充**：IMPL-08 §11.3 GP-01~GP-10 十条逐条有断言 + 三条边界补强（GP-02b NotFound 不塌缩成空视图、GP-03b 一个项目承载多任务即 BASE-04 REQ-018、GP-09b 同键不同输入不静默复用）+ 一条六段主链完整性 = **14 例全 ok**；另有 `cargo run -p taskflow --bin taskflow-golden-project` 的真实进程 stdout 作为执行证据（非仅断言），报告见 `docs/implementation/GOLDEN-PROJECT-REPORT.md` |
 
 一个文件可同时属于多层（如 `registry_conformance.rs` 既是 Component 又是 Contract，
 `sqlite_capability_registry.rs` 既是 Integration 又是 IMPL-07 §15 P0-11 的第 11 端口证据），

@@ -417,7 +417,9 @@
 ### 已知缺口（不在 F3 关闭）
 
 1. **IMPL-04 §7.2 的「内容边界」只落了可静态判定的部分**：保留键黑名单
-   （`RESERVED_KEYS` 10 项，`content_rejects_the_fields_that_belong_to_the_asset_itself`）
+   （`RESERVED_KEYS` 9 项，`content_rejects_the_fields_that_belong_to_the_asset_itself`；
+   F7 收口时从 10 项收敛——原集合含业务词表的 `status`，会让「模型生命周期状态」与
+   「任务业务状态」在内容层互相污染，故移除，理由见 `F7-evidence.md` 取舍 8）
    已拦下「把资产自身字段重复塞进内容」；但**绝对路径、UI 临时态、Agent 推理痕迹、
    生成器日志**四类属语义级判定，JSON 结构层无法穷举 → 留 F4 由 Validation Engine 的
    Semantic 规则层带 Rule ID / Severity / Version 表达（计划 §F4 已列四层校验）。

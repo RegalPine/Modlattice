@@ -13,7 +13,8 @@
 | `tests/integration*` | `crates/modlattice-runtime/tests/integration.rs`（F6 落地，经三个应用服务走真实 SQLite） | modlattice-runtime |
 |  | `crates/modlattice-runtime/tests/contract_validation.rs`（F6 落地，能力契约判定的引擎差分证据） | modlattice-runtime |
 |  | `crates/modlattice-storage-sqlite/tests/*.rs`（F5 落地 PRAGMA/迁移/恢复，F6 增 `sqlite_capability_registry.rs`） | modlattice-storage-sqlite |
-| `tests/golden-project*` | `examples/taskflow/tests/golden_project.rs`（F7 落地） | taskflow 示例 bin |
+| `tests/golden-project*` | `examples/taskflow/tests/golden_project.rs`（F7 落地，GP-01~GP-10 + 3 条边界补强 = 14 例） | taskflow 示例 |
+|  | `examples/taskflow/tests/domain_rules_beyond_schema.rs`（F7 落地，IMPL-08 §3.3 七条规则的差分层证据 = 10 例） | taskflow 示例 |
 | 端口一致性 conformance | `crates/modlattice-repository/tests/conformance.rs`（F5 落地，供 adapter 复用） | modlattice-repository |
 
 选 `modlattice-runtime` 作为 architecture 测试宿主的理由：它是唯一被允许看见全部 crate 的

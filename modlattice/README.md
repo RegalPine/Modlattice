@@ -12,7 +12,7 @@ trait 形状按 MLT-ADR-004 §Consequences 被继承重写。
 | 项 | 值 |
 |---|---|
 | Workspace 类型 | virtual workspace（无 root package） |
-| 成员 crate | 8 个（下表） |
+| 成员 | 9 个 workspace member = 8 个核心 crate（下表）+ `examples/taskflow`（阶段 1 交付入口） |
 | edition / resolver | 2024 / 3 |
 | rust-version（MSRV） | 1.99.1（见 `docs/decisions/toolchain.md`） |
 | license | Apache-2.0 |
@@ -67,6 +67,10 @@ python3 scripts/evidence.py --f F1 --title "Cargo Workspace 与工程骨架"
 生成 `docs/implementation/F{n}-evidence.md`，字段严格对齐 IMPL-01 §8.3
 （`commit_id / crate / test_suite / execution_id / test_status / timestamp / 失败详情`）。
 六层测试的落位与「测试内允许 unwrap/expect」约定见 `docs/testing/README.md`。
+
+阶段 1 已收口于 F7：`cargo test --workspace` = **808 passed / 0 failed**（62 套件），逐阶段
+证据为 `docs/implementation/F1~F7-evidence.md`；TaskFlow Golden Project 的交付报告（已执行
+场景、未覆盖项、延期项、待 PoC 项）见 `docs/implementation/GOLDEN-PROJECT-REPORT.md`。
 
 ## 状态推进铁律
 

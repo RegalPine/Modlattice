@@ -106,12 +106,13 @@ CI 的唯一实现，`.github/workflows/ci.yml` 只调用它。
 | F4 | `schema/{definition,types,resolver,parser,validation,serialization}` 六模块 |
 | F5 | `repository/ports` + `storage-sqlite/{adapter,content_store,migrations,backup}` + `rusqlite` 依赖 |
 | F6 | `capability/{definition,identity,registry,discovery,handler,executor,execution,idempotency,error,status,permission}`（11 个模块，比初稿多 `identity`/`error`/`permission`，并把 `status` 从「十一态冻结内容」升为独立可断言模块）+ `runtime/capability/{handler_resolver,execution_coordinator,contract_validator}` + `application/capability/{registration,discovery,execution}_service` + `repository` 第 11 端口 `CapabilityRegistryRepository` + `storage-sqlite/registry_store` |
-| F7 | `examples/taskflow` 从 `exclude` 移入 `members`，附 GP-01~GP-10 |
+| F7 | `examples/taskflow` 从 `exclude` 移入 `members`，落地为**只依赖 `modlattice_*` 的独立 bin+lib crate**：`schemas/{project,task}.schema.json` 两份 SchemaContract + `src/{domain,application,capabilities}` 三层 + `src/{lib,schemas,support,error}.rs` + `tests/{golden_project,domain_rules_beyond_schema}.rs`（14 + 10 例）+ `deps-check.py` 两条新反向禁令 |
 
-初稿（F1 时写下的本表）与落地实况的两处差异，已于 F6 修正而非静默覆盖：
+初稿（F1 时写下的本表）与落地实况的三处差异，已于 F6/F7 修正而非静默覆盖：
 
 1. **`runtime` 多出第三个能力模块** `contract_validator.rs`。它是 ADR-018 预留的契约校验接入点（`ContractValidator` 端口 + `SchemaContractValidator` 委托 `modlattice-schema::JsonSchemaValidator`）：端口留在装配层、实现体仍属 schema，不违反 IMPL-02 §4.8（runtime 不得成为业务集中地）与 ADR-018 的归属裁决——该偏离由 §3 末尾的补充断言 `runtime_does_not_host_schema_execution_components` 双向守住（一面禁目录出现，一面要求它确实存在于 schema）。代价是 `serde_json` 成为 runtime 的正式外部依赖（端口签名即为 `&serde_json::Value`）。
 2. **`capability` 侧新增两个文件同时引入了第 11 个仓储端口**。IMPL-07 §15 P0-11 要求能力注册表可持久化，而 §3 禁令 2/6 禁止 `capability` 直接碰 SQL、禁止 repository 反过来依赖 adapter，故注册表端口照 F5 惯例落在 `modlattice-repository`（签名只出领域类型）、adapter 落在 `storage-sqlite`；`modlattice-capability` 自身仍零基础设施依赖。
+3. **F7 行原本只写「移入 members，附 GP-01~GP-10」，落地后需要三处补记**（详见 `examples/README.md`）：① 除 GP 套件外另建 `domain_rules_beyond_schema.rs`，因为「领域规则不能仅靠 JSON Schema 表达」本身是要被验证的目标，只写 GP 断言无法区分「规则真在工作」与「规则被结构层顺便拦住」；② 除 `main.rs` 外另有 `src/lib.rs`，因为 bin 的符号不被集成测试链接，夹具必须走库面；③ 移入 members 后 `deps-check.py` **新增两条反向断言**（核心 crate 不得依赖 `taskflow`；`taskflow` 必须在 members 内，否则 GP 测试会被静默跳过而门禁依旧全绿）——本文初稿曾断言「不会新增反向禁令」，已被 F7 实况推翻。
 
 新增模块时必须同步三处：crate 的 `lib.rs` 职责表 + 本文 §4 的真实内容表 +
 （若引入新第三方依赖）`Cargo.toml` 的 `[workspace.dependencies]` 与 `deps-check.py` 的禁词表。
