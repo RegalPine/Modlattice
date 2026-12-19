@@ -279,4 +279,7 @@ python3 scripts/deps-check.py                            # 期望末行含「tas
 → 退出码 **0**，126 行，`[小结] 调度 13 次（SUCCEEDED 9），Execution Record 回读 13 条，Evidence 记录 28 条，对照断言失败 0 条`，
 与 §2.1 当时捕获的日志逐数字一致（两份日志仅差数据目录名的字符长度），即 M1 出口结论在阶段 1 结束时仍**可复现**而非仅当时成立。
 
-口径说明：本表不写「终止 HEAD」——本节自身的提交会继续前移 HEAD，故只声明**每次验证发生时所在的具体 commit**；其后的提交均为对本报告的 markdown 补记，不含代码变更，不影响以上任何数字。
+口径说明：本表不写「终止 HEAD」——本节自身的提交会继续前移 HEAD，故只声明**每次验证发生时所在的具体 commit**。
+可核事实：自 `b99378a`（证据来源 commit）以来的全部提交均为文档 markdown（出口对账、风险台账、规范回写与本设计/测试分层文档），
+`git diff --stat b99378a..HEAD -- '*.rs' '*.toml' 'modlattice/scripts/*' '.github/*'` 为空，即代码、依赖、门禁脚本与 CI 零变更，
+上述 808 passed / 0 failed 与真实运行结论在当前 HEAD 仍然成立。
