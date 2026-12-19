@@ -108,7 +108,11 @@ def toolchain() -> tuple[str, str, str]:
             list(args), capture_output=True, text=True, cwd=ROOT
         ).stdout.strip()
 
-    return run("cargo", "--version"), run("rustc", "--version"), run("rustc", "--print", "host")
+    # `rustc --print host` 不是合法项（需 host-tuple，跨版本又不稳定），改用 -vV 的 host 行。
+    verbose = run("rustc", "-vV")
+    host = next((line.split(":", 1)[1].strip() for line in verbose.splitlines()
+                 if line.startswith("host:")), "")
+    return run("cargo", "--version"), run("rustc", "--version"), host
 
 
 def parse(raw: str) -> list[dict]:
@@ -150,7 +154,7 @@ def main() -> int:
 
     commit = git_output("rev-parse", "--short", "HEAD") or "UNCOMMITTED"
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    nonce = f"{os.getpid():05d}{ts[-6:]}"
+    nonce = f"{os.getpid():05d}-{datetime.now(timezone.utc).strftime('%H%M%S')}"
     execution_id = f"EXEC-{commit}-{nonce}"
 
     by_crate: dict[str, dict[str, int]] = {}

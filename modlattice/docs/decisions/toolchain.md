@@ -11,7 +11,7 @@
 |---|---|---|
 | rustc | `1.99.1 (58cf8f9c3 2026-10-13)` | `rustc -vV` |
 | cargo | `1.99.1 (5f94df478 2026-08-27)` | `cargo --version` |
-| host triple | `aarch64-apple-darwin` | `rustc --print host` |
+| host triple | `aarch64-apple-darwin` | `rustc -vV` 的 `host:` 行 |
 | LLVM | `23.1.1` | `rustc -vV` |
 | 平台 | macOS（arm64，单机开发环境） | — |
 

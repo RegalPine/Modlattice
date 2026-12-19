@@ -93,7 +93,7 @@ Specification First / Domain First / Modular Monolith First（P0 用模块化单
 
 | 子阶段 | 内容 | 对应规范 | 交付物 | 出口 | 状态（IMPL-01 §9.2） |
 |---|---|---|---|---|---|
-| F1 | Cargo Workspace、工具链、Crate 结构、依赖管理、fmt/clippy/test 约定、CI 基础、架构依赖检查 | IMPL-02 | 可构建工程骨架 | Workspace 完整构建、各初始 Crate 独立编译、fmt/clippy/test 通过、CI 可重复（IMPL-01 §7.1） | NOT_STARTED |
+| F1 | Cargo Workspace、工具链、Crate 结构、依赖管理、fmt/clippy/test 约定、CI 基础、架构依赖检查 | IMPL-02 | 可构建工程骨架 | Workspace 完整构建、各初始 Crate 独立编译、fmt/clippy/test 通过、CI 可重复（IMPL-01 §7.1） | TESTED — 门禁六步全绿、34 passed / 0 failed，证据见 `modlattice/docs/implementation/F1-evidence.md`（IMPL-01 §7.1 六条 + IMPL-02 §15 十二条逐条对账）；未推 VERIFIED：`.github/workflows/ci.yml` 已就位但仓库无远端、从未激活 |
 | F2 | DomainError/DomainResult、AssetId/ModelId/SchemaId/ProjectId/RevisionId/VersionId/BaselineId、DomainEvent、Domain Validation Result | IMPL-03、ARCH-003 | 领域内核 | 核心身份类型语义明确、错误可分类传播、事件结构稳定、不依赖 DB/协议、可序列化可测试（IMPL-01 §7.2） | NOT_STARTED |
 | F3 | Model Identity、Model Type/Element/Relationship/Document/Metadata/Reference/Revision Metadata | IMPL-04、ARCH-003 | 模型资产基础 | 身份稳定、名称路径不参与身份、元素身份稳定、关系引用正式元素、内容可规范化序列化（IMPL-01 §7.3） | NOT_STARTED |
 | F4 | Meta-Model/Schema/Type/Constraint Definition、Schema Registry/Resolver、Model Parser、Type Checker、Validation Engine、Model Serializer | IMPL-05、ARCH-004 | Schema/Model Runtime | Schema 可加载解析、模型依 Schema 校验、类型/引用错误可定位、语义约束可扩展、Schema 版本可被引用（IMPL-01 §7.4） | NOT_STARTED |
