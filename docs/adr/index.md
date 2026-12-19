@@ -21,11 +21,15 @@
 | MLT-ADR-013 | REST、CLI 与 MCP 契约 | DEFERRED | POC-05 | - | - | poc/reports/poc05-agent-mcp-spike.md@d1d5825（仅错误/Schema 映射起点） | - |
 | MLT-ADR-014 | 本地与服务端存储技术（SQLite/PostgreSQL） | ACCEPTED* | POC-03 | 阶段 0 | 2026-12-19 | poc/reports/poc03-repository-traceability.md@d1d5825 | - |
 | MLT-ADR-015 | 执行隔离与 Worker 技术 | PROPOSED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md@d1d5825（六候选方向仅 1 项有实测） | - |
+| MLT-ADR-016 | 执行模型：核心链全同步 trait 与 async 引入边界 | PROPOSED | POC-01/03/06 | - | - | 阶段 1 F1/F6 复验后回填 | - |
+| MLT-ADR-017 | 规范化序列化与内容摘要口径（难逆） | PROPOSED | POC-01/02 | - | - | 阶段 1 F2 属性测试复验后回填 | - |
+| MLT-ADR-018 | Schema/Model 运行时执行组件归属与类型系统 interim 口径 | PROPOSED | POC-02 | - | - | 阶段 1 F1/F4 复验后回填 | - |
 
 ## 阶段 0 预期推进范围
 
 - **可推进至 ACCEPTED**（有 PoC 代码+测试+报告+证据）：ADR-001、ADR-002、ADR-005（POC-01）；ADR-003（POC-02，其中「类型系统统一」子项保持 DEFERRED 待裁决，标记 `ACCEPTED*`）；ADR-004、ADR-010、ADR-014（POC-03，其中 ADR-010 的「追溯深度/证据治理」子项与 ADR-014 的 PostgreSQL 候选保持 DEFERRED，标记 `ACCEPTED*`）。
 - **保持 PROPOSED / DEFERRED**（预研，无完整 PoC 证据）：ADR-007（PROPOSED，POC-04 未覆盖 Package/Registry）、ADR-008（DEFERRED，机制已证、选型未裁决）；ADR-006（PROPOSED，POC-05 仅覆盖 §11.2 的 Tools/Schema 方向/统一入口/错误映射 4 项，身份权限、高风险审批、执行记录零证据）、ADR-013（DEFERRED，REST/CLI 侧无代码证据）；ADR-009（DEFERRED，§12.2 十二项中 5/6/7/9/12 五项零证据）、ADR-011（PROPOSED，ARCH-012 §11.3 八项中命令白名单/环境变量过滤/网络限制/降权四项零证据，且内存隔离存在硬缺口 R-11）、ADR-015（PROPOSED，§5.5 六方向仅本地子进程与 macOS 沙箱有实测，容器/远程 Worker/受限网络零实测）**三均严禁 ACCEPTED**；ADR-012（阶段 7）。
+- **阶段 1 新增（编号扩容 016~018）**：ADR-016/017/018 均初值 PROPOSED，由阶段 1 子阶段证据推进（016 → F1/F6，017 → F2，018 → F1/F4）；推进至 ACCEPTED 时必须按 `template.md` 的 Validation Evidence 填入 `modlattice/` 侧可重复命令输出与 commit，并将本台账与「逐条 ADR 记录文件」表同步。
 - **严禁**：将未验证的候选方案写为 ACCEPTED（ARCH-015 §4.2 / ARCH-000 §7 约束 8）。
 
 ## 逐条 ADR 记录文件
@@ -46,7 +50,12 @@
 | MLT-ADR-009 | `MLT-ADR-009-workspace-incremental-sync.md` | 已建，DEFERRED（Ownership/Journal 机制已证；Scanner/Diff/Sync Plan/Provider/租户隔离未验） |
 | MLT-ADR-011 | `MLT-ADR-011-identity-security-isolation.md` | 已建，PROPOSED（路径守卫与超时取消已证；rlimit 内存维度实测被内核拒收 → R-11） |
 | MLT-ADR-015 | `MLT-ADR-015-execution-isolation-worker.md` | 已建，PROPOSED（六候选方向仅 1 项有实测；难逆决策，证据强度不足） |
+| MLT-ADR-016 | `MLT-ADR-016-execution-model-sync.md` | 已建，PROPOSED（阶段 1 全同步选型 + async 限协议边界；含 IMPL-07 示例形状的同步映射） |
+| MLT-ADR-017 | `MLT-ADR-017-canonical-serialization-digest.md` | 已建，PROPOSED（键序/数值/Unicode/空值/时间五项口径 + Kernel 新增依赖审查；难逆） |
+| MLT-ADR-018 | `MLT-ADR-018-schema-runtime-placement.md` | 已建，PROPOSED（执行组件归 schema、runtime 仅装配；类型系统 interim 十类） |
 
 > 未被任何 PoC 触达且无任何可记证据的编号（012）仍为 ARCH-015 §4.4 预留目录，**阶段 0 不预建空壳记录**；对应预研 spike 完成后按 `template.md` 建档并保持 PROPOSED/DEFERRED。已建档的 006/007/008/009/011/013/015 均携带实质内容（实测候选对比 + 待验证问题清单），非空壳。
+>
+> 编号 016~018 为阶段 1 经变更治理新增（已回写 ARCH-015 §4.4），同样携带实测候选对比与未覆盖清单，不得当作已批准决策。
 >
 > `ACCEPTED*` = 主体 ACCEPTED，但存在显式标注的 DEFERRED 子项（未越权裁决）。

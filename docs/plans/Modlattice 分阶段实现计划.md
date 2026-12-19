@@ -91,15 +91,22 @@ Specification First / Domain First / Modular Monolith First（P0 用模块化单
 
 ### 4.1 任务分解（逐系列对应）
 
-| 子阶段 | 内容 | 对应规范 | 交付物 | 出口 |
-|---|---|---|---|---|
-| F1 | Cargo Workspace、工具链、Crate 结构、依赖管理、fmt/clippy/test 约定、CI 基础、架构依赖检查 | IMPL-02 | 可构建工程骨架 | Workspace 完整构建、各初始 Crate 独立编译、fmt/clippy/test 通过、CI 可重复（IMPL-01 §7.1） |
-| F2 | DomainError/DomainResult、AssetId/ModelId/SchemaId/ProjectId/RevisionId/VersionId/BaselineId、DomainEvent、Domain Validation Result | IMPL-03、ARCH-003 | 领域内核 | 核心身份类型语义明确、错误可分类传播、事件结构稳定、不依赖 DB/协议、可序列化可测试（IMPL-01 §7.2） |
-| F3 | Model Identity、Model Type/Element/Relationship/Document/Metadata/Reference/Revision Metadata | IMPL-04、ARCH-003 | 模型资产基础 | 身份稳定、名称路径不参与身份、元素身份稳定、关系引用正式元素、内容可规范化序列化（IMPL-01 §7.3） |
-| F4 | Meta-Model/Schema/Type/Constraint Definition、Schema Registry/Resolver、Model Parser、Type Checker、Validation Engine、Model Serializer | IMPL-05、ARCH-004 | Schema/Model Runtime | Schema 可加载解析、模型依 Schema 校验、类型/引用错误可定位、语义约束可扩展、Schema 版本可被引用（IMPL-01 §7.4） |
-| F5 | ModelRepository Port、SQLite Adapter、Document Storage、Revision/Version/Baseline、Optimistic Concurrency、Content Hash、Recovery | IMPL-06、ARCH-005 | 模型仓库与版本机制 | CRUD 可用、更新产 Revision、Version 引用 Revision、Baseline 固定模型及依赖、并发冲突可检测、DB 与文件不一致可发现（IMPL-01 §7.5） |
-| F6 | Capability Definition/Registry、Input/Output Schema、Executor、ExecutionContext、ExecutionRecord、Permission Check Port、Idempotency、统一错误映射 | IMPL-07、ARCH-006 | 能力执行机制 | 能力可注册发现、入参依 Schema 校验、调用产 Execution Record、结果统一结构、错误稳定分类、适配器不能绕过统一入口（IMPL-01 §7.6） |
-| F7 | TaskFlow 最小模型闭环（导入→Requirement/Domain Model→加载 Schema→验证→保存→Revision→Baseline→经 Capability 调用→输出执行记录） | IMPL-08 | TaskFlow Golden Project + 执行报告 | GP-01~GP-10 全部执行并出报告、未通过项/待 PoC 项明确记录（IMPL-08 §11.3/§14） |
+| 子阶段 | 内容 | 对应规范 | 交付物 | 出口 | 状态（IMPL-01 §9.2） |
+|---|---|---|---|---|---|
+| F1 | Cargo Workspace、工具链、Crate 结构、依赖管理、fmt/clippy/test 约定、CI 基础、架构依赖检查 | IMPL-02 | 可构建工程骨架 | Workspace 完整构建、各初始 Crate 独立编译、fmt/clippy/test 通过、CI 可重复（IMPL-01 §7.1） | NOT_STARTED |
+| F2 | DomainError/DomainResult、AssetId/ModelId/SchemaId/ProjectId/RevisionId/VersionId/BaselineId、DomainEvent、Domain Validation Result | IMPL-03、ARCH-003 | 领域内核 | 核心身份类型语义明确、错误可分类传播、事件结构稳定、不依赖 DB/协议、可序列化可测试（IMPL-01 §7.2） | NOT_STARTED |
+| F3 | Model Identity、Model Type/Element/Relationship/Document/Metadata/Reference/Revision Metadata | IMPL-04、ARCH-003 | 模型资产基础 | 身份稳定、名称路径不参与身份、元素身份稳定、关系引用正式元素、内容可规范化序列化（IMPL-01 §7.3） | NOT_STARTED |
+| F4 | Meta-Model/Schema/Type/Constraint Definition、Schema Registry/Resolver、Model Parser、Type Checker、Validation Engine、Model Serializer | IMPL-05、ARCH-004 | Schema/Model Runtime | Schema 可加载解析、模型依 Schema 校验、类型/引用错误可定位、语义约束可扩展、Schema 版本可被引用（IMPL-01 §7.4） | NOT_STARTED |
+| F5 | ModelRepository Port、SQLite Adapter、Document Storage、Revision/Version/Baseline、Optimistic Concurrency、Content Hash、Recovery | IMPL-06、ARCH-005 | 模型仓库与版本机制 | CRUD 可用、更新产 Revision、Version 引用 Revision、Baseline 固定模型及依赖、并发冲突可检测、DB 与文件不一致可发现（IMPL-01 §7.5） | NOT_STARTED |
+| F6 | Capability Definition/Registry、Input/Output Schema、Executor、ExecutionContext、ExecutionRecord、Permission Check Port、Idempotency、统一错误映射 | IMPL-07、ARCH-006 | 能力执行机制 | 能力可注册发现、入参依 Schema 校验、调用产 Execution Record、结果统一结构、错误稳定分类、适配器不能绕过统一入口（IMPL-01 §7.6） | NOT_STARTED |
+| F7 | TaskFlow 最小模型闭环（导入→Requirement/Domain Model→加载 Schema→验证→保存→Revision→Baseline→经 Capability 调用→输出执行记录） | IMPL-08 | TaskFlow Golden Project + 执行报告 | GP-01~GP-10 全部执行并出报告、未通过项/待 PoC 项明确记录（IMPL-08 §11.3/§14） | NOT_STARTED |
+
+### 4.1.1 状态列填写规则
+
+- 取值只能是 `MLT-IMPL-01` §9.2 七态：`NOT_STARTED` / `IN_DESIGN` / `IN_PROGRESS` / `IMPLEMENTED` / `TESTED` / `VERIFIED` / `BLOCKED`。
+- 铁律（IMPL-01 §9.2）：`IMPLEMENTED` 不等于 `TESTED`，`TESTED` 不自动等于 `VERIFIED`；**文件已创建 ≠ 功能完成**，未拿到可重复测试证据前不得推过 `IMPLEMENTED`。
+- 推进到 `TESTED`/`VERIFIED` 时，状单元格后必须附对应子阶段的证据文档路径：`modlattice/docs/implementation/F{n}-evidence.md`（字段对齐 IMPL-01 §8.3）。
+- 本列由阶段 1 交付过程逐子阶段回写，不批量预填。
 
 ### 4.2 F7 关键点
 

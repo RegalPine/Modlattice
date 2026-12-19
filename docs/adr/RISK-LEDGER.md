@@ -40,7 +40,19 @@
 | R-10 | MCP Rust SDK 候选**实际只有一个**：计划 §C2 所述「`rmcp`/`rust-sdk` 择一」不成立（`rust-sdk` 是 GitHub 仓库名，发布 crate 即 `rmcp`）；真正的对比面是「rmcp vs 手写 JSON-RPC 基线」 | POC-05 实测（本地 registry 仅 `rmcp`/`rmcp-macros`；ARCH-015 与 IMPL-01/02/03/07 全文未点名任何候选 crate） | 已按真实候选集重写 ADR-006 的 Considered Options（rmcp 三档 feature 组合 + 手写基线，均量化）；属**文档口径纠正**而非新选型，不需变更治理；锁定面集中已由「SDK 类型限在单一边缘模块」缓解，阶段 3 需重评替换成本 |
 | R-11 | **本地执行的内存隔离能力**：Darwin 25.6.0/arm64 上 `setrlimit` 的 RLIMIT_AS / RLIMIT_DATA / RLIMIT_RSS **均返回 `rc=-1 errno=22(EINVAL)`**（内核直接拒收，非“设了不生效”）；唯一可用替代是父进程侧 `proc_pid_rusage` 轮询 + 越限 SIGKILL，但实测 overshoot 显著（阈值 64MiB 时峰值中位数 **211MiB**、最大 **228MiB**）→ **无内核级内存硬上限可用** | POC-06 实测（`tests/resource_exhaustion.rs::darwin_rlimit_support_matrix_is_measured_not_assumed` + `rlprobe` 矩阵 7 行原文）；推翻计划 §C3 「子进程 + `setrlimit`」候选在内存维度的原设 | 已登记。阶段 1 **禁止**直接采纳以 `RLIMIT_AS` 为前提的内存隔离设计；需在 Linux（`RLIMIT_AS`/cgroup）与 Windows（Job Object）上复跑矩阵，并在一台有容器运行时的机器上实测容器候选，才能推 ADR-011/ADR-015（详见 poc06 报告 §4.4/§5/§9） |
 
+## 四、阶段 1（Implementation Foundation）承接登记
+
+> 本节由阶段 1 前置治理动作 G0 建立，只登记「阶段 1 如何处置」与对应约束落点，**不构成对未裁决项的裁决**。本节行与上方 §一/§二 的同编号行为同一风险。
+
+| 编号 | 阶段 1 处置 | 约束落点 |
+|---|---|---|
+| R-2 | **已结论项直接继承**：SQLite 驱动 = rusqlite(bundled) 主选（ADR-004 ACCEPTED）、tracing 口径继承 ADR-002；**Tauri 保持候选、PostgreSQL 保持 DEFERRED**，阶段 1 不引入也不宣称已排除。阶段 1 F1 的 `[workspace.dependencies]` 仅新增已审查项（`serde`/`serde_json`/`uuid`/`thiserror 2`/`sha2`/`time`/`unicode-normalization`/`jsonschema`/`rusqlite`/`criterion`） | ADR-016（不引入 async runtime）、ADR-017 §Decision 8（Kernel 依赖审查结论）、`modlattice/scripts/deps-check.py` 白名单 |
+| R-3 | **不映射、不扩展 BASE-03 能力矩阵**：`model.revision.create`、`model.discover` 在阶段 1 登记为**实施专用能力**（与 `taskflow.*` 同路径注册），避免为跑通闭环而静默改写权威能力目录；待评审映射表单独建档 | `modlattice/docs/decisions/capability-mapping.md`（F6 产出，回指 IMPL-08 §7.1）、ADR-016 |
+| R-4 | **interim 口径，不裁决**：阶段 1 类型系统 P0 = `MLT-IMPL-05` §5.1 十类，实现为可扩展 `TypeKind`；`MLT-ARCH-004` §5.2 Number/Duration/Identifier/URI、§5.4 List/Set/Map、§5.6 Domain Types 与 `MLT-04-03` Record/Union/Optional **显式列为未覆盖缺口**，不实现、不得写入已具备能力清单；正式统一裁决留阶段 2（审查汇总报告 §5 裁决②） | ADR-018 §Decision 3/4、`modlattice/docs/implementation/F4-evidence.md` 缺口小节 |
+| R-11 | **阶段 1 硬约束**：禁止任何以 `RLIMIT_AS` 为前提的内存隔离设计进入阶段 1，Capability Executor 不实现内存配额、不实现依赖内核资源上限的隔离层；超时/取消只做「未开始可取消」+ 超时上抛留痕（协作式取消属 P1） | ADR-016 §Consequences、`modlattice/docs/implementation/F6-evidence.md`（声明未触碰资源配额）、后续 Linux/Windows 矩阵复跑后推 ADR-011/015 |
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。
 - 风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备；未决项关闭需走变更治理裁决。
+- §四 的「阶段 1 处置」同样不等于风险关闭：R-3/R-4 仍待阶段 2 裁决，R-11 仍待跨平台矩阵实测。

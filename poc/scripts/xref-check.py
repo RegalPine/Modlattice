@@ -298,8 +298,24 @@ idx_rows = dict(
     (m.group(1), m.group(2))
     for m in re.finditer(r"^\|\s*(MLT-ADR-\d{3})\s*\|[^|]*\|\s*([A-Z*]+)\s*\|", idx, re.M)
 )
-if len(idx_rows) != 15:
-    problems.append(f"index.md: 台账行 {len(idx_rows)} != ARCH-015 §4.4 的 15 项")
+# 台账行数期望不写死：从 ARCH-015 §4.4（ADR 编号目录）实抽，确保“新增编号必须先回写 §4.4”这条
+# 治理规则（docs/adr/README.md 编号规则 / IMPL-01 §9.3）被自动拦截——只改 index.md 而不回写规范会直接失败。
+def adr_catalog_count():
+    hits = sorted(glob.glob(os.path.join(SPEC_DIR, "MLT-ARCH-015*.md")))
+    if not hits:
+        return None
+    text = load(hits[0])
+    m = re.search(r"^###\s+4\.4\b.*?(?=^###\s+4\.5\b)", text, re.M | re.S)
+    if not m:
+        return None
+    return len(set(re.findall(r"^\|\s*(MLT-ADR-\d{3})\s*\|", m.group(0), re.M)))
+
+
+CATALOG_N = adr_catalog_count()
+if CATALOG_N is None:
+    problems.append("ARCH-015 §4.4 编号目录不可解析（无法校验台账行数）")
+elif len(idx_rows) != CATALOG_N:
+    problems.append(f"index.md: 台账行 {len(idx_rows)} != ARCH-015 §4.4 的 {CATALOG_N} 项")
 for aid, shown in sorted(idx_rows.items()):
     body_st = shown.rstrip("*")
     if aid in adr_status:

@@ -198,6 +198,14 @@ ADR 状态必须明确，不允许将候选方案直接写为 ACCEPTED。
 | MLT-ADR-014 | 本地与服务端存储技术 |
 | MLT-ADR-015 | 执行隔离与 Worker 技术 |
 
+以下为阶段 1（Implementation Foundation）按 §4.3 变更治理新增的编号，由 `MLT-IMPL-01` §9.3 与《Modlattice 分阶段实现计划》§12.4 触发回写：
+
+| 编号 | 主题 |
+|---|---|
+| MLT-ADR-016 | 执行模型：核心链全同步 trait 与 async 引入边界 |
+| MLT-ADR-017 | 规范化序列化与内容摘要口径 |
+| MLT-ADR-018 | Schema/Model 运行时执行组件归属与类型系统 interim 口径 |
+
 以上是 ADR 目录建议，不代表所有 ADR 已经逐项批准。
 
 ### 4.5 决策与证据台账
