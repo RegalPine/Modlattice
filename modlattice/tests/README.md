@@ -10,8 +10,9 @@
 | IMPL-01 §5.1 要求的目录 | 实际物理位置 | 归属 crate |
 |---|---|---|
 | `tests/architecture*` | `crates/modlattice-runtime/tests/architecture.rs` | modlattice-runtime |
-| `tests/integration*` | `crates/modlattice-runtime/tests/integration.rs`（F5/F6 落地） | modlattice-runtime |
-|  | `crates/modlattice-storage-sqlite/tests/*.rs`（F5 落地，含 PRAGMA/迁移/恢复） | modlattice-storage-sqlite |
+| `tests/integration*` | `crates/modlattice-runtime/tests/integration.rs`（F6 落地，经三个应用服务走真实 SQLite） | modlattice-runtime |
+|  | `crates/modlattice-runtime/tests/contract_validation.rs`（F6 落地，能力契约判定的引擎差分证据） | modlattice-runtime |
+|  | `crates/modlattice-storage-sqlite/tests/*.rs`（F5 落地 PRAGMA/迁移/恢复，F6 增 `sqlite_capability_registry.rs`） | modlattice-storage-sqlite |
 | `tests/golden-project*` | `examples/taskflow/tests/golden_project.rs`（F7 落地） | taskflow 示例 bin |
 | 端口一致性 conformance | `crates/modlattice-repository/tests/conformance.rs`（F5 落地，供 adapter 复用） | modlattice-repository |
 
@@ -20,4 +21,5 @@
 领域 crate 增加 dev-dependency。
 
 新增测试文件时：**不要**在本目录创建 `.rs`。若确实需要一个跨 crate 的集成测试宿主，
-放在 `crates/modlattice-runtime/tests/` 下并同步更新 `docs/architecture/skeleton.md` 的映射表。
+放在 `crates/modlattice-runtime/tests/` 下，并同步更新本表的映射关系与
+`docs/testing/README.md` 的六层落位表（`docs/architecture/skeleton.md` §6 只在新增**模块**时回写）。

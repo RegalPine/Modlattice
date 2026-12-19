@@ -4,8 +4,8 @@
 |---|---|
 | ADR ID | MLT-ADR-016 |
 | Title | 执行模型：核心链全同步 trait 与 async 引入边界 |
-| Status | PROPOSED |
-| 决策负责人 | 阶段 1 决策负责人（待批准） |
+| Status | ACCEPTED |
+| 决策负责人 | 阶段 1 决策负责人（凭 F6 证据批准） |
 | 日期 | 2026-12-19 |
 | 关联规范 | MLT-ARCH-015 §4.4、MLT-IMPL-01 §5.2/§7.6、MLT-IMPL-02 §5/§14、MLT-IMPL-07 §5/§13、MLT-ARCH-006 §6 |
 | 关联 POC | POC-01、POC-03、POC-06（阶段 1 F1/F6 复验） |
@@ -68,9 +68,25 @@
 
 - 基线代码：`poc/poc03-repo-port/src/lib.rs`（同步端口形状 + 状态机，111 项 workspace 测试全绿的组成部分）
 - 基线报告：`poc/reports/poc03-repository-traceability.md`、`poc/reports/poc01-domain-core.md`、`poc/reports/poc06-workspace-exec-spike.md`
-- 台账：`docs/adr/index.md`
-- 阶段 1 复验（待 F1/F6 完成后回填 commit_id）：`modlattice/Cargo.toml` 的 `[workspace.dependencies]` 无 async runtime；`modlattice/scripts/deps-check.py` 禁令项；`modlattice/crates/modlattice-capability/tests/` 执行流水线用例
-- commit：待提交后回填
+- 阶段 1 复验（F6 已完成，commit `ec85794`，execution_id `EXEC-ec85794-07783-134958`，
+  **755 passed / 0 failed**）：
+   1. **声明侧无 async 运行时**：`modlattice/Cargo.toml` 的 `[workspace.dependencies]` 不含
+     `tokio`/`async-std`/`futures`；`scripts/deps-check.py` 第 6 步逐 crate 扫第三方禁词，结论行
+     「核心链无 async/DB/协议依赖」，8 个成员 crate 的外部依赖清单里没有任何运行时库。
+   2. **源码侧双锁**：`modlattice-runtime/tests/architecture.rs::kernel_source_contains_no_infrastructure_identifiers`
+     （禁词表含 `tokio`、`async-trait`）与 `domain_crates_do_not_depend_on_infrastructure` → ok。
+   3. **同步端口形状确实可用且可跨线程移动**：`CapabilityHandler`/`CapabilityRegistry`/
+     `CapabilityExecutor` 均为同步 `fn` + `Send + Sync`；`modlattice-runtime/tests/integration.rs` 的
+     `concurrent_same_key_calls_produce_exactly_one_side_effect` 用 `std::thread` + `Arc<dyn …>`
+     6 线程并发调用同一执行器（无 runtime 脚手架）→ ok，证明「不引 async 也能真实并发」这一
+     前提成立，而非只是没有测到。
+   4. **流水线为同步串行**：`executor.rs::success_walks_pending_authorized_running_and_records_evidence`
+     断言状态轨迹顺序与证据落账；全同步链路 25 例跨 crate 用例跑真实 SQLite。
+- 本决策收口 IMPL-07 §18 第一项「执行模型形态」；**第二项「并发调度与取消」仍为 P1**：
+  阶段 1 只落地「未开始可取消」（`cancellation_before_start_is_recorded_as_rejected_not_cancelled`）
+  与 Handler 自报超时上抛（`handler_reported_timeout_becomes_timed_out`），
+  `CANCEL_REQUESTED` 的协作式中间态推进未实现（端口 `CancellationSignal` 已预留）。
+- 台账：`docs/adr/index.md`、`modlattice/docs/implementation/F6-evidence.md`
 
 ## Related Documents
 

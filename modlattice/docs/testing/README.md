@@ -4,16 +4,22 @@
 本 workspace 是 virtual workspace，**根 `tests/` 不会被 `cargo test --workspace` 执行**，
 映射关系见 `../../tests/README.md`。
 
-## 六层落位
+## 六层落位（截至 F6）
 
 | 层 | 位置 | 阶段 1 状态 |
 |---|---|---|
-| Unit | 各 crate `src` 内 `#[cfg(test)] mod tests` | F1 已有（词表冻结、状态机不变式、PRAGMA 顺序、配置校验） |
-| Component | 各 crate `tests/` | F1 已有 2 个：`modlattice-capability/tests/execution_status_contract.rs`、`modlattice-runtime/tests/architecture.rs` |
-| Integration | `crates/modlattice-runtime/tests/integration.rs`、`crates/modlattice-storage-sqlite/tests/*.rs` | F5/F6 |
-| Contract | `crates/modlattice-schema/tests/`、`crates/modlattice-capability/tests/` | F4/F6 |
-| Architecture | `crates/modlattice-runtime/tests/architecture.rs` + `scripts/deps-check.py` | **F1 已就位并生效** |
+| Unit | 各 crate `src` 内 `#[cfg(test)] mod tests` | F2~F6 持续累加（按 `F6-evidence.md` 的 `units` 套件计数）：kernel 42 / model 91 / schema 153 / repository 37 / **capability 94（F6 新增 90）** / storage-sqlite 17 / runtime 3 / application 2 |
+| Component | 各 crate `tests/`（共 42 个文件） | kernel 10 文件（IMPL-03 §12 十项）、model 9、schema 12、**capability 3（F6 新增 `registry_conformance.rs` 12 例与 `cap_executor_authorization.rs` 9 例，沿用 F1 的 `execution_status_contract.rs` 2 例）** |
+| Integration | `crates/modlattice-storage-sqlite/tests/*.rs`、`crates/modlattice-runtime/tests/integration.rs` | F5：`sqlite_repository.rs` 12 + `sqlite_recovery.rs` 7 + `conformance.rs` 10；**F6：`sqlite_capability_registry.rs` 9 + `integration.rs` 12**（均 `SqliteStore::open` 真实文件库） |
+| Contract | `crates/modlattice-schema/tests/`、`crates/modlattice-capability/tests/` | F4：Schema 契约与引擎差分（`validator_engine_substitution`、`validation_engine_layers`）；**F6：能力契约判定差分 `runtime/tests/contract_validation.rs` 4 例（结构级子集 vs JSON Schema 引擎）**，`registry_conformance.rs` 六项 × 内存/目录**两后端共用同一批断言体** |
+| Architecture | `crates/modlattice-runtime/tests/architecture.rs` + `scripts/deps-check.py` | **F1 已就位并生效**，F6 时 12 例（含词表隔离与「runtime 不得承载 Schema 执行组件」双向断言） |
 | Golden Project | `examples/taskflow/tests/golden_project.rs`（GP-01~GP-10） | F7 |
+
+一个文件可同时属于多层（如 `registry_conformance.rs` 既是 Component 又是 Contract，
+`sqlite_capability_registry.rs` 既是 Integration 又是 IMPL-07 §15 P0-11 的第 11 端口证据），
+上表按**主要意图**归类，不追求互斥；各子阶段的逐条落点表在 `docs/implementation/F{n}-evidence.md`。
+`modlattice-repository/tests/conformance.rs` 计 0 例属正常：用例体是 `pub fn`，执行发生在
+adapter 侧（`storage-sqlite/tests/conformance.rs` 10 例），原因是禁令 6 不允许 repository 依赖 adapter。
 
 ## 架构校验的双锁
 
