@@ -1,0 +1,164 @@
+{
+  "identity": "0180f100-0000-7000-8000-000000000001",
+  "modelType": "taskflow.project",
+  "name": "TaskFlow Project Schema",
+  "description": "taskflow.project 的正式 Schema 契约（MLT-IMPL-08 §5）。整份文档由 modlattice-schema::SchemaLoader 加载：typeDefinitions 表达属性定义与类型约束，fields[].required 表达必填约束，Enum 类型表达枚举约束，version 字段表达版本信息。语义与引用判定不在这里，落在 src/domain/rules.rs（§3.3 第 7 条：领域规则不能仅依赖 JSON Schema 表达）。",
+  "version": "1.0.0",
+  "typeDefinitions": [
+    {
+      "key": "taskflow.project",
+      "base": "object",
+      "name": "项目",
+      "description": "§3.1 Project 的属性面：业务身份、名称、可选说明、业务状态与两个时间戳。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000000101",
+          "key": "project_id",
+          "name": "项目业务身份",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "§4.2：业务项目身份，与承载本模型的 Model ID 是两个身份，不得互相替代。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000102",
+          "key": "name",
+          "name": "项目名称",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "结构层只保证长度区间；非空白判定属语义层。",
+          "constraints": ["taskflow.project.name.length"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000103",
+          "key": "description",
+          "name": "项目说明",
+          "typeRef": { "base": { "base": "string" } },
+          "required": false,
+          "description": "可选说明。缺席即未填写，不得写成 null——null 会让结构层对 string 声明产生假失败。",
+          "constraints": ["taskflow.project.description.length"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000104",
+          "key": "status",
+          "name": "项目业务状态",
+          "typeRef": { "named": { "key": "taskflow.project.status" } },
+          "required": true,
+          "description": "§3.1 业务状态，与 Model 生命周期状态（ModelStatus）无关，不得互相替代。",
+          "constraints": ["taskflow.project.status.allowed"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000105",
+          "key": "created_at",
+          "name": "创建时间",
+          "typeRef": { "base": { "base": "datetime" } },
+          "required": true,
+          "description": "UTC RFC 3339。归档等后续动作不得改写它（§3.3 第 6 条的身份稳定要求同样适用于创建时刻）。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000106",
+          "key": "updated_at",
+          "name": "最后变更时间",
+          "typeRef": { "base": { "base": "datetime" } },
+          "required": true,
+          "description": "UTC RFC 3339，每次状态或内容变更时推进。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.project.status",
+      "base": "enum",
+      "name": "项目状态词表",
+      "description": "§3.1 规定的两个业务状态。候选值必须在类型层声明（§5.1 Enum 的形态要求），否则结构层无法判定越界取值。",
+      "fields": [],
+      "enumValues": ["ACTIVE", "ARCHIVED"],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    }
+  ],
+  "relationshipDefinitions": [],
+  "constraintDefinitions": [
+    {
+      "key": "taskflow.project.name.length",
+      "name": "项目名称长度区间",
+      "target": { "field": { "type_key": "taskflow.project", "field_key": "name" } },
+      "kind": { "machineCheckable": { "textLength": { "min": 1, "max": 200 } } },
+      "description": "§3.1 名称必填且有上限；机器可判定，由 Semantic 层直接执行。",
+      "severity": "ERROR",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.project.name_length", "version": 1 }
+    },
+    {
+      "key": "taskflow.project.description.length",
+      "name": "项目说明长度上限",
+      "target": { "field": { "type_key": "taskflow.project", "field_key": "description" } },
+      "kind": { "machineCheckable": { "textLength": { "min": 0, "max": 2000 } } },
+      "description": "可选字段，但一旦填写仍受长度上限约束。",
+      "severity": "WARNING",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.project.description_length", "version": 1 }
+    },
+    {
+      "key": "taskflow.project.status.allowed",
+      "name": "项目状态白名单",
+      "target": { "field": { "type_key": "taskflow.project", "field_key": "status" } },
+      "kind": { "machineCheckable": { "allowedValues": { "values": ["ACTIVE", "ARCHIVED"] } } },
+      "description": "与 Enum 类型的候选值同源，作为约束声明是为了让「谁在把关」在契约里可见。",
+      "severity": "ERROR",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.project.status_allowed", "version": 1 }
+    }
+  ],
+  "extensionDefinitions": [],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:modlattice:examples:taskflow:project",
+    "title": "TaskFlow Project",
+    "description": "taskflow.project 的结构层载体（MLT-IMPL-08 §5）。只承担属性定义、类型约束、必填约束、枚举约束与版本信息；「Project 是否存在」「归档后不得新增 Task」等领域判定不在这里，落在 src/domain/rules.rs 的语义/引用规则层（§3.3 第 7 条）。",
+    "type": "object",
+    "required": ["project_id", "name", "status", "created_at", "updated_at"],
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "业务项目身份（kernel ProjectId 文本形态）。与承载它的 Model ID 是两个身份，见 §4.2。",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "name": {
+        "type": "string",
+        "description": "项目名称。结构层只保证长度区间，非空白判定属语义层。",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": {
+        "type": "string",
+        "description": "可选说明。",
+        "maxLength": 2000
+      },
+      "status": {
+        "type": "string",
+        "description": "业务状态枚举（§3.1），与 Model 生命周期状态（ModelStatus）无关，不得互相替代。",
+        "enum": ["ACTIVE", "ARCHIVED"]
+      },
+      "created_at": {
+        "type": "string",
+        "description": "创建时间，UTC RFC 3339。",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      },
+      "updated_at": {
+        "type": "string",
+        "description": "最后变更时间，UTC RFC 3339。",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      }
+    },
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "taskflow"
+description = "Golden Project 示例工程：TaskFlow 最小端到端闭环（MLT-IMPL-08），只依赖 modlattice_*，不被任何核心 crate 依赖"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# 同一份代码既是可复用库（tests/golden_project.rs 与 bin 共用装配），
+# 也是交付入口 bin（IMPL-08 §11「真实运行」证据要求可执行，不止测试断言）。
+[lib]
+name = "taskflow"
+path = "src/lib.rs"
+
+[[bin]]
+name = "taskflow-golden-project"
+path = "src/main.rs"
+
+[dependencies]
+# IMPL-08 §12 末段：示例工程依赖 Modlattice Core，业务类型不得反向混入核心 crate。
+# 该方向由 scripts/deps-check.py 的「核心 crate 不得依赖 taskflow」断言守住。
+modlattice-kernel = { path = "../../crates/modlattice-kernel" }
+modlattice-model = { path = "../../crates/modlattice-model" }
+modlattice-schema = { path = "../../crates/modlattice-schema" }
+modlattice-repository = { path = "../../crates/modlattice-repository" }
+modlattice-storage-sqlite = { path = "../../crates/modlattice-storage-sqlite" }
+modlattice-capability = { path = "../../crates/modlattice-capability" }
+modlattice-application = { path = "../../crates/modlattice-application" }
+modlattice-runtime = { path = "../../crates/modlattice-runtime" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

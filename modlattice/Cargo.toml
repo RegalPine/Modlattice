@@ -9,11 +9,11 @@ members = [
   "crates/modlattice-capability",
   "crates/modlattice-application",
   "crates/modlattice-runtime",
+  # 阶段 1 交付入口（MLT-IMPL-08 Golden Project）。F7 携带真实场景内容后从 exclude
+  # 移入 members：它必须被 `cargo test --workspace` 与 `cargo clippy --workspace` 覆盖，
+  # 否则 GP-01~GP-10 与门禁脱钩（F1 建空壳 bin crate 违反 MLT-IMPL-02 §13 的占位禁令）。
+  "examples/taskflow",
 ]
-
-# 阶段 1 交付入口为 examples/taskflow 可执行示例（MLT-IMPL-08），其在 F7 携带真实
-# 场景内容时加入 members；F1 建空壳 bin crate 违反 MLT-IMPL-02 §13 的占位禁令。
-exclude = ["examples/taskflow"]
 
 [workspace.package]
 version = "0.1.0"

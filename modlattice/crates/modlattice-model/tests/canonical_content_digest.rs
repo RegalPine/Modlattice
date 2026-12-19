@@ -124,6 +124,28 @@ fn content_rejects_the_fields_that_belong_to_the_asset_itself() {
     assert!(ModelContent::new(schema_reference("1.0.0"), serde_json::Value::Null).is_err());
 }
 
+/// 业务 `status` 与模型生命周期 `status` 是两个词表，不构成重复事实来源。
+///
+/// MLT-IMPL-08 §4 明文要求 Project/Task 的载荷字段就叫 `status`；若把它当作保留键，
+/// Golden Project 的 §3.3-3/§3.3-5 与 GP-06 全部无法表达，因此这条断言是 F7 的
+/// 前置约束（回归护栏：`status` 不得再回到 RESERVED_KEYS）。
+#[test]
+fn business_status_in_payload_is_not_a_reserved_key_collision() {
+    assert!(
+        !ModelContent::RESERVED_KEYS.contains(&"status"),
+        "保留键清单不得吞掉业务状态字段（IMPL-08 §4）"
+    );
+    let content = ModelContent::new(
+        schema_reference("1.0.0"),
+        serde_json::json!({ "task_id": "t-1", "status": "TODO" }),
+    )
+    .expect("业务 status 是合法语义内容");
+    assert_eq!(content.payload()["status"], serde_json::json!("TODO"));
+    // 摘要只由内容决定，与模型自身的生命周期状态无关；同一内容两次计算必须一致。
+    let first = content.digest().unwrap();
+    assert_eq!(first, content.digest().unwrap());
+}
+
 #[test]
 fn the_same_payload_under_two_models_is_addressed_by_two_digests() {
     // 元素身份以模型为作用域（MLT-03-02 §5），因此内容摘要天然区分归属模型；

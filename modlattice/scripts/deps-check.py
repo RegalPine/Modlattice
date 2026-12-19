@@ -26,6 +26,11 @@ DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema"]
 CORE = DOMAIN + ["modlattice-repository", "modlattice-capability", "modlattice-application"]
 ALL = CORE + ["modlattice-storage-sqlite", "modlattice-runtime"]
 
+# Golden Project 示例工程（MLT-IMPL-08）：它是依赖图的叶子，不得被任何核心 crate 引用。
+TASKFLOW = "taskflow"
+# 示例工程允许出现的第三方依赖（序列化与错误派生，不含任何基础设施）。
+TASKFLOW_ALLOWED_THIRDPARTY = {"serde", "serde_json", "thiserror"}
+
 # 六条禁令（MLT-IMPL-02 §5.3），逐条给出不允许出现的被依赖方。
 FORBIDDEN_EDGES = {
     "禁令 1 kernel 不依赖任何下层/上层模块": {KERNEL: set(ALL) - {KERNEL}},
@@ -91,6 +96,11 @@ def main() -> int:
     if missing:
         print(f"✗ workspace 缺少成员 crate: {missing}")
         return 1
+    # 示例工程必须在 members 内：只在 exclude 里的话，GP-01~GP-10 与 `cargo test
+    # --workspace` 脱钩，门禁就验不到端到端闭环（MLT-IMPL-08 §11.3）。
+    if TASKFLOW not in pkgs:
+        print(f"✗ {TASKFLOW} 不在 workspace members（Golden Project 必须参与门禁）")
+        return 1
 
     problems: list[str] = []
     edges = {
@@ -115,8 +125,22 @@ def main() -> int:
         if hit:
             problems.append(f"{crate} 声明了被禁第三方依赖（ADR-016 同步端口 / ADR-001 依赖纪律）: {hit}")
 
+    # IMPL-08 §12 末段反向禁令：TaskFlow 业务类型不得进核心 crate，等价于
+    # 「任何核心/基础设施 crate 都不得依赖 taskflow」——从依赖边上锁死，
+    # 比靠人盯 src 更可靠（dev-dependency 也会被算进来）。
+    reverse = sorted(crate for crate in ALL if TASKFLOW in edges.get(crate, set()))
+    if reverse:
+        problems.append(f"taskflow 被核心 crate 反向依赖（IMPL-08 §12 末段）: {reverse}")
+    # 示例工程只应引用 Modlattice Core + 序列化/错误派生，不得自带基础设施。
+    taskflow_extra = sorted(
+        d for d in declared.get(TASKFLOW, set()) if not d.startswith("modlattice-")
+    )
+    leaked = sorted(set(taskflow_extra) - TASKFLOW_ALLOWED_THIRDPARTY)
+    if leaked:
+        problems.append(f"taskflow 引入了核心之外的基础设施依赖（IMPL-08 §12）: {leaked}")
+
     print(f"依赖检查：{len(pkgs)} 个成员 crate，声明边如下")
-    for crate in ALL:
+    for crate in ALL + [TASKFLOW]:
         internal = sorted(d for d in declared[crate] if d.startswith("modlattice-"))
         external = sorted(d for d in declared[crate] if not d.startswith("modlattice-"))
         print(f"  {crate}: 内部 {internal or '—'} / 外部 {external or '—'}")
@@ -126,7 +150,8 @@ def main() -> int:
         for p in problems:
             print("  ✗", p)
         return 1
-    print("\n✓ 六条依赖禁令 + kernel 白名单 + 核心链无 async/DB/协议依赖，全部通过。")
+    print("\n✓ 六条依赖禁令 + kernel 白名单 + 核心链无 async/DB/协议依赖 + taskflow 无",
+          "反向依赖，全部通过。")
     return 0
 
 

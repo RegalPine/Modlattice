@@ -1,0 +1,254 @@
+{
+  "identity": "0180f100-0000-7000-8000-000000000002",
+  "modelType": "taskflow.task",
+  "name": "TaskFlow Task Schema",
+  "description": "taskflow.task 的正式 Schema 契约（MLT-IMPL-08 §5）。整份文档由 modlattice-schema::SchemaLoader 加载：typeDefinitions 表达属性定义/类型约束/枚举约束，fields[].required 表达必填约束，relationshipDefinitions 与 Reference 类型表达引用约束，version 字段表达版本信息。「引用的 Project 到底存不存在、是否归档、身份是否在更新中被换掉」不在这份契约能表达的范围里，落在 src/domain/rules.rs 与引擎 Reference 层（§3.3 第 7 条）。",
+  "version": "1.0.0",
+  "typeDefinitions": [
+    {
+      "key": "taskflow.task",
+      "base": "object",
+      "name": "任务",
+      "description": "§3.2 Task 的属性面：业务身份、归属项目、标题、说明、状态、优先级与两个时间戳。",
+      "fields": [
+        {
+          "identity": "0180f100-0000-7000-8000-000000000201",
+          "key": "task_id",
+          "name": "任务业务身份",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "§4.2：业务任务身份，与承载它的 Model ID 严格区分，二者不得互相替代。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000202",
+          "key": "project_id",
+          "name": "所属项目业务身份",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "必填即 §3.3 第 1 条的结构面；语义面由 taskflow.task.has_project 与 taskflow.task.project_known 复核。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000203",
+          "key": "project_ref",
+          "name": "所属项目资产引用",
+          "typeRef": { "named": { "key": "taskflow.project.reference" } },
+          "required": true,
+          "description": "指向 Project 模型资产的钉定引用。引用约束的正式表达形式，禁止 latest 之类的未钉定写法。钉定形态由下方 jsonSchema 载体的 pattern 在结构层判定（阶段 1 的语义层不内置正则引擎，若再登记为 constraintDefinition 会被判为「本阶段不可判定」而使结论退化为 PARTIAL，因此不重复表达）；可达性（被引对象是否存在）由引擎 Reference 层与 taskflow.task.project_known 判定，两者结论互不替代。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000204",
+          "key": "title",
+          "name": "任务标题",
+          "typeRef": { "base": { "base": "string" } },
+          "required": true,
+          "description": "minLength 只挡得住空串，挡不住全空白串——后者由 taskflow.task.title_non_empty 负责。",
+          "constraints": ["taskflow.task.title.non_empty"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000205",
+          "key": "description",
+          "name": "任务说明",
+          "typeRef": { "base": { "base": "string" } },
+          "required": false,
+          "description": "可选说明。缺席即未填写，不得写成 null。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000206",
+          "key": "status",
+          "name": "任务状态",
+          "typeRef": { "named": { "key": "taskflow.task.status" } },
+          "required": true,
+          "description": "§3.2 业务状态词表。",
+          "constraints": ["taskflow.task.status.allowed"]
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000207",
+          "key": "priority",
+          "name": "优先级",
+          "typeRef": { "named": { "key": "taskflow.task.priority" } },
+          "required": true,
+          "description": "§3.2 优先级词表。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000208",
+          "key": "created_at",
+          "name": "创建时间",
+          "typeRef": { "base": { "base": "datetime" } },
+          "required": true,
+          "description": "UTC RFC 3339。",
+          "constraints": []
+        },
+        {
+          "identity": "0180f100-0000-7000-8000-000000000209",
+          "key": "updated_at",
+          "name": "最后变更时间",
+          "typeRef": { "base": { "base": "datetime" } },
+          "required": true,
+          "description": "UTC RFC 3339，每次更新推进。",
+          "constraints": []
+        }
+      ],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.task.status",
+      "base": "enum",
+      "name": "任务状态词表",
+      "description": "§3.2 规定的三个任务状态，大小写敏感（词表就是这些字面量）。",
+      "fields": [],
+      "enumValues": ["TODO", "IN_PROGRESS", "DONE"],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.task.priority",
+      "base": "enum",
+      "name": "优先级词表",
+      "description": "§3.2 规定的三个优先级。",
+      "fields": [],
+      "enumValues": ["LOW", "MEDIUM", "HIGH"],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.project",
+      "base": "object",
+      "name": "被引用的项目资产",
+      "description": "引用目标声明（故意为空字段列表）：taskflow.project 的权威定义在 schemas/project.schema.json，本处只把类型键声明出来，以满足 TypeRegistry 的「具名引用与 referenceTarget 必须闭合」不变式（IMPL-05 §7.2）。否则这份契约在自己构建类型注册表时就会因找不到目标而失败。",
+      "fields": [],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": null,
+      "constraints": []
+    },
+    {
+      "key": "taskflow.project.reference",
+      "base": "reference",
+      "name": "项目资产引用",
+      "description": "指向 taskflow.project 模型的钉定引用。阶段 1 的 Reference 只支持 Model / Schema 两类目标（IMPL-05 §8）。",
+      "fields": [],
+      "enumValues": [],
+      "elementType": null,
+      "referenceTarget": "taskflow.project",
+      "constraints": []
+    }
+  ],
+  "relationshipDefinitions": [
+    {
+      "key": "taskflow.task.in.project",
+      "name": "任务归属项目",
+      "kind": "DEPENDENCY",
+      "source": "taskflow.task",
+      "target": "taskflow.project",
+      "sourceField": "project_ref",
+      "targetCardinality": { "min": 1, "max": 1 },
+      "description": "§3.3 第 1 条的关系表达：一个 Task 恰好依赖一个 Project，承载引用的属性是 project_ref。基数与端点是结构化声明，不是任意字符串（§5.3）。"
+    }
+  ],
+  "constraintDefinitions": [
+    {
+      "key": "taskflow.task.title.non_empty",
+      "name": "标题非空",
+      "target": { "field": { "type_key": "taskflow.task", "field_key": "title" } },
+      "kind": {
+        "delegated": {
+          "rule": { "ruleId": "taskflow.task.title_non_empty", "version": 1 },
+          "params": { "trim": true }
+        }
+      },
+      "description": "§3.3 第 4 条。声明为 Delegated 而不是 MachineCheckable 是刻意的：结构层的 minLength 表达不了「去空白后非空」，判定必须由语义规则承担，而契约仍要留下这条约束的存在与规则锚点。",
+      "severity": "ERROR",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.task.title_non_empty", "version": 1 }
+    },
+    {
+      "key": "taskflow.task.status.allowed",
+      "name": "状态白名单",
+      "target": { "field": { "type_key": "taskflow.task", "field_key": "status" } },
+      "kind": { "machineCheckable": { "allowedValues": { "values": ["TODO", "IN_PROGRESS", "DONE"] } } },
+      "description": "§3.3 第 3 条。与 Enum 类型同源，机器可判定。",
+      "severity": "ERROR",
+      "evaluation": "COLLECT_ALL",
+      "rule": { "ruleId": "taskflow.task.status_enum", "version": 1 }
+    }
+  ],
+  "extensionDefinitions": [],
+  "jsonSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:modlattice:examples:taskflow:task",
+    "title": "TaskFlow Task",
+    "description": "taskflow.task 的结构层载体（MLT-IMPL-08 §5）。结构层能表达的是「project_ref 长什么样」，表达不了「它指向的 Project 到底存不存在、是否归档、身份是否在更新中被换掉」——那几条判定落在 src/domain/rules.rs 与引擎 Reference 层。",
+    "type": "object",
+    "required": [
+      "task_id",
+      "project_id",
+      "project_ref",
+      "title",
+      "status",
+      "priority",
+      "created_at",
+      "updated_at"
+    ],
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "description": "业务任务身份（§4.2 与承载它的 Model ID 严格区分，二者不得互相替代）。",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "project_id": {
+        "type": "string",
+        "description": "所属项目的业务身份。",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "project_ref": {
+        "type": "string",
+        "description": "指向 Project 模型资产的钉定引用（model://<model_id>?revision=<revision_id>）。",
+        "pattern": "^model://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\?revision=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "title": {
+        "type": "string",
+        "description": "任务标题。minLength 挡不住全空白串，那是语义规则的职责。",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": {
+        "type": "string",
+        "description": "可选说明。",
+        "maxLength": 2000
+      },
+      "status": {
+        "type": "string",
+        "description": "任务业务状态（§3.2）。",
+        "enum": ["TODO", "IN_PROGRESS", "DONE"]
+      },
+      "priority": {
+        "type": "string",
+        "description": "优先级（§3.2）。",
+        "enum": ["LOW", "MEDIUM", "HIGH"]
+      },
+      "created_at": {
+        "type": "string",
+        "description": "创建时间，UTC RFC 3339。",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      },
+      "updated_at": {
+        "type": "string",
+        "description": "最后变更时间，UTC RFC 3339。",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      }
+    },
+    "additionalProperties": false
+  }
+}

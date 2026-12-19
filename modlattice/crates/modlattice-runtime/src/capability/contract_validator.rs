@@ -23,7 +23,7 @@
 //!
 //! 引擎给出的 `instance_path` 是 JSON Pointer 形态（`/priority`，根为空串），
 //! 而 [`ContractValidator`] 要求以 `/input` 为根的指针（IMPL-07 §6.1，执行器据此
-//! 把拒绝定位到输入体）。换算集中在 [`input_path`] 一处，不散落进判定逻辑。
+//! 把拒绝定位到输入体）。换算集中在 `input_path`（模块内部函数）一处，不散落进判定逻辑。
 
 use modlattice_capability::{
     CapabilityError, CapabilityErrorKind, CapabilityResult, ContractValidator, StructuralValidator,

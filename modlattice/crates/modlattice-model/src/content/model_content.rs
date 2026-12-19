@@ -4,8 +4,10 @@
 //!
 //! §7.2 要求 Content 不得混入「数据库内部字段 / UI 临时状态 / Agent 推理过程 / MCP 请求
 //! 上下文 / 生成器运行日志 / 本地文件绝对路径」。这些类别里**唯一能零误判地结构化检查**的
-//! 是「与 Model/Metadata/Revision 已有字段重复的顶层键」——它们一旦进 Content 就会形成
-//! 两个事实来源，因此本类型在构造期拒绝保留顶层键（见 [`ModelContent::RESERVED_KEYS`]）。
+//! 是「与 Model/Metadata/Revision 已有字段**同一语义**的顶层键」——它们一旦进 Content 就会
+//! 形成两个事实来源，因此本类型在构造期拒绝保留顶层键（见 [`ModelContent::RESERVED_KEYS`]）。
+//! 注意判定标准是语义重合而非键名相同：业务 `status`（如 TaskFlow 的 TODO/DONE）与模型
+//! 生命周期 `status` 不同词表，属合法语义内容，不在保留之列。
 //!
 //! 其余类别（绝对路径、UI 临时态、推理痕迹）**无法用键名黑名单可靠识别**（REST 路径
 //! `/tasks/123` 与文件路径 `/Users/x` 同为以 `/` 开头的字符串），属**语义规则**，落 F4 的
@@ -36,7 +38,16 @@ pub struct ModelContent {
 impl ModelContent {
     /// 不得出现在载荷顶层的保留键：它们已由 `Model`/`ModelMetadata`/`ModelRevision`
     /// 承载，写进 Content 就会产生第二个事实来源（§7.2 的「数据库内部字段」的具体形态）。
-    pub const RESERVED_KEYS: [&'static str; 10] = [
+    ///
+    /// **`status` 不在此列**（F7 收口时定案）：模型的 `status` 是生命周期词表
+    /// （DRAFT/VALIDATING/VALID/PUBLISHED/DEPRECATED/ARCHIVED，IMPL-04 §12），而业务
+    /// 对象的 `status` 是领域语义本身——MLT-IMPL-08 §4 明文规定 Project 有
+    /// `status ∈ {ACTIVE, ARCHIVED}`、Task 有 `status ∈ {TODO, IN_PROGRESS, DONE}`。
+    /// 两者不同词表、不同承载位置（前者在 `models.status` 列与 `Model::status`，后者在
+    /// 载荷内），不构成重复事实来源；把它列为保留键会让旗舰 Golden Project 无法表达
+    /// 自己的领域（§3.3 第 3、5 条与 GP-06 全部落空）。判别标准始终是「是否与
+    /// 模型自身字段同一语义」，而非键名相同。
+    pub const RESERVED_KEYS: [&'static str; 9] = [
         "id",
         "modelId",
         "schemaId",
@@ -45,7 +56,6 @@ impl ModelContent {
         "version",
         "versionId",
         "baselineId",
-        "status",
         "contentDigest",
     ];
 

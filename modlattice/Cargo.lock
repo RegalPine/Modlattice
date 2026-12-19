@@ -1057,6 +1057,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "taskflow"
+version = "0.1.0"
+dependencies = [
+ "modlattice-application",
+ "modlattice-capability",
+ "modlattice-kernel",
+ "modlattice-model",
+ "modlattice-repository",
+ "modlattice-runtime",
+ "modlattice-schema",
+ "modlattice-storage-sqlite",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
