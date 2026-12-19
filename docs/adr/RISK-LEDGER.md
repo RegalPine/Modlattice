@@ -48,7 +48,7 @@
 |---|---|---|
 | R-2 | **已结论项直接继承**：SQLite 驱动 = rusqlite(bundled) 主选（ADR-004 ACCEPTED）、tracing 口径继承 ADR-002；**Tauri 保持候选、PostgreSQL 保持 DEFERRED**，阶段 1 不引入也不宣称已排除。阶段 1 F1 的 `[workspace.dependencies]` 仅新增已审查项（`serde`/`serde_json`/`uuid`/`thiserror 2`/`sha2`/`time`/`unicode-normalization`/`jsonschema`/`rusqlite`/`criterion`） | ADR-016（不引入 async runtime）、ADR-017 §Decision 8（Kernel 依赖审查结论）、`modlattice/scripts/deps-check.py` 白名单 |
 | R-3 | **不映射、不扩展 BASE-03 能力矩阵**：`model.revision.create`、`model.discover` 在阶段 1 登记为**实施专用能力**（与 `taskflow.*` 同路径注册），避免为跑通闭环而静默改写权威能力目录；待评审映射表单独建档 | `modlattice/docs/decisions/capability-mapping.md`（F6 产出，回指 IMPL-08 §7.1）、ADR-016 |
-| R-4 | **interim 口径，不裁决**：阶段 1 类型系统 P0 = `MLT-IMPL-05` §5.1 十类，实现为可扩展 `TypeKind`；`MLT-ARCH-004` §5.2 Number/Duration/Identifier/URI、§5.4 List/Set/Map、§5.6 Domain Types 与 `MLT-04-03` Record/Union/Optional **显式列为未覆盖缺口**，不实现、不得写入已具备能力清单；正式统一裁决留阶段 2（审查汇总报告 §5 裁决②） | ADR-018 §Decision 3/4、`modlattice/docs/implementation/F4-evidence.md` 缺口小节 |
+| R-4 | **interim 口径，不裁决**：阶段 1 类型系统 P0 = `MLT-IMPL-05` §5.1 十类，F4 实际落地形状为 `PrimitiveType`（十类**封闭**枚举）+ `TypeRef::Named` + `TypeRegistry`（ADR-018 §Decision 7 已把实现名从初稿的 `TypeKind` 改定为此三元，不再引不存在的 `TypeDefinition::extension`）；`MLT-ARCH-004` §5.2 Number/Duration/Identifier/URI、§5.4 List/Set/Map、§5.6 Domain Types 与 `MLT-04-03` Record/Union/Optional **显式列为未覆盖缺口**，不实现、不得写入已具备能力清单（`the_uncovered_type_vocabularies_are_rejected_not_approximated` 保证它们出现时被拒而非近似顶替）；正式统一裁决留阶段 2（审查汇总报告 §5 裁决②） | ADR-018 §Decision 3/4/7、`modlattice/docs/implementation/F4-evidence.md` 缺口小节 |
 | R-11 | **阶段 1 硬约束**：禁止任何以 `RLIMIT_AS` 为前提的内存隔离设计进入阶段 1，Capability Executor 不实现内存配额、不实现依赖内核资源上限的隔离层；超时/取消只做「未开始可取消」+ 超时上抛留痕（协作式取消属 P1） | ADR-016 §Consequences、`modlattice/docs/implementation/F6-evidence.md`（声明未触碰资源配额）、后续 Linux/Windows 矩阵复跑后推 ADR-011/015 |
 
 ### 4.1 逐子阶段执行进展（回写，不等于风险关闭）
@@ -58,16 +58,21 @@
 | F1 | `44a52b6` / `9a501be` | 门禁六步全绿，`cargo test --workspace` 34 passed / 0 failed；8 个成员 crate + `examples/taskflow` 依赖边已受 `architecture.rs`（源码侧）+ `deps-check.py`（声明侧）双锁 | 不关闭任何风险。R-2 所列依赖项仅入白名单声明，尚未逐项实跑 |
 | F2 | `3c4dcd7` | 门禁六步全绿，**134 passed / 0 failed**（kernel 103：42 内联 + 59 集成 + 2 compile_fail 文档测试）。**R-2 的 Kernel 依赖子项已实测闭合**：kernel 外部依赖 = `serde`/`serde_json`/`sha2`/`thiserror`/`time`/`unicode-normalization`/`uuid` 七项，全部落在 ADR-017 §Decision 8 批准集内，无 async/DB/协议痕迹（10 个被禁标识 0 命中）；**ADR-017 同步推进 ACCEPTED** | R-001（模型过度复杂）在摘要口径维度得到收敛；R-004（领域边界）获得声明侧证据（kernel 零基础设施依赖）；R-4 **不变**（F2 未触及类型系统）；新增 **R-12** |
 | F3 | `413f82a` | 门禁六步全绿，**290 passed / 0 failed**（`modlattice-model` 157 例 = 88 内联 + 64 集成（9 文件）+ 5 compile_fail 文档测试）。**R-2 的 Model 层依赖子项实测闭合**：`modlattice-model` 内部依赖仅 `modlattice-kernel`、外部仅 `serde`/`serde_json`，无 rusqlite、无 async（`deps-check.py` 第 6 步 + `architecture.rs` 源码侧双锁）；跨词表纪律首次获得门禁 —— `lifecycle_and_execution_vocabularies_stay_disjoint` 断言 Model 六态 ∩ ARCH-014 执行十一态 = ∅，并禁止 model 源码出现执行态字面量、capability 源码引用 `ModelStatus` | R-001（模型过度复杂）在「Revision/Version/Baseline 三表语义独立」维度收敛；R-004（领域边界）取得第二个核心 crate 的声明侧证据；**R-1 的影响面被门禁收窄**（执行状态词表仍待裁决，但已与 Model 生命周期物理隔离，不再只靠注释约束）；R-4 **不变**（F3 的 `ModelTypeRegistry` 只登记「类型→层级」，不定义类型系统，IMPL-05 §5.1 十类待 F4）；R-11 **不变**（F3 无执行/沙箱代码）。不新增登记项：F3 发现的「同内容重复修订 → `content_digest` 相同而 `revision_id` 不同」已由计划 F5 的 `(revision_id, content_digest)` 幂等口径覆盖，无需另立风险 |
+| F4 | `60c4faf` | 门禁六步全绿，**539 passed / 0 failed**（`modlattice-schema` 250 例 = 153 内联 + 95 集成（11 文件）+ 2 compile_fail 文档测试）。**R-2 的 Schema 层依赖子项实测闭合**：`modlattice-schema` 内部依赖 = `kernel`+`model`、外部 = `jsonschema`/`serde`/`serde_json`，无 rusqlite、无 async；**ADR-018 同步推进 ACCEPTED**（归属选择首次获得双向门禁：`runtime_does_not_host_schema_execution_components` 一面禁止八个执行模块出现在 runtime，一面要求它们确实存在于 schema） | R-004（领域边界）取得第三个核心 crate 的声明侧证据，且首次把「装配层不得膨胀为业务集中地」（IMPL-02 §4.8）从文字变为可断言；**R-4 由「待 F4」转为「interim 已落地 + 缺口可断言」**（十类封闭 + 未覆盖词表被拒），但仍未裁决；R-001 在「JSON Schema ≠ Modlattice Schema」维度收敛（四层引擎 + 规则六要素）；R-1 **不变**（F4 不碰执行状态）；R-11 **不变**（无沙箱/配额代码）。新增 **R-13**（结构层判定依赖未冻结的 jsonschema 引擎）。不另立登记项：阶段 1 不引入流式校验的约束已写进 ADR-018 §Decision 10，属既定处置而非新风险 |
+| F5 | 待执行 | — | — |
+| F6 | 待执行 | — | — |
+| F7 | 待执行 | — | — |
 
 ## 五、阶段 1 新增登记项
 
 | 编号 | 事项 | 来源 | 处置 |
 |---|---|---|---|
 | R-12 | **规范化摘要对 `unicode-normalization` 内置 Unicode 版本的弱依赖**：ADR-017 规则 3 的 NFC 归一是内容寻址身份的输入前置步骤，若该依赖升级改变了罕见组合序列的归一结果，则同一逻辑内容会得到不同摘要 → 历史资产身份漂移（属难逆影响，非普通 bug） | F2 实现时的口径推导（`kernel/tests/canonical_digest.rs::nfc_equivalent_strings_cannot_be_distinguished_after_normalization` 固定了组合/分解形式与键重名拒绝两个侧面） | 已登记。升级该依赖时**必须重跑** `golden_corpus_locks_the_v1_wording` 与 `golden_content_identity_is_reproducible`（四条摘要 + 四条派生身份均为外部实现算出的绝对值，漂移即断言失败）；出现漂移只能走 `CANONICAL_VERSION` 递增（域分隔已预留）而不是就地改期望值。详见 ADR-017 §Risks |
+| R-13 | **结构层判定依赖未冻结的 `jsonschema` 引擎版本**：ADR-003 明确不冻结引擎，而结构层结论会进入 `ValidationResult` → Evidence 与摘要链路。引擎升级改变判定（如关键字支持集、`format` 策略）时，同一实例可能从 PASSED 变 FAILED，历史验证结论因此不可复现 | F4 实施时的依赖审查 + `tests/validator_engine_substitution.rs::the_same_instance_can_pass_one_engine_and_fail_another`（已证结论确实是引擎依赖事实，而非纯领域事实） | 已登记且**部分缓解**：`tests/validation_engine_layers.rs::the_engine_records_which_engine_decided_the_structural_layer` 要求结构层结论携带引擎标识，因此分歧可归因；但**未做跨版本引擎一致性回归测试**（阶段 1 不做，F4-evidence 缺口 6 已声明）。阶段 2 需决定：冻结引擎版本 vs 把引擎标识纳入 Evidence 必填字段 vs 引入双引擎对照基线。与 R-12 同类：靠纪律而非一次性测试收敛 |
 
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。
 - 风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备；未决项关闭需走变更治理裁决。
-- §四 的「阶段 1 处置」与 §4.1 的「执行进展」同样不等于风险关闭：R-3/R-4 仍待阶段 2 裁决，R-11 仍待跨平台矩阵实测；**风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备**（当前仅 ADR-017 于 F2 达此条件）。
-- R-12 属**升级触发型**风险，无法靠一次测试关闭，只能靠“升级即重跑金标”的纪律持续缓解。
+- §四 的「阶段 1 处置」与 §4.1 的「执行进展」同样不等于风险关闭：R-3/R-4 仍待阶段 2 裁决，R-11 仍待跨平台矩阵实测；**风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备**（当前 ADR-017 于 F2、ADR-018 于 F4 已达此条件，但 ADR-018 的 ACCEPTED 只覆盖「组件归属 + 类型系统 interim 边界」，**不等于 R-4 已关闭**——R-4 的正式统一裁决仍属阶段 2）。
+- R-12 属**升级触发型**风险，无法靠一次测试关闭，只能靠“升级即重跑金标”的纪律持续缓解；R-13 同类（引擎升级即需重跑结构层基线）。

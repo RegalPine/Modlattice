@@ -25,14 +25,14 @@
 | MLT-ADR-015 | 执行隔离与 Worker 技术 | PROPOSED | POC-06 | - | - | poc/reports/poc06-workspace-exec-spike.md@d1d5825（六候选方向仅 1 项有实测） | - |
 | MLT-ADR-016 | 执行模型：核心链全同步 trait 与 async 引入边界 | PROPOSED | POC-01/03/06 | - | - | 阶段 1 F1/F6 复验后回填 | - |
 | MLT-ADR-017 | 规范化序列化与内容摘要口径（难逆） | ACCEPTED | POC-01/02 | 阶段 1 F2 | 2026-12-19 | modlattice/docs/implementation/F2-evidence.md@3c4dcd7（属性测试 300×3 轮 + 4 条金标绝对锁定） | - |
-| MLT-ADR-018 | Schema/Model 运行时执行组件归属与类型系统 interim 口径 | PROPOSED | POC-02 | - | - | 阶段 1 F1/F4 复验后回填 | - |
+| MLT-ADR-018 | Schema/Model 运行时执行组件归属与类型系统 interim 口径 | ACCEPTED | POC-02 | 阶段 1 F4 | 2026-12-19 | modlattice/docs/implementation/F4-evidence.md@60c4faf（归属双向门禁 + 十类封闭 + 未覆盖词表被拒） | - |
 
 ## 阶段 0 预期推进范围
 
 - **可推进至 ACCEPTED**（有 PoC 代码+测试+报告+证据）：ADR-001、ADR-002、ADR-005（POC-01）；ADR-003（POC-02，其中「类型系统统一」子项保持 DEFERRED 待裁决，标记 `ACCEPTED*`）；ADR-004、ADR-010、ADR-014（POC-03，其中 ADR-010 的「追溯深度/证据治理」子项与 ADR-014 的 PostgreSQL 候选保持 DEFERRED，标记 `ACCEPTED*`）。
 - **保持 PROPOSED / DEFERRED**（预研，无完整 PoC 证据）：ADR-007（PROPOSED，POC-04 未覆盖 Package/Registry）、ADR-008（DEFERRED，机制已证、选型未裁决）；ADR-006（PROPOSED，POC-05 仅覆盖 §11.2 的 Tools/Schema 方向/统一入口/错误映射 4 项，身份权限、高风险审批、执行记录零证据）、ADR-013（DEFERRED，REST/CLI 侧无代码证据）；ADR-009（DEFERRED，§12.2 十二项中 5/6/7/9/12 五项零证据）、ADR-011（PROPOSED，ARCH-012 §11.3 八项中命令白名单/环境变量过滤/网络限制/降权四项零证据，且内存隔离存在硬缺口 R-11）、ADR-015（PROPOSED，§5.5 六方向仅本地子进程与 macOS 沙箱有实测，容器/远程 Worker/受限网络零实测）**三均严禁 ACCEPTED**；ADR-012（阶段 7）。
 - **阶段 1 新增（编号扩容 016~018）**：ADR-016/017/018 均初值 PROPOSED，由阶段 1 子阶段证据推进（016 → F1/F6，017 → F2，018 → F1/F4）；推进至 ACCEPTED 时必须按 `template.md` 的 Validation Evidence 填入 `modlattice/` 侧可重复命令输出与 commit，并将本台账与「逐条 ADR 记录文件」表同步。
-- **阶段 1 已推进**：**ADR-017 → ACCEPTED**（F2，`3c4dcd7` / `EXEC-3c4dcd7-11552-062544`，134 passed / 0 failed）。推进时新增了一条 ADR 初稿未预见、由 F2 实现补齐的派生结论（**NFC 归一后键重名必须拒绝**，否则一个摘要对应多个输入）与一处口径细化（`Timestamp` 由「约束输出精度」改为「**构造即截断**」），均已回写 ADR-017 正文。ADR-016/018 仍为 PROPOSED（分别待 F6、F4 证据）。
+- **阶段 1 已推进**：**ADR-017 → ACCEPTED**（F2，`3c4dcd7` / `EXEC-3c4dcd7-11552-062544`，134 passed / 0 failed）。推进时新增了一条 ADR 初稿未预见、由 F2 实现补齐的派生结论（**NFC 归一后键重名必须拒绝**，否则一个摘要对应多个输入）与一处口径细化（`Timestamp` 由「约束输出精度」改为「**构造即截断**」），均已回写 ADR-017 正文。**ADR-018 → ACCEPTED**（F4，`60c4faf` / `EXEC-60c4faf-44702-103607`，539 passed / 0 failed）。推进时新增六条由 F4 实施后才能固定的口径（ADR-018 §Decision 6~11）：执行模块实际为 8 个而非 6 个、可扩展点实现名是 `PrimitiveType` + `TypeRef::Named` + `TypeRegistry` 而非初稿写的 `TypeKind`（`TypeDefinition::extension` 不存在）、**兼容性词表描述「哪个方向仍成立」**（「可选转必填」= `FORWARD` 而非 BREAKING）、**三生命周期词表并非字符串全互斥**（Schema 五态 ⊂ Model 六态，`FAILED` 三类型共用）、阶段 1 不引入流式校验、契约投影不含 `status`。ADR-016 仍为 PROPOSED（待 F6 证据）。
 - **严禁**：将未验证的候选方案写为 ACCEPTED（ARCH-015 §4.2 / ARCH-000 §7 约束 8）。
 
 ## 逐条 ADR 记录文件
@@ -55,10 +55,10 @@
 | MLT-ADR-015 | `MLT-ADR-015-execution-isolation-worker.md` | 已建，PROPOSED（六候选方向仅 1 项有实测；难逆决策，证据强度不足） |
 | MLT-ADR-016 | `MLT-ADR-016-execution-model-sync.md` | 已建，PROPOSED（阶段 1 全同步选型 + async 限协议边界；含 IMPL-07 示例形状的同步映射） |
 | MLT-ADR-017 | `MLT-ADR-017-canonical-serialization-digest.md` | 已建，**ACCEPTED**（F2 证据复验；键序/数值/Unicode/空值/时间五项口径 + Kernel 新增依赖审查均已实测；难逆） |
-| MLT-ADR-018 | `MLT-ADR-018-schema-runtime-placement.md` | 已建，PROPOSED（执行组件归 schema、runtime 仅装配；类型系统 interim 十类） |
+| MLT-ADR-018 | `MLT-ADR-018-schema-runtime-placement.md` | 已建，**ACCEPTED**（F4 证据复验；执行组件归 schema、runtime 仅装配均已获得双向门禁；类型系统 interim 十类 + 未覆盖清单已断言。半可逆） |
 
 > 未被任何 PoC 触达且无任何可记证据的编号（012）仍为 ARCH-015 §4.4 预留目录，**阶段 0 不预建空壳记录**；对应预研 spike 完成后按 `template.md` 建档并保持 PROPOSED/DEFERRED。已建档的 006/007/008/009/011/013/015 均携带实质内容（实测候选对比 + 待验证问题清单），非空壳。
 >
-> 编号 016~018 为阶段 1 经变更治理新增（已回写 ARCH-015 §4.4），同样携带实测候选对比与未覆盖清单；**未拿到 `modlattice/` 侧可重复证据前不得当作已批准决策**。截至 F2：017 已凭证据推进 ACCEPTED，016/018 仍为 PROPOSED。
+> 编号 016~018 为阶段 1 经变更治理新增（已回写 ARCH-015 §4.4），同样携带实测候选对比与未覆盖清单；**未拿到 `modlattice/` 侧可重复证据前不得当作已批准决策**。截至 F4：017（F2）、018（F4）已凭证据推进 ACCEPTED，016 仍为 PROPOSED。注意 ADR-018 的 ACCEPTED 只覆盖「组件归属 + 类型系统 interim 边界」，**不等于 RISK-LEDGER R-4 已关闭**（正式统一裁决仍属阶段 2）。
 >
 > `ACCEPTED*` = 主体 ACCEPTED，但存在显式标注的 DEFERRED 子项（未越权裁决）。

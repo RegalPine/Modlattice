@@ -4,11 +4,11 @@
 |---|---|
 | ADR ID | MLT-ADR-018 |
 | Title | Schema/Model 运行时执行组件归属与类型系统 interim 口径 |
-| Status | PROPOSED |
-| 决策负责人 | 阶段 1 决策负责人（待批准） |
+| Status | ACCEPTED |
+| 决策负责人 | 阶段 1 决策负责人（凭 F4 证据批准） |
 | 日期 | 2026-12-19 |
-| 关联规范 | MLT-ARCH-015 §4.4、MLT-IMPL-02 §4.8/§5.2/§13、MLT-IMPL-05 §5/§12、MLT-ARCH-004 §5、MLT-ADR-003 |
-| 关联 POC | POC-02（阶段 1 F4 复验） |
+| 关联规范 | MLT-ARCH-015 §4.4、MLT-IMPL-02 §4.8/§5.2/§13、MLT-IMPL-05 §5/§9/§11/§12、MLT-ARCH-004 §5、MLT-ADR-003、MLT-ADR-017 |
+| 关联 POC | POC-02（阶段 1 F4 已复验） |
 
 ## Context
 
@@ -46,6 +46,17 @@
 4. **缺口的落点**：第 3 条缺口写入 `docs/adr/RISK-LEDGER.md` R-4 的阶段 1 承接行，正式统一裁决留阶段 2（对应设计质量审查汇总报告 §5 裁决②）。任何阶段 1 交付文档若提及类型能力，必须同时引用本 ADR 的 interim 边界。
 5. **JSON Schema 的定位不变**：沿用 ADR-003（已 ACCEPTED）——JSON Schema 2020-12 承载结构约束，但不等于 Modlattice Schema；语义/引用类约束由 `validation/` 的四层规则引擎（Syntax / Structural / Semantic / Reference）承担。
 
+## Decision —— F4 实施后的补充口径（2026-12-19 回填）
+
+以下六条在写 ADR 时未定，由 F4 实施过程中取得证据后固定下来，属于本决策的一部分：
+
+6. **模块清单实际为 8 个 + 2 个单文件**（第 1 条的六模块是最小集）：`definition/ types/ loader/ parser/ resolver/ validation/ serialization/ compatibility/` 八目录另加 `error/`、`text.rs`。`loader`（字节上限 + 输入摘要 + 方言钉定）与 `compatibility`（§11 判定 + Migration）不并入其余模块，否则「未执行的检查不得记为通过」在代码层无处落。**这不改变第 2 条的结论**：`modlattice-runtime` 仍不得存在这八个模块目录。
+7. **可扩展点的实现名不是 `TypeKind`**：第 3 条原文写的 `TypeKind` 枚举在 F4 落地为 `PrimitiveType`（十类**封闭**枚举，不靠特殊分支扩它）+ `TypeRef::Named { key }` + `TypeRegistry::register`。「新增类型不改核心运行时」由注册表满足；因此文档与代码引用一律用 `TypeRegistry` / `TypeRef::Named`，不得再引 `TypeDefinition::extension`（该字段不存在）。`ext.*` 首段的具名类型额外要求 `extensionDefinitions` 同名登记，否则判 `INCOMPATIBLE_ASSET`——这是 §7.2「不支持的类型扩展」的可执行入点。
+8. **兼容性词表描述「哪个方向仍成立」**：`BACKWARD` = 新读旧仍成立，`FORWARD` = 旧读新仍成立，因此变更性质到 level 的映射不是直觉上的「改名即破坏」：`breaks_backward = {Removing, Tightening, Replacement}`、`breaks_forward = {Additive, Loosening, Replacement}`，二元组 `(true,false) → FORWARD`、`(false,true) → BACKWARD`、`(true,true) → BREAKING`，含不可判定项 → `UNKNOWN`。典型后果：**「可选转必填」= `FORWARD`**（只破坏向后读）而不是 BREAKING；BREAKING 与 UNKNOWN 均 `is_compatible() == false`。
+9. **三个生命周期词表不是字符串全互斥**：`SchemaStatus` 五态是 `ModelStatus` 六态的**子集**（刻意复用，禁止自造第六个状态名），且 `FAILED` 同时是 `ExecutionStatus` / `ValidationStatus` / `StageOutcome` 三个**不同类型**的名。本 ADR 要求的隔离是**类型级 + 源码级**：Schema 五态不含 `VALID`；验证结论四值不入任何生命周期词表；执行十一态与两个生命周期词表交集恰为 `{FAILED}`；schema 源码不出现执行态字面量、model 源码不出现 Schema 专有态。
+10. **阶段 1 不引入流式校验**：ADR-003 §Consequences 把「跨元素约束扫描 + 回退机制」列为采用流式的前置条件，该扫描未实现 → F4 统一走全量 DOM，规模上限以基准测试与 POC-02 实测为据；流式列入 P1 待办，不得在第 3/5 条的验收描述中被当作已具备能力。
+11. **契约投影不含生命周期态**：`serialization/` 的对外契约文本删除 `status` 字段（状态是资产事实、由仓储列承载）。否则发布/归档动作会改变内容摘要，与第 5 条与 ADR-017 的内容寻址口径相冲突。
+
 ## Rationale
 
 选项 A 是唯一同时满足 §5.2 依赖矩阵与 §4.8 装配层约束的形状：IMPL-05 §12 想要的是「定义与执行机制分离」这一**关注点分离**，而非必须是**crate 分离**；在 `application → schema` 为合法边、`application → runtime` 为非法边的既定矩阵下，把执行体放进 schema 才让 `ValidateModel` 用例可写。选择十类而非全集，是因为 F7 闭环只需十类即可表达 Project/Task 的字段与引用（POC-02 实测已覆盖），而提前引入 Set/Map/Union 会把 R-4 的未裁决语义固化进可执行代码——那是比目录归属更难逆的动作。`TypeKind` 采用可扩展枚举使第 3 条缺口的后续补齐不需重写校验主干。
@@ -72,8 +83,36 @@
 - 基线报告：`poc/reports/poc02-model-schema.md`
 - 骨架规范出处：`docs/specs/18-IMPL-工程实现/` 下的 MLT-IMPL-02（§4.8/§5.2/§13）与 MLT-IMPL-05（§5.1/§12）两份规范
 - 台账：`docs/adr/index.md`
-- 阶段 1 复验（待 F1/F4 完成后回填 commit_id）：`modlattice/scripts/deps-check.py` 的六条禁令输出、`modlattice/crates/modlattice-runtime/tests/architecture.rs`
-- commit：待提交后回填
+- 阶段 1 复验（F4 已完成，commit `60c4faf`，execution_id `EXEC-60c4faf-44702-103607`，
+  逐条用例见 `modlattice/docs/implementation/F4-evidence.md`）：
+  - **第 1/2 条（归属）双向锁定**：`modlattice-runtime/tests/architecture.rs::runtime_does_not_host_schema_execution_components`
+    → ok：一面断言 `modlattice-runtime/src/{definition,types,loader,parser,resolver,validation,serialization,compatibility}`
+    均不存在，一面要求这八个模块**确实存在**于 `modlattice-schema`，并要求 runtime 的
+    `lib.rs` 声明自身为「纯装配层」。仅文档建议而不落门禁的归属不作为证据。
+  - **依赖矩阵无违例**：`scripts/deps-check.py` 输出 `modlattice-schema: 内部 ['modlattice-kernel', 'modlattice-model']
+    / 外部 ['jsonschema', 'serde', 'serde_json']`、runtime 内部依赖 7 个 crate 但无一直连 DB 驱动，六条禁令 ✓；
+    `architecture.rs::application_depends_on_neither_runtime_nor_sqlite` 与
+    `dependency_graph_is_acyclic` → ok，证明 `ValidateModel` 用例（F7）可沿
+    `application → schema` 调用执行体，不需反向依赖 runtime。
+  - **第 3/7 条（interim 口径 + 可扩展点）**：`modlattice-schema/tests/type_system_p0.rs::the_vocabulary_is_exactly_the_ten_p0_types`（十类封闭）与
+    `the_uncovered_type_vocabularies_are_rejected_not_approximated`（ARCH-004/MLT-04-03 词表出现时被拒，
+    不近似顶替）；`tests/type_extensibility.rs::a_domain_type_never_seen_in_the_core_passes_resolution_and_validation`
+    与 `core_code_holds_no_branch_on_business_type_keys`（扫描生产源码无按类型键的 `match`）→ ok。
+  - **第 8 条（兼容性词表）**：`tests/compatibility_and_migration.rs::making_an_optional_field_required_breaks_backward_readers_only`、
+    `dropping_an_enum_candidate_is_a_tightening_not_a_neutral_edit`、`a_type_replacement_breaks_both_directions`、
+    `an_unjudgeable_change_accumulates_into_unknown`、`the_level_vocabulary_is_exactly_the_four_documented_values` → ok。
+  - **第 9 条（词表隔离）**：`architecture.rs::schema_vocabularies_stay_separate_from_model_and_execution` → ok；
+    本条是 F4 对原断言的**修正**：初稿写的「三词表字符串全互斥」经实测不成立（Schema 五态 ⊂ Model 六态，
+    `FAILED` 三类型共用），按可成立口径改写后才是证据。
+  - **第 10 条（全量 DOM 规模）**：`tests/canonical_serialization.rs::digesting_a_fifty_thousand_element_document_stays_well_inside_the_budget`
+    （50_000 元素、断言 < 5_000 ms）→ ok；参考基线 `poc/reports/poc02-model-schema.md`（50k 元素 ≈ 10.5 ms）。
+  - **第 11 条（契约不含状态）**：`tests/canonical_serialization.rs::the_contract_deliberately_omits_the_lifecycle_status` → ok。
+  - **第 5 条（引擎可替）**：`tests/validator_engine_substitution.rs` 全 5 例 → ok，尤其
+    `the_engine_type_never_leaks_into_the_domain_vocabulary` 与
+    `a_second_implementation_can_be_injected_without_touching_the_crate`。
+  - 门禁：`bash modlattice/scripts/check.sh` → fmt / clippy / test / check / doc / deps 六项全绿；
+    `cargo test --workspace` = 539 passed / 0 failed（其中 `modlattice-schema` 250 例）。
+- commit：`60c4faf`（feat(f4): Schema 与 Model Runtime）；本 ADR 的 ACCEPTED 推进在后续 docs commit。
 
 ## Related Documents
 
