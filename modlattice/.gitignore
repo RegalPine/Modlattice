@@ -1,0 +1,7 @@
+/target
+**/*.rs.bk
+# SQLite 运行期伴生文件（ADR-014 数据目录布局）
+*.db-wal
+*.db-shm
+*.db-journal
+/docs/implementation/_raw/

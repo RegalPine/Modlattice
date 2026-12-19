@@ -1,0 +1,29 @@
+//! # modlattice-runtime
+//!
+//! **纯装配层**（MLT-IMPL-02 §4.8 + ADR-018 §Decision 2）。
+//!
+//! ## 职责
+//!
+//! - `config`：运行配置与数据目录布局（已落地，ADR-014）。
+//! - `assembly`：把 SQLite adapter、Schema 运行时、Capability Registry/Executor 与
+//!   应用服务接线成一个可运行内核 —— F5/F6 落地。
+//!
+//! ## 非职责（由测试强制）
+//!
+//! 1. **不得成为业务逻辑集中地**：Schema/Model 的定义与执行组件全部在
+//!    `modlattice-schema`，Loader/Parser/Resolver/Validation/Serialization 不放本 crate
+//!    （ADR-018 对 MLT-IMPL-05 §12 字面建议的实施层偏离记录）。
+//! 2. **不得被 `modlattice-application` 依赖**：装配方向是 runtime → application。
+//! 3. 不定义领域规则、错误分类、状态词表；一律复用 kernel / model / capability。
+//!
+//! 上述三条在 `tests/architecture.rs`（MLT-IMPL-02 §5.2/§5.3 六条禁令）与
+//! `scripts/deps-check.py` 中被自动校验。
+
+pub mod config;
+
+/// 稳定 crate 标识，供装配自检与诊断输出使用。
+pub const CRATE_NAME: &str = "modlattice-runtime";
+
+// 公共 API 显式收口（MLT-IMPL-02 §15）：对外只暴露运行配置，F5/F6 的 `assembly`
+// 入口（`Modlattice::new()` 类）在此追加，不得让上层直接取用内部装配模块。
+pub use config::{CONTENT_DIR_NAME, DB_FILE_NAME, RuntimeConfig};

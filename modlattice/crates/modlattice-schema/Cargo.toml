@@ -1,0 +1,16 @@
+[package]
+name = "modlattice-schema"
+description = "元模型、Schema 定义与模型运行时（MLT-IMPL-05 / MLT-ARCH-004，组件归属见 ADR-018）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+serde = { workspace = true }
+serde_json = { workspace = true }

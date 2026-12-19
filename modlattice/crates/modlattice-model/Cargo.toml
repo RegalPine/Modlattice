@@ -1,0 +1,16 @@
+[package]
+name = "modlattice-model"
+description = "模型资产：身份、层级、内容、修订、版本、基线、生命周期（MLT-IMPL-04 / MLT-ARCH-003）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+serde = { workspace = true }
+serde_json = { workspace = true }

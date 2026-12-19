@@ -1,0 +1,19 @@
+[package]
+name = "modlattice-application"
+description = "应用服务：唯一能力入口与用例编排（MLT-ARCH-006 / ADR-005）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-model = { path = "../modlattice-model" }
+modlattice-schema = { path = "../modlattice-schema" }
+modlattice-repository = { path = "../modlattice-repository" }
+modlattice-capability = { path = "../modlattice-capability" }
+serde = { workspace = true }

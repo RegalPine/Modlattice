@@ -1,0 +1,6 @@
+# 工具链基线：ADR-001 实测结论（stable 1.99.1 / arm64 macOS），决策记录见
+# docs/decisions/toolchain.md。不固定到 nightly——edition 2024 与 resolver = "3" 均已 stable。
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

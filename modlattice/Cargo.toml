@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/modlattice-kernel",
+  "crates/modlattice-model",
+  "crates/modlattice-schema",
+  "crates/modlattice-repository",
+  "crates/modlattice-storage-sqlite",
+  "crates/modlattice-capability",
+  "crates/modlattice-application",
+  "crates/modlattice-runtime",
+]
+
+# 阶段 1 交付入口为 examples/taskflow 可执行示例（MLT-IMPL-08），其在 F7 携带真实
+# 场景内容时加入 members；F1 建空壳 bin crate 违反 MLT-IMPL-02 §13 的占位禁令。
+exclude = ["examples/taskflow"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# 领域内核白名单（ADR-002 + ADR-017 §Decision 8）：kernel 只允许以下六项 + unicode-normalization，
+# 由 crates/modlattice-runtime/tests/architecture.rs 与 scripts/deps-check.py 双向强制。
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+thiserror = "2"
+sha2 = "0.10"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+unicode-normalization = "0.1"
+
+# 基础设施与适配器（禁止进入 kernel/model/schema，见依赖矩阵 IMPL-02 §5.2）。
+# jsonschema 关闭 default-features：POC-05 实测默认 feature 带入整套 HTTP+TLS（143 节点 / 38s /
+# 701MiB），关闭后降至 89 节点 / 16s / 401MiB（RISK-LEDGER R-002 记录的 ADR-003 阶段 1 待收口项）。
+jsonschema = { version = "0.49", default-features = false }
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# 沿用 poc 的 `unwrap_used = "warn"` 词表，并由 scripts/check.sh 的 `-- -D warnings` 统一升级为
+# 阻断（产品链口径）。测试目标按仓内既有惯例首行 `#![allow(clippy::unwrap_used)]`。
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "warn"

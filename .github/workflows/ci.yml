@@ -1,0 +1,85 @@
+# 阶段 1 工程门禁（MLT-IMPL-01 §7.1「CI 可重复」+ IMPL-02 §11/§12）。
+#
+# 现实状态（必须与 docs/implementation/F1-evidence.md、docs/architecture/skeleton.md 一致）：
+#   本仓库 `git remote -v` 为空 → 无远端，此 workflow 已就位但**从未被激活执行**。
+#   因此「CI 可重复」目前由 `bash modlattice/scripts/check.sh` 在本地保证。
+#   任何验收文档在真正看到远端绿色作业前，不得声称 CI 通过。
+#
+# 设计原则：workflow 不重复实现任何检查步骤，只调用仓库内的既有脚本 ——
+# 这样本地与 CI 的行为差异只可能来自平台本身，不可能来自命令清单漂移。
+#
+# 注入面约束：本文件**不得**把 `github.event.*`（issue/PR/commit/ref 等外部可控字段）
+# 内插进 run 脚本或 checkout 参数；仅使用 matrix.os / runner.os 这两个作业内定义量。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # 产品链门禁：三平台矩阵（IMPL-01 §7.1）。rusqlite(bundled) 需要 C 工具链，
+  # 三个 runner 均自带；content/ 目录 tmp→rename 的原子性在 Linux/Windows 上的
+  # 差异要在 F5 之前被这个矩阵暴露出来。
+  check:
+    name: gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml 已固定 1.99.1 + rustfmt + clippy，此处只做缓存。
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            modlattice/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('modlattice/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Run workspace gate (fmt / clippy / test / check / doc / deps)
+        working-directory: modlattice
+        run: bash scripts/check.sh
+
+      - name: Generate test evidence
+        if: always()
+        working-directory: modlattice
+        run: python3 scripts/evidence.py --f CI --title "workflow run" || true
+
+      - name: Upload raw test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.os }}
+          path: |
+            modlattice/docs/implementation/CI-evidence.md
+            modlattice/target/debug/deps/
+          if-no-files-found: ignore
+
+  # 治理一致性：ADR 台账 / 报告 front-matter / 规范章节 / crate 路径四向对账。
+  # 该脚本属仓库级治理（阶段 0 建立），与产品链构建互不依赖，故独立成 job。
+  governance:
+    name: spec-adr consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: xref-check
+        run: python3 poc/scripts/xref-check.py

@@ -1,0 +1,346 @@
+//! 架构边界测试（MLT-IMPL-01 §5.1 的 `tests/architecture` 挂载点，本文件是六条禁令的
+//! 源码侧执行器；`cargo metadata` 侧由 `scripts/deps-check.py` 双锁）。
+//!
+//! 手法继承 POC-01 `poc/poc01-domain-core/tests/architecture.rs`：不依赖任何图算法库，
+//! 直接扫描各 crate 的 `src/` 与 `tests/` 源码，抽取 `modlattice_*` 引用与基础设施标识，
+//! 然后逐条断言。之所以用源码引用而非 `Cargo.toml` 声明作为主判据：可选 feature 与
+//! `dev-dependencies` 会让声明面与实际使用面不一致。
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// 阶段 1 的八个成员 crate（MLT-IMPL-02 §3 基线 + ADR-018 归属裁决）。
+const CRATES: [&str; 8] = [
+    "modlattice-kernel",
+    "modlattice-model",
+    "modlattice-schema",
+    "modlattice-repository",
+    "modlattice-storage-sqlite",
+    "modlattice-capability",
+    "modlattice-application",
+    "modlattice-runtime",
+];
+
+/// 领域层 crate（不得依赖基础设施实现，MLT-IMPL-02 §5.3 第 2 条）。
+const DOMAIN: [&str; 3] = ["modlattice-kernel", "modlattice-model", "modlattice-schema"];
+
+/// 基础设施 crate。
+const INFRA: [&str; 2] = ["modlattice-storage-sqlite", "modlattice-runtime"];
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("crates/<crate> 的上两级必须是 workspace 根")
+        .to_path_buf()
+}
+
+/// 收集一个 crate 内所有 `.rs` 文件正文。
+fn sources(crate_dir: &Path) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    for sub in ["src", "tests", "benches", "examples"] {
+        let dir = crate_dir.join(sub);
+        if !dir.is_dir() {
+            continue;
+        }
+        collect_rs(&dir, &mut out);
+    }
+    out
+}
+
+fn collect_rs(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let text = fs::read_to_string(&path).unwrap();
+            out.push((path, text));
+        }
+    }
+}
+
+/// 抽取正文中出现的其它 `modlattice_*` crate 名（下划线写法）。
+///
+/// 只认「作为路径段使用」的引用：`use modlattice_x::`、`modlattice_x::Type`、
+/// `extern crate modlattice_x`，避免把注释里的散文提及当成依赖。
+fn referenced_crates(text: &str) -> BTreeSet<String> {
+    let mut set = BTreeSet::new();
+    for crate_name in CRATES {
+        let lib_name = crate_name.replace('-', "_");
+        let path_ref = format!("{lib_name}::");
+        let use_ref = format!("use {lib_name};");
+        let extern_ref = format!("extern crate {lib_name}");
+        if text.contains(&path_ref) || text.contains(&use_ref) || text.contains(&extern_ref) {
+            set.insert(crate_name.to_string());
+        }
+    }
+    set
+}
+
+fn deps_of(crate_name: &str) -> BTreeSet<String> {
+    let dir = workspace_root().join("crates").join(crate_name);
+    let mut acc = BTreeSet::new();
+    for (_path, text) in sources(&dir) {
+        for hit in referenced_crates(&text) {
+            if hit != crate_name {
+                acc.insert(hit);
+            }
+        }
+    }
+    acc
+}
+
+/// 禁令 1：kernel 不依赖任何其它 modlattice crate（MLT-IMPL-02 §5.2 第 1 行）。
+#[test]
+fn kernel_depends_on_no_other_modlattice_crate() {
+    let deps = deps_of("modlattice-kernel");
+    assert!(
+        deps.is_empty(),
+        "modlattice-kernel 不得依赖任何上层模块，实际: {deps:?}"
+    );
+}
+
+/// 禁令 2：领域 crate 不依赖基础设施 crate（§5.3 第 2 条）。
+#[test]
+fn domain_crates_do_not_depend_on_infrastructure() {
+    for crate_name in DOMAIN {
+        let deps = deps_of(crate_name);
+        let offenders: Vec<&String> = deps
+            .iter()
+            .filter(|d| INFRA.contains(&d.as_str()))
+            .collect();
+        assert!(
+            offenders.is_empty(),
+            "{crate_name} 属领域层，不得依赖基础设施: {offenders:?}"
+        );
+    }
+}
+
+/// 禁令 3：领域 crate 不依赖协议入口与应用装配（§5.3 第 3 条）。
+#[test]
+fn domain_crates_do_not_depend_on_application_or_runtime() {
+    for crate_name in DOMAIN {
+        let deps = deps_of(crate_name);
+        for forbidden in ["modlattice-application", "modlattice-runtime"] {
+            assert!(
+                !deps.contains(forbidden),
+                "{crate_name} 不得依赖 {forbidden}，依赖面: {deps:?}"
+            );
+        }
+    }
+}
+
+/// 禁令 4：Port 与 Adapter 不混合定义 —— repository 不得引用 storage-sqlite（§5.3 第 6 条）。
+#[test]
+fn repository_port_does_not_reference_the_sqlite_adapter() {
+    let deps = deps_of("modlattice-repository");
+    assert!(
+        !deps.contains("modlattice-storage-sqlite"),
+        "modlattice-repository 只定义 Port，不得引用具体 Adapter（ADR-004 端口形状纪律）"
+    );
+}
+
+/// 禁令 5：application 不得依赖 runtime，也不得依赖 SQLite adapter（§5.2 + ADR-018）。
+#[test]
+fn application_depends_on_neither_runtime_nor_sqlite() {
+    let deps = deps_of("modlattice-application");
+    for forbidden in ["modlattice-runtime", "modlattice-storage-sqlite"] {
+        assert!(
+            !deps.contains(forbidden),
+            "modlattice-application 不得依赖 {forbidden}（装配方向为 runtime → application），\
+             实际依赖面: {deps:?}"
+        );
+    }
+}
+
+/// 禁令 6：禁止循环依赖 —— 依赖图必须无环（§5.3 第 1 条）。
+#[test]
+fn dependency_graph_is_acyclic() {
+    let mut edges = Vec::new();
+    for crate_name in CRATES {
+        for dep in deps_of(crate_name) {
+            edges.push((crate_name.to_string(), dep));
+        }
+    }
+    // 传递闭包上做自环检测：规模 8，O(n^3) 足够且无需外部图库。
+    let mut reach: BTreeSet<(String, String)> = edges.iter().cloned().collect();
+    let nodes: BTreeSet<String> = CRATES.iter().map(|s| s.to_string()).collect();
+    for a in &nodes {
+        for b in &nodes {
+            if reach.contains(&(a.clone(), b.clone())) {
+                for c in &nodes {
+                    if reach.contains(&(b.clone(), c.clone())) {
+                        reach.insert((a.clone(), c.clone()));
+                    }
+                }
+            }
+        }
+    }
+    let cycles: Vec<&String> = nodes
+        .iter()
+        .filter(|n| reach.contains(&((*n).clone(), (*n).clone())))
+        .collect();
+    assert!(
+        cycles.is_empty(),
+        "存在循环依赖，涉及: {cycles:?}；边集: {edges:?}"
+    );
+}
+
+/// kernel 零基础设施依赖的源码侧证据：不出现 DB / 协议 / UI / async 运行时标识。
+#[test]
+fn kernel_source_contains_no_infrastructure_identifiers() {
+    const FORBIDDEN: [&str; 10] = [
+        "rusqlite",
+        "sqlite",
+        "jsonschema",
+        "axum",
+        "reqwest",
+        "rmcp",
+        "tokio",
+        "async-trait",
+        "serde_json::from_reader",
+        "std::net::",
+    ];
+    let dir = workspace_root().join("crates").join("modlattice-kernel");
+    for (path, text) in sources(&dir) {
+        let lower = text.to_lowercase();
+        for needle in FORBIDDEN {
+            assert!(
+                !lower.contains(needle),
+                "{} 出现被禁标识 `{needle}`（ADR-001 依赖纪律 / ADR-016 同步端口）",
+                path.display()
+            );
+        }
+    }
+}
+
+/// 每个成员 crate 都必须携带实际职责，不得退化为空 `lib.rs` 占位（MLT-IMPL-02 §13）。
+#[test]
+fn every_member_crate_carries_real_responsibility() {
+    for crate_name in CRATES {
+        let dir = workspace_root().join("crates").join(crate_name);
+        let files = sources(&dir);
+        assert!(!files.is_empty(), "{crate_name} 没有任何源码文件");
+
+        let lib = dir.join("src").join("lib.rs");
+        let lib_text = fs::read_to_string(&lib).unwrap_or_else(|e| {
+            panic!("{crate_name} 缺少可读的 src/lib.rs: {e}");
+        });
+        assert!(
+            lib_text.contains("## 职责"),
+            "{crate_name}/src/lib.rs 必须写明职责（§13「README 或文档中的职责说明」）"
+        );
+        assert!(
+            lib_text.contains("## 非职责"),
+            "{crate_name}/src/lib.rs 必须写明非职责，否则边界不可判定"
+        );
+        assert!(
+            lib_text.contains("pub mod "),
+            "{crate_name}/src/lib.rs 必须导出至少一个真实模块（禁止空壳 crate）"
+        );
+    }
+}
+
+/// 公共 API 经过显式控制（MLT-IMPL-02 §15）：每个成员 crate 必须在 `lib.rs` 根部
+/// 重导出自身对外契约类型，上层不得依赖 `::error::` / `::status::` 等模块内部路径。
+///
+/// 采用「编译期根路径取用 + 源码断言」双重判据：删掉 `pub use` 或把契约类型挪进私有
+/// 模块会让本测试直接编译失败，而不是等到 F5/F6 装配时才暴露 API 形状漂移。
+#[test]
+fn public_api_is_curated_at_crate_root() {
+    let err = modlattice_kernel::DomainError::new(
+        modlattice_kernel::ErrorCategory::Validation,
+        modlattice_kernel::code::INVALID_VALUE,
+        "crate-root api probe",
+    );
+    assert_eq!(modlattice_kernel::ErrorCategory::ALL.len(), 11);
+    assert_eq!(err.to_external().1, modlattice_kernel::code::INVALID_VALUE);
+
+    assert_eq!(modlattice_model::ModelLayer::ALL.len(), 4);
+    assert_eq!(modlattice_model::ModelLayer::Domain.as_str(), "DOMAIN");
+
+    assert!(!modlattice_schema::ValidationStatus::NotExecuted.is_passed());
+    assert_eq!(
+        serde_json::to_value(modlattice_schema::Severity::Error).unwrap(),
+        serde_json::json!("ERROR"),
+        "Severity 的稳定序列化形式属对外契约"
+    );
+
+    assert!(modlattice_repository::RevisionState::Prepared.can_commit());
+    assert_ne!(
+        modlattice_repository::RecoveryOutcome::BaseMismatch,
+        modlattice_repository::RecoveryOutcome::ContentMissing,
+        "`recover()` 三分支语义必须可区分（ADR-004 §5）"
+    );
+
+    assert_eq!(modlattice_capability::ExecutionStatus::ALL.len(), 11);
+    assert!(
+        modlattice_capability::ensure_transition(
+            modlattice_capability::ExecutionStatus::Succeeded,
+            modlattice_capability::ExecutionStatus::Running,
+        )
+        .is_err(),
+        "终态锁定必须可经 crate 根 API 判定（ADR-010）"
+    );
+
+    let app_err = modlattice_application::ApplicationError::new(err, "architecture-probe");
+    assert_eq!(
+        app_err.category(),
+        modlattice_kernel::ErrorCategory::Validation,
+        "应用层包络不得吞掉领域分类（ADR-005）"
+    );
+
+    let cfg = modlattice_runtime::RuntimeConfig::new("/tmp/modlattice-arch-probe");
+    assert_eq!(
+        cfg.db_path().file_name().and_then(|name| name.to_str()),
+        Some(modlattice_runtime::DB_FILE_NAME)
+    );
+
+    let statements = modlattice_storage_sqlite::PragmaBaseline::WAL_NORMAL
+        .statements_in_order(modlattice_storage_sqlite::CurrentPragmas::default());
+    assert!(
+        statements
+            .first()
+            .is_some_and(|stmt| stmt.contains("busy_timeout")),
+        "busy_timeout 必须先于 journal_mode 施加（ADR-004 §6）"
+    );
+
+    for crate_name in CRATES {
+        let lib = workspace_root()
+            .join("crates")
+            .join(crate_name)
+            .join("src")
+            .join("lib.rs");
+        let text = fs::read_to_string(&lib).unwrap();
+        assert!(
+            text.contains("\npub use "),
+            "{crate_name}/src/lib.rs 未显式重导出公共 API（MLT-IMPL-02 §15）"
+        );
+    }
+}
+
+/// Schema/Model 运行时执行组件不得回流到 runtime（ADR-018 §Decision 2）。
+#[test]
+fn runtime_does_not_host_schema_execution_components() {
+    let dir = workspace_root().join("crates").join("modlattice-runtime");
+    for banned_dir in [
+        "loader",
+        "parser",
+        "resolver",
+        "validation",
+        "serialization",
+    ] {
+        assert!(
+            !dir.join("src").join(banned_dir).exists(),
+            "modlattice-runtime/src/{banned_dir} 不应存在：Schema 执行组件归 modlattice-schema（ADR-018）"
+        );
+    }
+    let lib_text = fs::read_to_string(dir.join("src").join("lib.rs")).unwrap();
+    assert!(
+        lib_text.contains("纯装配层"),
+        "modlattice-runtime 必须在文档中声明自身为装配层（MLT-IMPL-02 §4.8）"
+    );
+}

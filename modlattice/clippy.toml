@@ -1,0 +1,3 @@
+# MLT-IMPL-02 §324/§343：工具链与 MSRV 须经实测确认，不以猜测版本设限。
+# workspace.package.rust-version = 1.99.1（rust-toolchain.toml 同值）。
+msrv = "1.99.1"
