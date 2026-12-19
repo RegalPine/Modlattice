@@ -31,7 +31,11 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "docs" / "implementation"
 
 RUNNING = re.compile(r"^\s*(?:Running|Doc-tests)\s+(?P<target>.+?)\s*$", re.M)
-TEST_LINE = re.compile(r"^test\s+(?P<name>[^\s]+)\s\.\.\.\s+(?P<status>ok|FAILED|ignored)(?:\s*\-\s*(?P<kind>.\*))?$", re.M)
+TEST_LINE = re.compile(
+    r"^test\s+(?P<name>.+?)\s\.\.\.\s+(?P<status>ok|FAILED|ignored)(?:\s*\-\s*(?P<kind>.*))?$", re.M
+)
+# 名称必须允许空格：doc-test 行形如
+# `test src/identity/mod.rs - identity (line 11) - compile fail ... ok`，只允许单 token 会把它们整个丢掉。
 # lib 测试二进制名用下划线（modlattice_storage_sqlite-<hash>），包名用连字符，两者均需识别。
 CRATE_RE = re.compile(
     r"modlattice[-_](kernel|model|schema|repository|storage[-_]sqlite|capability|application|runtime)"
@@ -97,7 +101,7 @@ def suite_of(target: str) -> str:
     head = target.split(" ")[0]
     if head == "unittests":
         return "units"
-    if CRATE_RE.fullmatch(head) or head.startswith("modlattice"):
+    if head == "Doc-tests" or CRATE_RE.fullmatch(head) or head.startswith("modlattice"):
         return "doc"
     return Path(head).stem.split("-")[0]
 
@@ -168,8 +172,14 @@ def main() -> int:
     failed = sum(int(f) for _, _, f, _ in results)
 
     cargo_v, rustc_v, host = toolchain()
+    # 标题里重复写子阶段号时剔掉：成文已是「F2 测试证据：<主题>」。
+    title = args.title or ""
+    for prefix in (f"{args.f} ", args.f):
+        if title.startswith(prefix):
+            title = title[len(prefix):]
+            break
     lines = [
-        f"# {args.f} 测试证据{('：' + args.title) if args.title else ''}",
+        f"# {args.f} 测试证据{('：' + title) if title else ''}",
         "",
         f"- execution_id：`{execution_id}`",
         f"- commit_id：`{commit}`",

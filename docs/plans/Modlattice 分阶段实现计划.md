@@ -94,7 +94,7 @@ Specification First / Domain First / Modular Monolith First（P0 用模块化单
 | 子阶段 | 内容 | 对应规范 | 交付物 | 出口 | 状态（IMPL-01 §9.2） |
 |---|---|---|---|---|---|
 | F1 | Cargo Workspace、工具链、Crate 结构、依赖管理、fmt/clippy/test 约定、CI 基础、架构依赖检查 | IMPL-02 | 可构建工程骨架 | Workspace 完整构建、各初始 Crate 独立编译、fmt/clippy/test 通过、CI 可重复（IMPL-01 §7.1） | TESTED — 门禁六步全绿、34 passed / 0 failed，证据见 `modlattice/docs/implementation/F1-evidence.md`（IMPL-01 §7.1 六条 + IMPL-02 §15 十二条逐条对账）；未推 VERIFIED：`.github/workflows/ci.yml` 已就位但仓库无远端、从未激活 |
-| F2 | DomainError/DomainResult、AssetId/ModelId/SchemaId/ProjectId/RevisionId/VersionId/BaselineId、DomainEvent、Domain Validation Result | IMPL-03、ARCH-003 | 领域内核 | 核心身份类型语义明确、错误可分类传播、事件结构稳定、不依赖 DB/协议、可序列化可测试（IMPL-01 §7.2） | NOT_STARTED |
+| F2 | DomainError/DomainResult、AssetId/ModelId/SchemaId/ProjectId/RevisionId/VersionId/BaselineId、DomainEvent、Domain Validation Result | IMPL-03、ARCH-003 | 领域内核 | 核心身份类型语义明确、错误可分类传播、事件结构稳定、不依赖 DB/协议、可序列化可测试（IMPL-01 §7.2） | VERIFIED — 证据见 `modlattice/docs/implementation/F2-evidence.md`（`commit_id=3c4dcd7`、`execution_id=EXEC-3c4dcd7-11552-062544`、134 passed / 0 failed，kernel 103 例）；IMPL-01 §7.2 五条 + IMPL-03 §14 十一条逐条对账全通过，IMPL-03 §12 十项测试要求逐一对应到文件；ADR-017 凭该证据推进 **ACCEPTED**。**显式保留的出口内差异**：内容列的「Domain Validation Result」仅落 `ValidationId` newtype，`ValidationResult` 结构由 IMPL-05 §9.2 定义、落 F4（IMPL-01 与 IMPL-03/IMPL-05 的口径重叠，已在证据文档「已知缺口」小节登记，不静默视为已完） |
 | F3 | Model Identity、Model Type/Element/Relationship/Document/Metadata/Reference/Revision Metadata | IMPL-04、ARCH-003 | 模型资产基础 | 身份稳定、名称路径不参与身份、元素身份稳定、关系引用正式元素、内容可规范化序列化（IMPL-01 §7.3） | NOT_STARTED |
 | F4 | Meta-Model/Schema/Type/Constraint Definition、Schema Registry/Resolver、Model Parser、Type Checker、Validation Engine、Model Serializer | IMPL-05、ARCH-004 | Schema/Model Runtime | Schema 可加载解析、模型依 Schema 校验、类型/引用错误可定位、语义约束可扩展、Schema 版本可被引用（IMPL-01 §7.4） | NOT_STARTED |
 | F5 | ModelRepository Port、SQLite Adapter、Document Storage、Revision/Version/Baseline、Optimistic Concurrency、Content Hash、Recovery | IMPL-06、ARCH-005 | 模型仓库与版本机制 | CRUD 可用、更新产 Revision、Version 引用 Revision、Baseline 固定模型及依赖、并发冲突可检测、DB 与文件不一致可发现（IMPL-01 §7.5） | NOT_STARTED |
@@ -107,6 +107,7 @@ Specification First / Domain First / Modular Monolith First（P0 用模块化单
 - 铁律（IMPL-01 §9.2）：`IMPLEMENTED` 不等于 `TESTED`，`TESTED` 不自动等于 `VERIFIED`；**文件已创建 ≠ 功能完成**，未拿到可重复测试证据前不得推过 `IMPLEMENTED`。
 - 推进到 `TESTED`/`VERIFIED` 时，状单元格后必须附对应子阶段的证据文档路径：`modlattice/docs/implementation/F{n}-evidence.md`（字段对齐 IMPL-01 §8.3）。
 - 本列由阶段 1 交付过程逐子阶段回写，不批量预填。
+- 出口项全通过但交付内容存在已登记的口径差异时，允许推 `VERIFIED`，但必须在状态单元格内写出差异本身与登记位置，不得只写全绿（参 F2）。
 
 ### 4.2 F7 关键点
 

@@ -4,8 +4,8 @@
 |---|---|
 | ADR ID | MLT-ADR-017 |
 | Title | 规范化序列化与内容摘要口径（含 Kernel 时间/身份依赖审查） |
-| Status | PROPOSED |
-| 决策负责人 | 阶段 1 决策负责人（待批准） |
+| Status | ACCEPTED |
+| 决策负责人 | 阶段 1 决策负责人（凭 F2 证据批准） |
 | 日期 | 2026-12-19 |
 | 关联规范 | MLT-ARCH-015 §4.4、MLT-IMPL-03 §5/§9、MLT-IMPL-04 §7、MLT-IMPL-05 §10、MLT-IMPL-06 §6、MLT-ADR-002、MLT-ADR-003 |
 | 关联 POC | POC-01、POC-02（阶段 1 F2 属性测试复验） |
@@ -53,7 +53,10 @@
 4. **空值**：`null` **保留**（显式置空与字段缺失是不同语义，必须可区分）；空对象 `{}`、空数组 `[]`、空字符串 `""` 各自原样保留，不做剔除或折叠。
 5. **摘要**：`ContentDigest` = SHA-256(canonical v1 输出的 UTF-8 字节)，**小写十六进制**，长度固定 64；类型封装为 newtype，禁止裸 `String` 传递。
 6. **内容寻址身份**：`EntityId::from_content(namespace, canonical_bytes)` 的输入域分隔固定为 `namespace ‖ "v" ‖ CANONICAL_VERSION ‖ canonical_bytes`，取 SHA-256 前 16 字节并置 UUID version 5 / RFC 4122 variant（沿用 POC-01 已实测算法），使口径升级不会静默撞既有 ID。
-7. **`Timestamp`**：内部为 `time::OffsetDateTime` 且**构造即归一 UTC**；canonical 输出为 RFC 3339，固定 `Z` 后缀与**恰好 6 位小数**（微秒精度，尾零不裁剪）。
+7. **`Timestamp`**：内部为 `time::OffsetDateTime` 且**构造即归一 UTC + 截断到微秒**；canonical 输出为 RFC 3339，固定 `Z` 后缀与**恰好 6 位小数**（尾零不裁剪）。
+   - F2 实测结论：仅约束**输出**精度不够。若内部保留亚微秒位，会出现「canonical 文本相等但值不等」，
+     直接击穿 `HashSet<Timestamp>` 去重、幂等键与仓库「写文本再读回」的相等性判定；因此归一必须发生在**构造**时刻。
+     丢弃的精度不可恢复，阶段 1 无亚微秒场景（需保留纳秒的值不得进领域层）。
 8. **Kernel 依赖审查结论**（承接 `ARCH-015` §4.3 第 6 条与 ADR-001 白名单纪律）：在 POC-01 白名单（`serde`/`serde_json`/`uuid`/`thiserror`/`sha2`）之上批准新增两项，其余一律禁止进入 `modlattice-kernel`：
    - `time`（纯 Rust、无 unsafe、无传递依赖膨胀）—— 选它而非 `chrono` 的理由：`chrono` 的 `NaiveDateTime` 允许未归一时区状态、且 `TimeZoned` 已弃用，容易把口径漏洞写进领域层；`time` 的 `OffsetDateTime`/`UtcDateTime` 类型区分使「未归一」在编译期不可表达。
    - `unicode-normalization`（纯 Rust、无 unsafe，传递依赖仅 `tinyvec`）—— 规则 3 的 NFC 归一是关闭「语义等价但字节不同 → 身份不同」这一难逆缺口的唯一低成本手段；`std` 无 NFC 能力，自实现字符表不可接受。
@@ -77,14 +80,33 @@
 - `Decimal` 以字符串承载使精度语义依赖 Schema 类型约束，若 Schema 侧放行 `f64` 则缺口的表现是摘要不稳定 → 由 F4 的类型系统 P0 十类（`IMPL-05` §5.1）+ 验证规则拦截。
 - 映射 `RISK-LEDGER.md` **R-001**（模型过度复杂）：本口径刻意不做数值/字符串等价归一，避免规则膨胀。
 - 映射 **R-4**（类型系统多套口径）：`Decimal` 的承载形式属 interim 口径的一部分，正式统一留阶段 2 裁决。
+- **NFC 口径依赖 `unicode-normalization` 内置 Unicode 版本**：升级该依赖可能改变罕见组合序列的归一结果，
+  进而改变摘要 → 升级时必须重跑 `golden_corpus_locks_the_v1_wording` 与 `golden_content_identity_is_reproducible`；
+  若出现漂移，只能走 `CANONICAL_VERSION` 递增（域分隔已预留）而不是就地改期望值。
 
 ## Validation Evidence
 
 - 基线代码：`poc/poc02-model-schema/src/instance.rs`（`canonicalize`/`canonical_json`/`content_hash` 现状）、`poc/poc01-domain-core/src/identity.rs`（`from_content` 算法）
 - 基线报告：`poc/reports/poc02-model-schema.md`（同语义不同键序 → 同摘要）、`poc/reports/poc01-domain-core.md`（插入顺序无关身份）
 - 台账：`docs/adr/index.md`
-- 阶段 1 复验（待 F2 完成后回填 commit_id）：`modlattice/crates/modlattice-kernel/tests/` 的 canonical/digest 属性测试与金标语料
-- commit：待提交后回填
+- 阶段 1 复验（F2 已完成）：
+  - 属性测试：`modlattice/crates/modlattice-kernel/tests/canonical_digest.rs::property_key_order_never_changes_digest_or_identity`
+    （固定种子 xorshift64*，300 轮 × shift 1..3 乱序对象键）、
+    `property_digest_matches_canonical_bytes_and_is_stable`（200 轮双入口等价）→ ok。
+  - 固定语料金标：`golden_corpus_locks_the_v1_wording` 四条（混合键序 + `-0.0` 归一 + 数组保序 +
+    `null` 保留 + 非 ASCII 原样 / Schema 描述典型形态 / 大整数与最短往返 / 空容器不折叠）——
+    canonical 串按本 ADR 规则人工推导，SHA-256 与派生 UUID 期望值由独立实现（Python
+    `hashlib` + `uuid`）算出并绝对锁定；`golden_content_identity_is_reproducible` 额外锁定
+    `ffc96667-b758-5a8e-9a86-2e0cee3f9aef` 这一域分隔后的内容寻址身份。
+  - Unicode：`nfc_equivalent_strings_cannot_be_distinguished_after_normalization`（规则 3）→ ok，
+    包含本 ADR 未预见而实现时补齐的派生结论：**归一后键重名必须拒绝**（否则一个摘要对应多个输入，
+    不可逆），报 `Validation / INVALID_VALUE` 并带冲突键路径。
+  - 时间口径：`tests/timestamp_consistency.rs` 7 例 + `src/value/timestamp.rs` 内联 4 例 → ok。
+  - 可重复命令：`cd modlattice && bash scripts/check.sh`（六项全绿）、
+    `cargo test -p modlattice-kernel --offline`（42 单测 + 59 集成 + 2 compile_fail doc）。
+- 证据文档：`modlattice/docs/implementation/F2-evidence.md`（execution_id `EXEC-3c4dcd7-11552-062544`，
+  134 passed / 0 failed）。
+- commit：`3c4dcd7` feat(f2): Domain Kernel 与基础领域类型（阶段 1 子阶段 F2）。
 
 ## Related Documents
 

@@ -51,8 +51,22 @@
 | R-4 | **interim 口径，不裁决**：阶段 1 类型系统 P0 = `MLT-IMPL-05` §5.1 十类，实现为可扩展 `TypeKind`；`MLT-ARCH-004` §5.2 Number/Duration/Identifier/URI、§5.4 List/Set/Map、§5.6 Domain Types 与 `MLT-04-03` Record/Union/Optional **显式列为未覆盖缺口**，不实现、不得写入已具备能力清单；正式统一裁决留阶段 2（审查汇总报告 §5 裁决②） | ADR-018 §Decision 3/4、`modlattice/docs/implementation/F4-evidence.md` 缺口小节 |
 | R-11 | **阶段 1 硬约束**：禁止任何以 `RLIMIT_AS` 为前提的内存隔离设计进入阶段 1，Capability Executor 不实现内存配额、不实现依赖内核资源上限的隔离层；超时/取消只做「未开始可取消」+ 超时上抛留痕（协作式取消属 P1） | ADR-016 §Consequences、`modlattice/docs/implementation/F6-evidence.md`（声明未触碰资源配额）、后续 Linux/Windows 矩阵复跑后推 ADR-011/015 |
 
+### 4.1 逐子阶段执行进展（回写，不等于风险关闭）
+
+| 子阶段 | 代码 commit | 实测结论 | 对台账的影响 |
+|---|---|---|---|
+| F1 | `44a52b6` / `9a501be` | 门禁六步全绿，`cargo test --workspace` 34 passed / 0 failed；8 个成员 crate + `examples/taskflow` 依赖边已受 `architecture.rs`（源码侧）+ `deps-check.py`（声明侧）双锁 | 不关闭任何风险。R-2 所列依赖项仅入白名单声明，尚未逐项实跑 |
+| F2 | `3c4dcd7` | 门禁六步全绿，**134 passed / 0 failed**（kernel 103：42 内联 + 59 集成 + 2 compile_fail 文档测试）。**R-2 的 Kernel 依赖子项已实测闭合**：kernel 外部依赖 = `serde`/`serde_json`/`sha2`/`thiserror`/`time`/`unicode-normalization`/`uuid` 七项，全部落在 ADR-017 §Decision 8 批准集内，无 async/DB/协议痕迹（10 个被禁标识 0 命中）；**ADR-017 同步推进 ACCEPTED** | R-001（模型过度复杂）在摘要口径维度得到收敛；R-004（领域边界）获得声明侧证据（kernel 零基础设施依赖）；R-4 **不变**（F2 未触及类型系统）；新增 **R-12** |
+
+## 五、阶段 1 新增登记项
+
+| 编号 | 事项 | 来源 | 处置 |
+|---|---|---|---|
+| R-12 | **规范化摘要对 `unicode-normalization` 内置 Unicode 版本的弱依赖**：ADR-017 规则 3 的 NFC 归一是内容寻址身份的输入前置步骤，若该依赖升级改变了罕见组合序列的归一结果，则同一逻辑内容会得到不同摘要 → 历史资产身份漂移（属难逆影响，非普通 bug） | F2 实现时的口径推导（`kernel/tests/canonical_digest.rs::nfc_equivalent_strings_cannot_be_distinguished_after_normalization` 固定了组合/分解形式与键重名拒绝两个侧面） | 已登记。升级该依赖时**必须重跑** `golden_corpus_locks_the_v1_wording` 与 `golden_content_identity_is_reproducible`（四条摘要 + 四条派生身份均为外部实现算出的绝对值，漂移即断言失败）；出现漂移只能走 `CANONICAL_VERSION` 递增（域分隔已预留）而不是就地改期望值。详见 ADR-017 §Risks |
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。
 - 风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备；未决项关闭需走变更治理裁决。
-- §四 的「阶段 1 处置」同样不等于风险关闭：R-3/R-4 仍待阶段 2 裁决，R-11 仍待跨平台矩阵实测。
+- §四 的「阶段 1 处置」与 §4.1 的「执行进展」同样不等于风险关闭：R-3/R-4 仍待阶段 2 裁决，R-11 仍待跨平台矩阵实测；**风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备**（当前仅 ADR-017 于 F2 达此条件）。
+- R-12 属**升级触发型**风险，无法靠一次测试关闭，只能靠“升级即重跑金标”的纪律持续缓解。
