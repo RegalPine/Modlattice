@@ -1,0 +1,22 @@
+[package]
+name = "poc04-generation-spike"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-04 预研 spike：模板引擎候选对比 + Manifest 解析 + Dry Run。
+# 仅证明候选 API 可用与确定性，**不实现生成引擎**（阶段 4 交付）。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+poc02-model-schema = { path = "../poc02-model-schema" }
+poc03-repo-port = { path = "../poc03-repo-port" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+handlebars = { workspace = true }
+minijinja = { workspace = true }
+tera = { workspace = true }
+
+[dev-dependencies]
+
+[lints]
+workspace = true

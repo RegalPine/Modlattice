@@ -1,0 +1,25 @@
+[package]
+name = "poc01-domain-core"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# 依赖白名单纪律（ARCH-015 §7.3 / R-004）：领域核心只允许以下纯计算依赖，
+# 禁止 rusqlite / sqlx / axum / rmcp / tauri / clap 等 DB/协议/UI。
+# 边界由 tests/architecture.rs 读取本清单断言强制。
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "domain"
+harness = false
+
+[lints]
+workspace = true

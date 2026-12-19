@@ -1,0 +1,21 @@
+[package]
+name = "poc03-repo-diesel"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-03 候选适配器 3：diesel（同步 SQLite，编译期查询校验取向，类型安全 DSL）。
+# 说明：本适配器刻意使用 `sql_query` + QueryableByName（无 schema! 宏），
+# 以证明「端口不暴露 SQL/事务对象」前提下 ORM 也能对齐契约。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+poc03-repo-port = { path = "../poc03-repo-port" }
+diesel = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+poc03-repo-testkit = { path = "../poc03-repo-testkit" }
+
+[lints]
+workspace = true

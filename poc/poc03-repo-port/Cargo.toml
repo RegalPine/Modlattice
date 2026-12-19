@@ -1,0 +1,16 @@
+[package]
+name = "poc03-repo-port"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-03 端口层（ARCH-005）：**不暴露 SQL/事务对象**，为 SQLite→PostgreSQL 预留方言层。
+# 仅依赖领域内核类型，供 rusqlite / sqlx / (diesel 待验证) 适配器实现同一契约。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

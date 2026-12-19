@@ -1,0 +1,3 @@
+# 与阶段 1 modlattice/ 约定一致（MLT-IMPL-02），最小化返工。
+edition = "2024"
+max_width = 100

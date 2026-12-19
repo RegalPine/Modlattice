@@ -1,0 +1,24 @@
+[package]
+name = "poc03-repo-rusqlite"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-03 候选适配器 1：同步 SQLite（rusqlite，bundled）。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+poc03-repo-port = { path = "../poc03-repo-port" }
+rusqlite = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+poc03-repo-testkit = { path = "../poc03-repo-testkit" }
+criterion = { workspace = true }
+
+[[bench]]
+name = "pragma_matrix"
+harness = false
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "poc03-repo-sqlx"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-03 候选适配器 2：异步 SQLite（sqlx，runtime-tokio）。
+# 经持有 tokio Runtime 把 async API 桥接到同步端口，供共享 conformance 测试驱动。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+poc03-repo-port = { path = "../poc03-repo-port" }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+poc03-repo-testkit = { path = "../poc03-repo-testkit" }
+
+[lints]
+workspace = true

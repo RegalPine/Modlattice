@@ -1,0 +1,2 @@
+# clippy 配置占位（阶段 0 保持默认策略，具体 lint 门禁属阶段 1 CI，MLT-IMPL-02）。
+msrv = "1.85"

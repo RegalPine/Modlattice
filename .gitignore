@@ -1,0 +1,20 @@
+# Rust 构建产物
+/target/
+poc/**/target/
+**/*.rs.bk
+
+# Cargo 基准/文档产物
+/poc/**/doc/
+/criterion/
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# 阶段0 PoC 运行输出（保留 results 作为证据，忽略临时产物）
+poc/**/tmp/
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm

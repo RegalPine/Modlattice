@@ -1,0 +1,16 @@
+[package]
+name = "poc03-repo-testkit"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# 共享一致性测试套件：同一套断言跑遍所有实现端口的适配器（rusqlite / sqlx / diesel 待验证），
+# 产出可对比矩阵。仅依赖端口契约与领域类型，不绑定任何具体驱动。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+poc03-repo-port = { path = "../poc03-repo-port" }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

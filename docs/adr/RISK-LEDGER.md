@@ -1,0 +1,46 @@
+# 技术风险与未决项台账（Risk Ledger）
+
+> 阶段 0 任务 P0-0.8 交付物。合并登记 `MLT-ARCH-015` §15 技术风险清单（R-001~R-010）与 `docs/plans/Modlattice 分阶段实现计划.md` §14 未决项（R-1~R-6），并关联到缓解它的 PoC 与落点 ADR。
+>
+> **登记原则**：阶段 0 遇到未决/多套并行口径时，只登记、只引用 interim 权威，**不擅自裁决**。执行状态一律暂引用 `MLT-ARCH-014` §8.1（11 态）。
+
+## 一、ARCH-015 §15 技术风险清单
+
+| 风险编号 | 风险 | 影响 | 应对措施 | 缓解 POC | 落点 ADR | 阶段 0 状态 |
+|---|---|---|---|---|---|---|
+| R-001 | 模型体系过度复杂 | 核心实现迟滞 | 从 Golden Project 最小模型集起步（仅 Project+Task） | POC-02 | ADR-003 | 已按最小夹具执行 |
+| R-002 | Schema 语义表达不足 | 模型无法可靠验证 | 建立语义约束与类型系统 | POC-02/05 | ADR-003 | PoC 验证可扩展约束抽象。POC-05 补充两项实测：① MCP `inputSchema` 仅验证了基本约束（type/required/properties）可由领域类型稳定派生，`$defs`/`oneOf`/格式断言/Output Schema 保真度未测；② **`jsonschema 0.49` 默认 feature（`resolve-http`+`resolve-file`+`tls-aws-lc-rs`）带入整套 HTTP+TLS（探针 143 节点 / 38s / 701MiB），`default-features = false` 降至 89 节点 / 16s / 401MiB（-54）** → 已记入 poc05 报告 §4.3，作为 ADR-003 的阶段 1 待收口项（阶段 0 不擅改已结论 crate） |
+| R-003 | 模型与工程映射不稳定 | 生成质量不可控 | 固定 Mapping 契约并验证 | POC-04 | ADR-008 | 预研，DEFERRED。POC-04 仅证得**引擎层确定性**（三候选各 51 次重复渲染字节+SHA-256 一致；同语义不同键序模型 → 同摘要产物），Mapping 契约未定义 → 风险**未缓解** |
+| R-004 | Agent 越过领域边界 | 资产一致性受损 | Capability Executor 统一入口 | POC-01/05 | ADR-005 | PoC 验证统一入口。POC-05 进一步证明该约束**在 Rust 类型层可落地且可自动检查**：领域层零 SDK 引用、全 workspace 仅一个边缘 crate 依赖 rmcp、边缘层只持 `Box<dyn CapabilityPort>`（无 repository/DB/文件句柄可达路径），由 `poc05-agent-mcp-spike/tests/boundary.rs` 4 项断言锁死；权限上下文与高风险审批仍零证据 |
+| R-005 | MCP 工具设计失控 | 工具数量膨胀 | 以业务能力组织 Tools | POC-05/06 | ADR-006 | 预研，PROPOSED。POC-05 给出可核对约束：工具名==能力名 1:1、能力清单为领域侧常量、`tools/list` 与领域投影逐项相等（SDK 无私自增补路径）；数量上限/废弃/审批治理未验 → 风险**未缓解**。POC-06 副产品：工具层的文件路径参数可直接复用 `poc06-workspace-exec-spike/src/pathguard.rs` 的 `SafePath` 守卫，无需在 MCP 侧另建一套校验 |
+| R-006 | 增量生成覆盖用户代码 | 工程资产丢失 | Ownership、Diff 和 SAFE_UPDATE | POC-04/06 | ADR-009 | 预研，DEFERRED。**部分缓解（有断言）**：POC-06 `tests/ownership.rs` 证得 `Blocked` 优先于 `SkipUnchanged`（用户归属目标即内容相同也不写盘、磁盘字节不变）、写前基线摘要不一致时报 `WORKSPACE_STATE_MISMATCH` 并拒写、外部编辑后守卫拦住 Overwrite 保留现场（不无条件回滚，ARCH-010 §12.4）；POC-04 已证「Ownership 优先于渲染」可表达。Diff 粒度/OVERWRITE 策略/真实生成负载（多文件重命名与删除）仍留阶段 4/5 → 风险**未缓解** |
+| R-007 | 数据库与文件不一致 | 资产损坏 | 协调写入、校验和恢复（ARCH-005 §6.2 T1/T2） | POC-03 | ADR-004 | **已缓解（有证据）**：T1/T2 + `base_revision` + 两个真实 SIGKILL 注入点幂等恢复 + `integrity_check=ok`；残留：掉电/`fsync` 失败未测 |
+| R-008 | 执行环境不安全 | 文件或系统风险 | Worker 隔离和命令治理 | POC-06 | ADR-011/015 | 预研含负面用例（**39 项测试全绿，§5.5 四类负面均落实为断言**）。已缓解：路径逃逸/符号链接逃逸被拒且外部文件未被读写（`path_escape.rs` 7 项）、写盘洪水被 RLIMIT_FSIZE 内核强制（目标 40MiB、配额 2MiB → SIGXFSZ，磁盘实际 ≤3MiB）、CPU 烧机 → SIGXCPU、超时/取消可达内核层真实消失（`kill(pid,0)==ESRCH`）、stdout 洪水有界截断不锁死父进程。**缺口未闭合**：内存无内核级上限（见 R-11）、进程树/孙进程未治理、网络与环境变量过滤、命令白名单、降权运行身份均未做 → 风险**部分缓解**，ADR-011/015 保持 PROPOSED |
+| R-009 | 技术抽象过早 | 开发复杂度增加 | Modular Monolith First | POC-01 | ADR-001 | 单 workspace 贯彻。POC-02/03/04/05 均采用**可替换 trait 封装候选**且不出选型结论（POC-04 三引擎 trait 若阶段 4 证明只需单引擎应删除；POC-05 的 `ToolSpec` 中立投影若阶段 3 只用单 SDK 亦应删除）。POC-06 反向案例：**刻意不建** `ExecutionProvider`/`SyncPlan` trait——在无远程候选数据时定义抽象等于用本地形状猜测服务端形状，只留 `run/run_with_cancel` 最小 API |
+| R-010 | Golden Project 只停留在文档 | 架构未经验证 | 真实构建、测试和 Evidence | POC-01~03 | 全部 | POC-01~03 已完成：`cargo test --workspace` **45 项全绿** + 3 组 bench 数据 + 7 份 ADR/报告（至 POC-06 收尾，workspace 累计 **111 项全绿 / 0 失败 / 7 忽略**，14 份 ADR + 6 份报告 + `M0-EXIT-REVIEW.md`），但 POC-04~06 均为合成负载 spike，**不产出可构建工程**（POC-06 未调用过一次真实 `cargo`/构建命令），端到端仍悬空 |
+
+## 二、分阶段实现计划 §14 未决项
+
+| 编号 | 事项 | 来源 | 影响阶段 | 处置 | 阶段 0 登记 |
+|---|---|---|---|---|---|
+| R-1 | ARCH-011 §7.3 第四套执行状态（PARTIAL/RECOVERING/RECOVERED）是否并入 11 态待裁决 | ARCH-011 §7.3、CONS-006 | 阶段 6/8 | 裁决前统一以 ARCH-014 §8.1 为准 | **已完成登记**：POC-03 严格转录 ARCH-014 §8.1 十一态 + 终态锁定（testkit 三适配器全绿），第四套**未并入**；写入 ADR-010。POC-06 进一步以断言锁死复用纪律：`exec_control.rs::status_vocabulary_is_reused_not_invented` 断言恰为 11 态且 `classify(timed_out, cancelled, exit_code, signal)` 映射表逐项固定，超时/取消/崩溃一律映射到既有态（TIMED_OUT/CANCELLED/FAILED），**未新增任何执行态** |
+| R-2 | 待 PoC 技术选型（SQLite 驱动/Repository Adapter、tracing、Tauri 桌面、PostgreSQL） | IMPL-01 §4、ARCH-015 §5 | 阶段 0/1/7 | 阶段 0 出结论 | tracing ✅（POC-01/ADR-002）；SQLite 驱动 ✅ **rusqlite 主选**（POC-03/ADR-004）；Tauri 保持候选；PostgreSQL 保持 DEFERRED（ADR-014 已列待替换点） |
+| R-3 | IMPL-08 §7.1 待裁决能力 `model.revision.create`、`model.discover`（CAP 映射未定） | IMPL-08 §7.1 | 阶段 1 | 实施评审确认 | 超出阶段 0 范围，登记 |
+| R-4 | 类型系统/生成前置/文件所有权/能力域/测试分层存在多套并行口径 | 设计质量审查汇总报告 | 阶段 1~5 | 落地前对齐权威源 | POC-02 以 ARCH-004 运行时视角为工作假设，不裁决；POC-04 触及「生成前置」与「文件所有权」两项口径，仅以最小 `Ownership` 枚举验证可表达性，**不裁决归属口径**；POC-05 触及「能力域」口径（`CapabilityPort` vs MLT-IMPL-07 Registry/Executor vs MLT-IMPL-03 §8 `ExecutionContext`），仅证单一入口可表达，同样**不裁决**；POC-06 再次触及「文件所有权」：沿用 POC-04 两值枚举，**未评估第三种归属**（`Hybrid`/区域式标记），且与 ARCH-012 §11.2 文件操作权限七值枚举（READ/WRITE/CREATE/MOVE/DELETE/EXECUTE/RESTORE）的对应关系**待裁决** |
+| R-5 | 语义级追溯链在全库范围断裂 | 设计质量审查汇总报告 | 阶段 6/8 | Golden Project 前补齐 | POC-03 已建单库最小追溯样例（`traces` 边表 + 两跳查询，三适配器同测通过），写入 ADR-010；全库/变长深度仍 DEFERRED |
+| R-6 | CONS-002 Error Catalog / CONS-009 兼容性矩阵 / CONS-012 性能基准 属实施承接项 | BASE-05/BASE-06 | 阶段 1~7 | 由对应 IMPL 阶段承接 | 阶段 0 仅出相对基准，不写死绝对 SLA |
+
+## 三、阶段 0 新增登记项
+
+| 编号 | 事项 | 来源 | 处置 |
+|---|---|---|---|
+| R-7 | Rust 工具链版本 / Edition / resolver 须经 PoC 最终确认，不以未验证版本猜测为正式决策 | IMPL-02 §324/§343 | 在 POC-01 记录实测工具链，纳入 ADR-001 决策段 |
+| R-8 | SQLite 驱动三选一（rusqlite/sqlx/diesel）尚无结论 | IMPL-01 §4「待 PoC」 | **已结论（ADR-004 ACCEPTED）**：三件同过 `run_conformance`；主选 rusqlite（依赖 71 vs 311/80 节点，冷编译 9s vs 17s/16s，同步不扩散 async） |
+| R-9 | PostgreSQL / 对象存储 / Tauri 桌面 / 容器 Worker 隔离属后续阶段候选 | ARCH-015 §5.2/§5.5 | 保持 DEFERRED。PG 差异点已在 ADR-014 逐条登记（`VACUUM INTO`/`PRAGMA`/`IS`/`ON CONFLICT`/`AUTOINCREMENT`/`busy_timeout`）；**容器 Worker 已于 POC-06 登记为“零实测”而非“已排除”**：本机 `docker`/`podman` 均不存在，因此仅能确认“不可实测”，不能推论“不可行”（`container_candidate_is_unavailable_on_this_fingerprint` 是环境指纹断言，换机即失败——刻意设计）；Tauri 保持候选；PG 实跑留阶段 7 |
+| R-10 | MCP Rust SDK 候选**实际只有一个**：计划 §C2 所述「`rmcp`/`rust-sdk` 择一」不成立（`rust-sdk` 是 GitHub 仓库名，发布 crate 即 `rmcp`）；真正的对比面是「rmcp vs 手写 JSON-RPC 基线」 | POC-05 实测（本地 registry 仅 `rmcp`/`rmcp-macros`；ARCH-015 与 IMPL-01/02/03/07 全文未点名任何候选 crate） | 已按真实候选集重写 ADR-006 的 Considered Options（rmcp 三档 feature 组合 + 手写基线，均量化）；属**文档口径纠正**而非新选型，不需变更治理；锁定面集中已由「SDK 类型限在单一边缘模块」缓解，阶段 3 需重评替换成本 |
+| R-11 | **本地执行的内存隔离能力**：Darwin 25.6.0/arm64 上 `setrlimit` 的 RLIMIT_AS / RLIMIT_DATA / RLIMIT_RSS **均返回 `rc=-1 errno=22(EINVAL)`**（内核直接拒收，非“设了不生效”）；唯一可用替代是父进程侧 `proc_pid_rusage` 轮询 + 越限 SIGKILL，但实测 overshoot 显著（阈值 64MiB 时峰值中位数 **211MiB**、最大 **228MiB**）→ **无内核级内存硬上限可用** | POC-06 实测（`tests/resource_exhaustion.rs::darwin_rlimit_support_matrix_is_measured_not_assumed` + `rlprobe` 矩阵 7 行原文）；推翻计划 §C3 「子进程 + `setrlimit`」候选在内存维度的原设 | 已登记。阶段 1 **禁止**直接采纳以 `RLIMIT_AS` 为前提的内存隔离设计；需在 Linux（`RLIMIT_AS`/cgroup）与 Windows（Job Object）上复跑矩阵，并在一台有容器运行时的机器上实测容器候选，才能推 ADR-011/ADR-015（详见 poc06 报告 §4.4/§5/§9） |
+
+## 状态说明
+
+- 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。
+- 风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备；未决项关闭需走变更治理裁决。

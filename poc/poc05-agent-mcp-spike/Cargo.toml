@@ -1,0 +1,22 @@
+[package]
+name = "poc05-agent-mcp-spike"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-05 预研 spike：MCP 接入机制可行性（rmcp 候选）。
+# 仅证明「最小 Tool + 输入 Schema + 调用往返」可用，**不建 MCP Server 产品件**（阶段 3）。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+poc02-model-schema = { path = "../poc02-model-schema" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# SDK 依赖只允许出现在 edge.rs（见 tests/boundary.rs 的依赖方向断言）。
+rmcp = { workspace = true }
+schemars = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+[package]
+name = "poc02-model-schema"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# POC-02（ARCH-015 §8）：Model & Schema 运行时。
+# 依赖 poc01 领域内核类型（identity/error），Schema 校验引擎经可替换 trait 封装。
+[dependencies]
+poc01-domain-core = { path = "../poc01-domain-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+jsonschema = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "schema_validation"
+harness = false
+
+[lints]
+workspace = true
