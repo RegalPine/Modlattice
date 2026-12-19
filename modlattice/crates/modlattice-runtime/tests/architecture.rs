@@ -344,3 +344,63 @@ fn runtime_does_not_host_schema_execution_components() {
         "modlattice-runtime 必须在文档中声明自身为装配层（MLT-IMPL-02 §4.8）"
     );
 }
+
+/// 生命周期词表与执行状态词表不得混用（MLT-IMPL-04 §12 / MLT-ARCH-014 §8.1）。
+///
+/// 这是两个不同对象的词表：`ModelStatus` 描述模型资产的生命周期（六态），
+/// `ExecutionStatus` 描述一次能力执行（十一态）。F3 的收口要求把「两者不得混用」
+/// 从注释升级为断言，因此这里做三件事：
+/// 1. 两个词表的稳定串交集必须为空（避免下游按字面量误当同一状态）；
+/// 2. 模型层源码不得出现任何执行状态名（防止把执行态烧进领域对象）；
+/// 3. 能力层源码不得出现 `ModelStatus` 标识（反向依赖同样禁止）。
+#[test]
+fn lifecycle_and_execution_vocabularies_stay_disjoint() {
+    use modlattice_capability::status::ExecutionStatus;
+    use modlattice_model::ModelStatus;
+
+    let lifecycle: BTreeSet<&str> = ModelStatus::ALL
+        .iter()
+        .copied()
+        .map(ModelStatus::as_str)
+        .collect();
+    let execution: BTreeSet<&str> = ExecutionStatus::ALL
+        .iter()
+        .copied()
+        .map(ExecutionStatus::as_str)
+        .collect();
+    assert_eq!(lifecycle.len(), 6, "模型生命周期必须是 §12 的六态");
+    assert_eq!(execution.len(), 11, "执行状态必须是 ARCH-014 §8.1 的十一态");
+    let shared: Vec<&&str> = lifecycle
+        .iter()
+        .filter(|name| execution.contains(*name))
+        .collect();
+    assert!(
+        shared.is_empty(),
+        "两个词表出现了同名状态：{shared:?}（不同对象不得共用文本）"
+    );
+
+    // 执行状态名不得出现在模型层源码里（含注释之外的全部 Rust 文本）。
+    let model_dir = workspace_root().join("crates").join("modlattice-model");
+    for (path, text) in sources(&model_dir) {
+        for name in &execution {
+            let needle = format!("\"{name}\"");
+            assert!(
+                !text.contains(&needle),
+                "{} 把执行状态 {name} 写进了模型层（词表越界）",
+                path.display()
+            );
+        }
+    }
+
+    // 反向：能力层不得引用模型生命周期类型。
+    let capability_dir = workspace_root()
+        .join("crates")
+        .join("modlattice-capability");
+    for (path, text) in sources(&capability_dir) {
+        assert!(
+            !text.contains("ModelStatus") && !text.contains("modlattice_model::"),
+            "{} 引用了模型生命周期（能力执行层不应知道资产状态机）",
+            path.display()
+        );
+    }
+}

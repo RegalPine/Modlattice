@@ -5,19 +5,91 @@
 //!
 //! ## 职责
 //!
-//! - `layer`：`ModelLayer` 四层级，与 `ModelType` 彻底分离（F3 落地模型对象）。
-//! - `identity` / `content` / `revision` / `version` / `baseline` / `lifecycle`：
-//!   F3 按 MLT-IMPL-04 §14 的目录逐个落地。
+//! 定义模型资产（Model）的**身份、层级、内容、修订、版本、基线与生命周期**，并保证
+//! 七条领域规则在类型层与构造期成立：身份与可读文本分离、修订不可原地改、版本必须
+//! 钉定到确定修订、基线成员不可静默改集、引用不得指向「最新」、内容可规范化摘要、
+//! 状态只能由领域操作改变（MLT-IMPL-04 §16）。
+//!
+//! ## 模块地图（对 MLT-IMPL-04 §14）
+//!
+//! | 模块 | §14 / §N | 内容 |
+//! |---|---|---|
+//! | [`identity`] | §4 | [`ModelIdentity`]：只有身份、没有名称入口 |
+//! | [`entity`] | §3、§5 | [`Model`] 聚合 + [`ModelMetadata`] / [`ModelName`] / [`Slug`] |
+//! | [`content`] | §7 | [`ModelContent`] + [`SchemaReference`]（版本必填） |
+//! | [`element`] | MLT-04-02 §5.4 | [`ElementId`] / [`ModelElement`] / [`ModelRelationship`] / [`ModelDocument`] |
+//! | [`model_type`] | §6 | [`ModelTypeKey`] / [`ModelTypeRegistry`]（类型≠层级） |
+//! | [`revision`] | §8 | [`ModelRevision`]（创建后不可原地改） |
+//! | [`version`] | §9 | [`ModelVersion`] / [`VersionLabel`]（必须引用确定修订） |
+//! | [`baseline`] | §10 | [`ModelBaseline`] / [`BaselineMember`]（成员集合不可静默改） |
+//! | [`mod@reference`] | §13 | [`ModelReference`] + [`ModelAssociations`]（钉定，无「最新」） |
+//! | [`lifecycle`] | §12 | [`ModelStatus`] 六态转换表 |
+//! | [`layer`] | §6 | [`ModelLayer`] 四层级（Project Instance 不入层级） |
+//! | [`error`] | §14 | [`ModelFailure`]：错误配对复用 kernel 词表，不新增码 |
+//!
+//! ## 三条贯穿全 crate 的纪律
+//!
+//! 1. **身份与可读文本分离**：`ModelId` / `ElementId` 由分配或内容派生得到，`name`/`slug`/
+//!    路径/自增主键都不是身份来源（§4.1、§4.2；编译期证据是 [`ModelIdentity`] 与
+//!    [`ModelRevision`] 上的 `compile_fail` 文档测试）。
+//! 2. **摘要只有一个口径**：一律走 `modlattice_kernel::canonical`（ADR-017），本 crate 不
+//!    实现第二套序列化器，因此「规范化序列化确定性」继承 F2 的属性测试与金标锁定。
+//! 3. **Revision / Version / Baseline 是三张表而不是一个字段**（§11）：三个类型各自有身份、
+//!    各自有不可变性规则，互相之间只以 ID 引用。
 //!
 //! ## 非职责
 //!
-//! 不依赖 SQLite、REST、MCP（MLT-IMPL-02 §5.2）；不定义错误分类（复用 kernel）；
-//! 不做 Schema 校验（归 modlattice-schema，ADR-018）。
+//! 不依赖 SQLite、REST、MCP（MLT-IMPL-02 §5.2），由 `scripts/deps-check.py` 与
+//! `crates/modlattice-runtime/tests/architecture.rs` 双向强制；不定义错误分类（复用 kernel）；
+//! 不做 Schema 校验（归 modlattice-schema，ADR-018）；不定义执行状态（归 modlattice-capability，
+//! 生命周期词表与执行词表不得混用，见 `architecture.rs` 的跨词表断言）。
+//!
+//! ## 序列化文本的两套约定（刻意区分）
+//!
+//! `Serialize`/`Deserialize` 形态是本 crate 与仓储之间的**结构镜像**（字段名跟随 Rust 命名，
+//! 未知字段一律拒绝）；`to_value()` 产出的是**对外契约文本**（camelCase 固定键，进内容摘要与
+//! Evidence）。两者不互换：摘要输入只认 `to_value()` 的形状。
 
+pub mod baseline;
+pub mod content;
+pub mod element;
+pub mod entity;
+pub mod error;
+pub mod identity;
 pub mod layer;
+pub mod lifecycle;
+pub mod model_type;
+mod naming;
+pub mod reference;
+pub mod revision;
+pub mod version;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-model";
 
-// 公共 API 显式收口（MLT-IMPL-02 §15）。
+// 公共 API 显式收口（MLT-IMPL-02 §15）：模块内部项不默认成为 API。
+pub use baseline::{BaselineMember, ModelBaseline};
+pub use content::{ContentDigest, ModelContent, SchemaReference, SchemaVersion};
+pub use element::ELEMENT_NAMESPACE;
+pub use element::{
+    ElementId, ElementKind, ModelDocument, ModelElement, ModelRelationship, RelationshipKind,
+};
+pub use entity::{AuditStamp, Model, ModelMetadata, ModelMetadataBuilder, ModelName, Slug};
+pub use error::ModelFailure;
+pub use identity::ModelIdentity;
 pub use layer::ModelLayer;
+pub use lifecycle::ModelStatus;
+pub use model_type::{ModelTypeDefinition, ModelTypeKey, ModelTypeRegistry};
+pub use reference::{
+    AssociationKind, ModelAssociation, ModelAssociations, ModelReference, PinnedTarget,
+    RequirementAssociation,
+};
+pub use revision::{ModelRevision, RevisionRestore};
+pub use version::{ModelVersion, VersionLabel, VersionRestore};
+
+// kernel 身份与值对象的便利性再导出：这些类型的**定义**仍在 kernel（ADR-002 要求身份体系
+// 单点定义），此处只是让上层不必为取一个 ModelId 而额外依赖 kernel。
+pub use modlattice_kernel::{
+    ActorId, BaselineId, EntityId, ModelId, RequirementId, RevisionId, RevisionNumber, SchemaId,
+    Timestamp, VersionId,
+};
