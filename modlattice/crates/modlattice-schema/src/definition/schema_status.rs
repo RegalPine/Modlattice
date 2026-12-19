@@ -59,6 +59,17 @@ impl SchemaStatus {
         SchemaStatus::Archived,
     ];
 
+    /// 反向解析列值（`as_str` 的唯一逆运算，适配器读回时使用）。
+    ///
+    /// 不提供静默默认值：无法识别的状态串必须让调用方看见，否则「库里写着
+    /// `PUBLISH`」会被读成一个合法但错误的状态，绕过 §4.3 的发布约束。
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|status| status.as_str() == text)
+    }
+
     /// 合法的后继状态。转换表集中在本函数，别处不得自行判定。
     pub fn successors(self) -> &'static [SchemaStatus] {
         match self {

@@ -10,8 +10,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# rusqlite(bundled) 依赖在 F5 与 adapter 实现同一提交引入（ADR-004 主选结论）。
-# F1 阶段刻意不声明未使用依赖：避免骨架阶段把 SQLite C 源编译拉进每条门禁。
 [dependencies]
 modlattice-kernel = { path = "../modlattice-kernel" }
 modlattice-repository = { path = "../modlattice-repository" }
+# 读回路径需要重建领域对象（`Model::assemble` / `ModelRevision::restore` /
+# `ModelVersion::restore` / `ModelBaseline::assign`），绕过这些入口就等于绕过领域不变量。
+modlattice-model = { path = "../modlattice-model" }
+modlattice-schema = { path = "../modlattice-schema" }
+modlattice-capability = { path = "../modlattice-capability" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# ADR-004 主选结论：rusqlite(bundled)，阶段 1 唯一允许直接持有 Connection 的 crate。
+rusqlite = { workspace = true }
+# 仅用于 `Uuid::nil()`：`Conflict` 四要素要求给出所属模型身份，而 Schema / 备份
+# 类冲突不隶属任何模型，需要可判定的「无模型」哨兵而不是伪造一个真实身份。
+uuid = { workspace = true }
+# 迁移脚本摘要（MLT-IMPL-06 §11）与 kernel `ContentDigest` 同取 SHA-256。
+sha2 = { workspace = true }

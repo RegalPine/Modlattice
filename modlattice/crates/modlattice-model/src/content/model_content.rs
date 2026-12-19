@@ -117,6 +117,29 @@ impl ModelContent {
             "payload": self.payload,
         })
     }
+
+    /// 从 canonical 形态还原：与 [`Self::to_value`] 严格对称。
+    ///
+    /// 与 `Deserialize` 实现的分工：线格式（`schema_reference`）用于接口/事载荷，
+    /// canonical 形态（`schemaReference`）用于**摘要与内容寻址落盘**。仓库读回的是后者，
+    /// 因此必须走本函数；两段键缺一即视为不自洽资产，不静默补默认值。
+    pub fn from_value(value: &serde_json::Value) -> DomainResult<Self> {
+        let missing = |key: &str| {
+            ModelFailure::InvariantViolation.error_at(
+                "ModelContent",
+                format!("canonical 形态缺少字段 {key}"),
+                "$",
+            )
+        };
+        let reference = value
+            .get("schemaReference")
+            .ok_or_else(|| missing("schemaReference"))?;
+        let payload = value
+            .get("payload")
+            .cloned()
+            .ok_or_else(|| missing("payload"))?;
+        Self::new(SchemaReference::from_value(reference)?, payload)
+    }
 }
 
 // 持久化形态：两段对象，未知字段拒绝（防止上层塞进运行态字段绕过边界）。
@@ -276,5 +299,45 @@ mod tests {
         );
         // 文档视图同理区分归属模型（顶层 modelId 参与文档摘要）。
         assert_ne!(document.digest().unwrap(), foreign.digest().unwrap());
+    }
+
+    /// F5 存储读回协议：落盘的是 canonical 形态，还原必须走 `from_value`。
+    ///
+    /// 这里的断言不是走过场：适配器写入用 `to_value()`（与摘要同源），
+    /// 若读回直接用 `from_str::<ModelContent>`（与 `Serialize` 同源的 snake_case），
+    /// 每条已提交修订都会反序列化失败—— F5 集成测试首跑就是这么撞红的。
+    /// 两侧必须在此钉住，不能再靠约定。
+    #[test]
+    fn canonical_form_round_trips_and_refuses_the_wire_form() {
+        let content = ModelContent::new(reference(), serde_json::json!({"name": "订单"})).unwrap();
+        let value = content.to_value();
+        assert_eq!(
+            ModelContent::from_value(&value).unwrap(),
+            content,
+            "canonical 形态必须可逐字还原"
+        );
+        // 摘要与落盘内容同源：还原后的内容重算摘要必须一致。
+        assert_eq!(
+            ModelContent::from_value(&value).unwrap().digest().unwrap(),
+            content.digest().unwrap()
+        );
+
+        // 线形态（snake_case）不得被误当成 canonical 形态接受。
+        let wire = serde_json::to_value(&content).unwrap();
+        assert!(
+            wire.get("schema_reference").is_some(),
+            "线形态仍用 snake_case"
+        );
+        let error = ModelContent::from_value(&wire).unwrap_err();
+        assert_eq!(error.category, ErrorCategory::Validation);
+        assert_eq!(error.code, code::BUSINESS_RULE_VIOLATION);
+
+        // 缺 payload 同样被拒（空内容不是合法模型内容）。
+        assert!(
+            ModelContent::from_value(
+                &serde_json::json!({ "schemaReference": value["schemaReference"].clone() })
+            )
+            .is_err()
+        );
     }
 }

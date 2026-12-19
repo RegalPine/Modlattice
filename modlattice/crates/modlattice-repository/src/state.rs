@@ -45,6 +45,17 @@ impl RevisionState {
     pub fn is_terminal(self) -> bool {
         !matches!(self, RevisionState::Prepared)
     }
+
+    /// 从 `model_revisions.write_state` 列值还原（与 [`RevisionState::as_str`] 互逆）。
+    ///
+    /// 未知列值返回 `None`：库里出现未定义的写入状态属数据完整性异常，
+    /// 必须由适配器报错而不是猜一个（MLT-IMPL-06 §9.2）。
+    pub fn from_storage(text: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|state| state.as_str() == text)
+    }
 }
 
 /// `recover()` 的三种结论（ADR-004 §5）。
@@ -87,5 +98,16 @@ mod tests {
             .map(|s| s.as_str())
             .collect();
         assert_eq!(rendered, vec!["PREPARED", "COMMITTED", "FAILED"]);
+    }
+
+    #[test]
+    fn storage_text_round_trips_and_rejects_unknown() {
+        for state in RevisionState::ALL {
+            assert_eq!(RevisionState::from_storage(state.as_str()), Some(state));
+        }
+        // RECOVERY_REQUIRED 是 PoC 阶段的第四态：产品端只允许三态 + 结论枚举，
+        // 因此未定义列值必须被拒（不得静默归入 Prepared）。
+        assert_eq!(RevisionState::from_storage("RECOVERY_REQUIRED"), None);
+        assert_eq!(RevisionState::from_storage("prepared"), None);
     }
 }

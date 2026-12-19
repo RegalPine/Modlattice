@@ -1,0 +1,559 @@
+//! `ExecutionRepository` 与 `EvidenceRepository` 的 SQLite 实现
+//! （MLT-IMPL-06 §4 表、§5；MLT-IMPL-07 §9.1、§11；MLT-IMPL-08 §10；ADR-010）。
+//!
+//! ## 终态锁定为什么落在适配器
+//!
+//! 端口只提供 `update_status`，不提供任意字段 update，因此「终态不可重新打开」只能由
+//! 实现方保证。判定完全交给 [`modlattice_capability::ensure_transition`]——十一态与迁移表
+//! 的唯一定义处在 capability（RISK-LEDGER R-1 禁止第四套词表），本模块不复制状态机。
+//!
+//! 另外用 `WHERE status = ?前值` 做**乐观并发**：读状态与写状态之间若被他人推进，
+//! 影响行数归零即返回 `Conflict`，不会把已过期的迁移写进库。
+//!
+//! ## 幂等键冲突的语义
+//!
+//! IMPL-07 §9.1 要求「同键不同输入不得静默复用」。复用判定属执行器（要比较 `input_digest`），
+//! 适配器只负责两件事：让同键重复插入不可能发生（部分唯一索引 + 前置判定），
+//! 以及把「键已被占用」表达成可诊断的 `AlreadyExists`，而不是 SQL 约束串。
+
+use modlattice_capability::ExecutionStatus;
+use modlattice_kernel::{ActorType, ContentDigest, CorrelationId, ExecutionId, Timestamp};
+use modlattice_repository::{
+    AssetKind, ConflictKind, EvidenceRecord, EvidenceRepository, ExecutionRecord,
+    ExecutionRepository, Page, PageOf, RepositoryError, RepositoryResult,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::store::{
+    SqliteStore, detached_model_id, is_unique_violation, map_sql, read_actor_id,
+    read_correlation_id, read_execution_id, read_optional_timestamp, read_project_id,
+    read_timestamp, read_workspace_id, stamp, window, window_bounds,
+};
+
+/// 执行行的列序（与 `EXECUTION_COLUMNS` 严格一致）。
+const EXECUTION_COLUMNS: &str = "execution_id, capability_id, capability_version, actor_id, \
+    actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, status, \
+    error_code, input_digest, output_digest, idempotency_key, trace_context";
+
+/// 把一行执行记录读成 `ExecutionRecord`（列值不可解析即数据不可信）。
+fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
+    let identity = &cells[0];
+    Ok(ExecutionRecord {
+        execution_id: read_execution_id("executions.execution_id", identity)?,
+        capability_id: cells[1].clone(),
+        capability_version: cells[2].clone(),
+        actor_id: read_actor_id("executions.actor_id", &cells[3])?,
+        actor_type: ActorType::parse(&cells[4]).ok_or_else(|| {
+            RepositoryError::integrity(
+                AssetKind::Execution,
+                identity.clone(),
+                format!("actor_type=\"{}\" 不在六类主体词表内", cells[4]),
+            )
+        })?,
+        workspace_id: read_workspace_id("executions.workspace_id", &cells[5])?,
+        project_id: if cells[6].is_empty() {
+            None
+        } else {
+            Some(read_project_id("executions.project_id", &cells[6])?)
+        },
+        correlation_id: read_correlation_id("executions.correlation_id", &cells[7])?,
+        started_at: read_timestamp(AssetKind::Execution, "executions.started_at", &cells[8])?,
+        completed_at: read_optional_timestamp(
+            AssetKind::Execution,
+            "executions.completed_at",
+            (!cells[9].is_empty()).then(|| cells[9].clone()),
+        )?,
+        status: ExecutionStatus::parse(&cells[10]).ok_or_else(|| {
+            RepositoryError::integrity(
+                AssetKind::Execution,
+                identity.clone(),
+                format!("status=\"{}\" 不在 ARCH-014 §8.1 十一态词表内", cells[10]),
+            )
+        })?,
+        error_code: none_if_empty(&cells[11]),
+        input_digest: optional_digest(
+            AssetKind::Execution,
+            "executions.input_digest",
+            identity,
+            &cells[12],
+        )?,
+        output_digest: optional_digest(
+            AssetKind::Execution,
+            "executions.output_digest",
+            identity,
+            &cells[13],
+        )?,
+        idempotency_key: none_if_empty(&cells[14]),
+        trace_context: none_if_empty(&cells[15]),
+    })
+}
+
+fn none_if_empty(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// 可选摘要列：空串表示「尚未产出」，非空但不可解析是完整性问题。
+fn optional_digest(
+    asset: AssetKind,
+    column: &str,
+    identity: &str,
+    text: &str,
+) -> RepositoryResult<Option<ContentDigest>> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    ContentDigest::from_hex(text).map(Some).map_err(|error| {
+        RepositoryError::integrity(
+            asset,
+            identity.to_string(),
+            format!("{column} 不可解析：{}", error.message),
+        )
+    })
+}
+
+fn digest_text(digest: Option<ContentDigest>) -> Option<String> {
+    digest.map(|value| value.to_hex())
+}
+
+/// 执行行查询（一条身份）。
+fn fetch_execution(
+    conn: &Connection,
+    sql: &str,
+    id: &str,
+) -> RepositoryResult<Option<ExecutionRecord>> {
+    let cells = window(conn, sql, &[&id.to_string()])?;
+    cells.first().map(|row| map_execution(row)).transpose()
+}
+
+impl ExecutionRepository for SqliteStore {
+    fn insert(&self, record: &ExecutionRecord) -> RepositoryResult<()> {
+        if record.is_terminal()
+            && record.error_code.is_none()
+            && record.status != ExecutionStatus::Succeeded
+        {
+            return Err(RepositoryError::integrity(
+                AssetKind::Execution,
+                record.execution_id.to_text(),
+                "失败类终态必须留下稳定错误码（IMPL-07 §7.1「拒绝须记录原因」）",
+            ));
+        }
+        let guard = self.conn()?;
+        // 幂等键先判定再插入：让「同键已被占用」带着可诊断的身份返回，
+        // 而不是把 SQLite 的部分唯一索引错误串抬到领域层。
+        if let Some(key) = record.idempotency_key.as_deref() {
+            let taken: Option<String> = guard
+                .query_row(
+                    "SELECT execution_id FROM executions WHERE idempotency_key = ?1",
+                    params![key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(map_sql)?;
+            if let Some(existing) = taken {
+                return Err(RepositoryError::already_exists(
+                    AssetKind::Execution,
+                    key.to_string(),
+                    format!(
+                        "幂等键已被执行 {existing} 占用，应先经 find_by_idempotency_key 判定复用"
+                    ),
+                ));
+            }
+        }
+        guard
+            .execute(
+                "INSERT INTO executions(execution_id, capability_id, capability_version, actor_id, \
+                    actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, \
+                    status, error_code, input_digest, output_digest, idempotency_key, trace_context) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                params![
+                    record.execution_id.to_text(),
+                    record.capability_id,
+                    record.capability_version,
+                    record.actor_id.to_text(),
+                    record.actor_type.as_str(),
+                    record.workspace_id.to_text(),
+                    record.project_id.map(|id| id.to_text()),
+                    record.correlation_id.to_text(),
+                    stamp(&record.started_at),
+                    record.completed_at.map(|at| stamp(&at)),
+                    record.status.as_str(),
+                    record.error_code,
+                    digest_text(record.input_digest),
+                    digest_text(record.output_digest),
+                    record.idempotency_key,
+                    record.trace_context,
+                ],
+            )
+            .map_err(|error| {
+                if is_unique_violation(&error) {
+                    return RepositoryError::already_exists(
+                        AssetKind::Execution,
+                        record.execution_id.to_text(),
+                        "执行身份或幂等键唯一约束被触发".to_string(),
+                    );
+                }
+                map_sql(error)
+            })
+            .map(|_| ())
+    }
+
+    fn update_status(
+        &self,
+        execution_id: ExecutionId,
+        status: ExecutionStatus,
+        error_code: Option<&str>,
+        completed_at: Option<Timestamp>,
+    ) -> RepositoryResult<()> {
+        let guard = self.conn()?;
+        let previous: Option<String> = guard
+            .query_row(
+                "SELECT status FROM executions WHERE execution_id = ?1",
+                params![execution_id.to_text()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(map_sql)?;
+        let text = previous.ok_or_else(|| {
+            RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "被推进的执行记录不存在".to_string(),
+            )
+        })?;
+        let from = ExecutionStatus::parse(&text).ok_or_else(|| {
+            RepositoryError::integrity(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                format!("status=\"{text}\" 不在十一态词表内"),
+            )
+        })?;
+        // 状态机判定唯一入口：非法迁移（含终态改写）→ Conflict / EXECUTION_TERMINAL_LOCKED。
+        // 诊断信息靠 `kind` 与稳定码承载（§13 七类的 `Conflict` 变体不设自由文本），
+        // 调用方可由 `get()` 读到当前态、并自行比对其请求的目标态得到完整原因。
+        //
+        // 顺序要求：本判定**必须早于**下面的 completed_at 完整性检查。记录已进终态时，
+        // 「你不能改写」才是真正的前提冲突；若先查完整性，调用方会收到
+        // 「缺少 completed_at」这种把它引向补时间戳的误导结论（ADR-010 终态锁定）。
+        if modlattice_capability::ensure_transition(from, status).is_err() {
+            return Err(RepositoryError::conflict(
+                detached_model_id(),
+                None,
+                None,
+                ConflictKind::ExecutionState,
+            ));
+        }
+        // 终态必须有完成时间（§11.1）：缺失属调用方契约违约，不得静默补一个当前时间。
+        if status.is_terminal() && completed_at.is_none() {
+            return Err(RepositoryError::integrity(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "进入终态必须同时写入 completed_at（§11.1）",
+            ));
+        }
+        let updated = guard
+            .execute(
+                "UPDATE executions SET status = ?1, error_code = ?2, completed_at = ?3 \
+                 WHERE execution_id = ?4 AND status = ?5",
+                params![
+                    status.as_str(),
+                    error_code,
+                    completed_at.map(|at| stamp(&at)),
+                    execution_id.to_text(),
+                    text,
+                ],
+            )
+            .map_err(map_sql)?;
+        if updated != 1 {
+            // 读状态与写状态之间被并发推进：本次迁移的前提已失效。
+            return Err(RepositoryError::conflict(
+                detached_model_id(),
+                None,
+                None,
+                ConflictKind::ExecutionState,
+            ));
+        }
+        Ok(())
+    }
+
+    fn attach_output(
+        &self,
+        execution_id: ExecutionId,
+        output_digest: ContentDigest,
+    ) -> RepositoryResult<()> {
+        let guard = self.conn()?;
+        let updated = guard
+            .execute(
+                "UPDATE executions SET output_digest = ?1 WHERE execution_id = ?2",
+                params![output_digest.to_hex(), execution_id.to_text()],
+            )
+            .map_err(map_sql)?;
+        if updated == 0 {
+            return Err(RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "补齐输出摘要需要既有执行记录".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn get(&self, execution_id: ExecutionId) -> RepositoryResult<Option<ExecutionRecord>> {
+        let guard = self.conn()?;
+        fetch_execution(
+            &guard,
+            &format!("SELECT {EXECUTION_COLUMNS} FROM executions WHERE execution_id = ?1"),
+            &execution_id.to_text(),
+        )
+    }
+
+    fn find_by_idempotency_key(&self, key: &str) -> RepositoryResult<Option<ExecutionRecord>> {
+        let guard = self.conn()?;
+        fetch_execution(
+            &guard,
+            &format!("SELECT {EXECUTION_COLUMNS} FROM executions WHERE idempotency_key = ?1"),
+            key,
+        )
+    }
+
+    fn list_by_correlation(
+        &self,
+        correlation_id: CorrelationId,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        let correlation = correlation_id.to_text();
+        let (limit, offset) = window_bounds(page);
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EXECUTION_COLUMNS} FROM executions WHERE correlation_id = ?1 \
+                 ORDER BY started_at ASC, execution_id ASC LIMIT ?2 OFFSET ?3"
+            ),
+            &[&correlation, &limit, &offset],
+        )?;
+        page_of(rows, page)
+    }
+
+    fn list_by_capability(
+        &self,
+        capability_id: &str,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        let capability = capability_id.to_string();
+        let (limit, offset) = window_bounds(page);
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EXECUTION_COLUMNS} FROM executions WHERE capability_id = ?1 \
+                 ORDER BY started_at DESC, execution_id ASC LIMIT ?2 OFFSET ?3"
+            ),
+            &[&capability, &limit, &offset],
+        )?;
+        page_of(rows, page)
+    }
+
+    fn list_unfinished(&self, page: Page) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        let (limit, offset) = window_bounds(page);
+        // 终态集合由词表判定，不在 SQL 里硬编码状态串（避免第四套词表在此重生）。
+        let terminal: Vec<String> = ExecutionStatus::ALL
+            .iter()
+            .copied()
+            .filter(|status| status.is_terminal())
+            .map(|status| status.as_str().to_string())
+            .collect();
+        let placeholders: Vec<String> = (1..=terminal.len()).map(|n| format!("?{n}")).collect();
+        let sql = format!(
+            "SELECT {EXECUTION_COLUMNS} FROM executions WHERE status NOT IN ({}) \
+             ORDER BY started_at ASC, execution_id ASC LIMIT ?{} OFFSET ?{}",
+            placeholders.join(", "),
+            terminal.len() + 1,
+            terminal.len() + 2,
+        );
+        let mut args: Vec<&dyn rusqlite::ToSql> =
+            terminal.iter().map(|t| t as &dyn rusqlite::ToSql).collect();
+        let limit_ref = limit;
+        let offset_ref = offset;
+        args.push(&limit_ref);
+        args.push(&offset_ref);
+        let rows = window(&guard, &sql, &args)?;
+        page_of(rows, page)
+    }
+}
+
+/// 原始行 → 领域记录 → 分页窗口。
+fn page_of(rows: Vec<Vec<String>>, page: Page) -> RepositoryResult<PageOf<ExecutionRecord>> {
+    let items = rows
+        .iter()
+        .map(|cells| map_execution(cells))
+        .collect::<RepositoryResult<Vec<ExecutionRecord>>>()?;
+    Ok(PageOf::from_window(items, page))
+}
+
+impl EvidenceRepository for SqliteStore {
+    fn register(&self, evidence: &EvidenceRecord) -> RepositoryResult<()> {
+        let guard = self.conn()?;
+        let existing = self.read_evidence(&guard, &evidence.evidence_id)?;
+        if let Some(previous) = existing {
+            // 证据不可改写：同内容重放 = 幂等成功，内容不符 = 拒绝。
+            if previous == *evidence {
+                return Ok(());
+            }
+            return Err(RepositoryError::already_exists(
+                AssetKind::Evidence,
+                evidence.evidence_id.clone(),
+                "证据身份已存在且内容不符：既有证据不得被改写".to_string(),
+            ));
+        }
+        guard
+            .execute(
+                "INSERT INTO execution_evidence(evidence_id, evidence_type, execution_id, \
+                    subject_id, subject_revision_id, artifact_reference, content_digest, \
+                    created_at, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    evidence.evidence_id,
+                    evidence.evidence_type,
+                    evidence.execution_id.to_text(),
+                    evidence.subject_id,
+                    evidence.subject_revision_id.map(|id| id.to_text()),
+                    evidence.artifact_reference,
+                    evidence.content_digest.to_hex(),
+                    stamp(&evidence.created_at),
+                    evidence.created_by.to_text(),
+                ],
+            )
+            .map_err(|error| {
+                if is_unique_violation(&error) {
+                    // 并发同键登记：与前置判定同样以「不可改写」表述，调用方需自行读回比较。
+                    return RepositoryError::already_exists(
+                        AssetKind::Evidence,
+                        evidence.evidence_id.clone(),
+                        "证据身份已被并发登记".to_string(),
+                    );
+                }
+                map_sql(error)
+            })?;
+        Ok(())
+    }
+
+    fn verify(&self, evidence_id: &str, bytes: &[u8]) -> RepositoryResult<bool> {
+        // 显式限定：`SqliteStore` 同时实现 `ExecutionRepository` 与 `EvidenceRepository`，
+        // 两者都有 `get`，不限定则方法名歧义。
+        let evidence = EvidenceRepository::get(self, evidence_id)?.ok_or_else(|| {
+            RepositoryError::not_found(
+                AssetKind::Evidence,
+                evidence_id.to_string(),
+                "校验需要先有登记的证据".to_string(),
+            )
+        })?;
+        Ok(ContentDigest::of_bytes(bytes) == evidence.content_digest)
+    }
+
+    fn get(&self, evidence_id: &str) -> RepositoryResult<Option<EvidenceRecord>> {
+        let guard = self.conn()?;
+        self.read_evidence(&guard, evidence_id)
+    }
+
+    fn list_for_execution(
+        &self,
+        execution_id: ExecutionId,
+    ) -> RepositoryResult<Vec<EvidenceRecord>> {
+        let guard = self.conn()?;
+        let execution = execution_id.to_text();
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE execution_id = ?1 \
+                 ORDER BY evidence_id ASC"
+            ),
+            &[&execution],
+        )?;
+        rows.iter().map(|cells| map_evidence(cells)).collect()
+    }
+
+    fn list_for_model(
+        &self,
+        model_id: modlattice_kernel::ModelId,
+        page: Page,
+    ) -> RepositoryResult<PageOf<EvidenceRecord>> {
+        let guard = self.conn()?;
+        let subject = model_id.to_text();
+        let (limit, offset) = window_bounds(page);
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE subject_id = ?1 \
+                 ORDER BY created_at DESC, evidence_id ASC LIMIT ?2 OFFSET ?3"
+            ),
+            &[&subject, &limit, &offset],
+        )?;
+        let items = rows
+            .iter()
+            .map(|cells| map_evidence(cells))
+            .collect::<RepositoryResult<Vec<EvidenceRecord>>>()?;
+        Ok(PageOf::from_window(items, page))
+    }
+}
+
+/// 证据行查询（同一连接上，不取锁）。
+const EVIDENCE_COLUMNS: &str = "evidence_id, evidence_type, execution_id, subject_id, \
+    subject_revision_id, artifact_reference, content_digest, created_at, created_by";
+
+impl SqliteStore {
+    /// 在已持有的连接上读一条证据（`register` 的前置判定与 `get` 共用同一条路径）。
+    fn read_evidence(
+        &self,
+        conn: &Connection,
+        evidence_id: &str,
+    ) -> RepositoryResult<Option<EvidenceRecord>> {
+        let rows = window(
+            conn,
+            &format!("SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE evidence_id = ?1"),
+            &[&evidence_id.to_string()],
+        )?;
+        rows.first().map(|cells| map_evidence(cells)).transpose()
+    }
+}
+
+/// 证据行 → 领域记录。
+fn map_evidence(cells: &[String]) -> RepositoryResult<EvidenceRecord> {
+    let identity = &cells[0];
+    let digest = ContentDigest::from_hex(&cells[6]).map_err(|error| {
+        RepositoryError::integrity(
+            AssetKind::Evidence,
+            identity.clone(),
+            format!("证据摘要列不可解析：{}", error.message),
+        )
+    })?;
+    Ok(EvidenceRecord {
+        evidence_id: cells[0].clone(),
+        evidence_type: cells[1].clone(),
+        execution_id: read_execution_id("execution_evidence.execution_id", &cells[2])?,
+        subject_id: cells[3].clone(),
+        subject_revision_id: if cells[4].is_empty() {
+            None
+        } else {
+            Some(read_revision_id_evidence(&cells[4])?)
+        },
+        artifact_reference: cells[5].clone(),
+        content_digest: digest,
+        created_at: read_timestamp(
+            AssetKind::Evidence,
+            "execution_evidence.created_at",
+            &cells[7],
+        )?,
+        created_by: read_actor_id("execution_evidence.created_by", &cells[8])?,
+    })
+}
+
+/// 证据可指向任意资产的修订，故此处只校验身份格式（不假设它属于某模型）。
+fn read_revision_id_evidence(text: &str) -> RepositoryResult<modlattice_kernel::RevisionId> {
+    modlattice_kernel::RevisionId::parse(text).map_err(|error| {
+        RepositoryError::integrity(
+            AssetKind::Evidence,
+            text.to_string(),
+            format!("修订列不可解析：{}", error.message),
+        )
+    })
+}

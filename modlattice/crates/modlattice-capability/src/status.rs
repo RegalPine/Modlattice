@@ -78,6 +78,18 @@ impl ExecutionStatus {
         )
     }
 
+    /// 从持久化列值还原（与 [`ExecutionStatus::as_str`] 严格互逆）。
+    ///
+    /// 供 F5 的执行记录读回路径使用：未知取值返回 `None`，由调用方（适配器）
+    /// 转成完整性错误，而不是默默当成某个已有状态——否则「库里写着未定义状态」
+    /// 会被当成合法执行事实（ARCH-014 §8.1）。
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|status| status.as_str() == text)
+    }
+
     /// ARCH-014 §8.1 规范迁移表的后继集合。
     pub fn allowed_next(self) -> &'static [ExecutionStatus] {
         use ExecutionStatus::*;

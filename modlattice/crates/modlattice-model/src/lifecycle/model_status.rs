@@ -64,6 +64,17 @@ impl ModelStatus {
         ModelStatus::Draft
     }
 
+    /// 从持久化列值还原（与 [`ModelStatus::as_str`] 严格互逆）。
+    ///
+    /// 未知取值返回 `None` 而不是静默归入 `Draft`：仓储读回时 `None` 必须成为
+    /// 完整性错误，否则「库里写着没定义过的状态」会被掩盖（MLT-IMPL-06 §9.2）。
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|status| status.as_str() == text)
+    }
+
     /// 从本状态可以进入的目标状态集合（转换表**集中在此定义**，与 §12 状态转换图逐边一致）。
     ///
     /// 图中未出现的两条边在此显式说明处置：
@@ -222,5 +233,16 @@ mod tests {
         assert_eq!(back, ModelStatus::Deprecated);
         // 宽松写法（小写、别名）必须被拒，避免持久化列值出现两套拼写。
         assert!(serde_json::from_value::<ModelStatus>(serde_json::json!("deprecated")).is_err());
+    }
+
+    #[test]
+    fn parse_is_inverse_of_as_str_and_rejects_unknown() {
+        // 仓储读回路径的唯一入口：与 as_str 互逆，且未知值不得静默归类。
+        for status in ModelStatus::ALL {
+            assert_eq!(ModelStatus::parse(status.as_str()), Some(status));
+        }
+        assert_eq!(ModelStatus::parse("VALIDATED"), None);
+        assert_eq!(ModelStatus::parse("draft"), None);
+        assert_eq!(ModelStatus::parse(""), None);
     }
 }

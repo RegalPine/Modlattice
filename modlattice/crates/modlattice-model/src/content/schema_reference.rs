@@ -13,6 +13,7 @@
 use modlattice_kernel::{DomainResult, SchemaId};
 use serde::{Deserialize, Serialize};
 
+use crate::error::ModelFailure;
 use crate::naming::validate_display_text;
 
 /// Schema 版本标签。
@@ -98,6 +99,31 @@ impl SchemaReference {
             "schemaId": self.schema_id.to_text(),
             "version": self.version.as_str(),
         })
+    }
+
+    /// 结构还原：与 [`Self::to_value`] 严格对称的 canonical 形态。
+    ///
+    /// 为什么需要单独一个入口：`Serialize`/`Deserialize` 走的是 `schema_id` 线格式，
+    /// 而**摘要与落盘内容**走的是 `schemaId` canonical 形态（ADR-017）。两套键名不同，
+    /// 读回内容对象必须用本函数——否则「写用摘要口径、读用 serde 口径」会让每条已提交
+    /// 修订都无法还原。
+    pub fn from_value(value: &serde_json::Value) -> DomainResult<Self> {
+        let field = |key: &str| -> DomainResult<&str> {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| {
+                    ModelFailure::InvariantViolation.error_at(
+                        "SchemaReference",
+                        format!("canonical 形态缺少字符串字段 {key}"),
+                        "$.schemaReference",
+                    )
+                })
+        };
+        Ok(Self::new(
+            SchemaId::parse(field("schemaId")?)?,
+            SchemaVersion::new(field("version")?)?,
+        ))
     }
 }
 
@@ -192,5 +218,37 @@ mod tests {
             .collect();
         keys.sort_unstable();
         assert_eq!(keys, vec!["schemaId", "version"]);
+    }
+
+    /// F5 读回路径的前提：canonical 形态必须可逐字还原。
+    ///
+    /// 两套键名口径不可互换——落盘/摘要走 `schemaId`（ADR-017），
+    /// 接口线格式走 `schema_id`。因此「把线形态喂给 `from_value`」必须被拒，
+    /// 而不是静默还原出一个默认值（那会让存储层的读回缺陷伪装成成功）。
+    #[test]
+    fn canonical_form_round_trips_and_refuses_the_wire_form() {
+        let reference = SchemaReference::parse(schema(), "1.2.0").unwrap();
+        assert_eq!(
+            SchemaReference::from_value(&reference.to_value()).unwrap(),
+            reference,
+            "canonical 形态必须可无损还原"
+        );
+
+        let wire = serde_json::to_value(&reference).unwrap();
+        assert!(wire.get("schema_id").is_some(), "线形态仍用 snake_case");
+        let error = SchemaReference::from_value(&wire).unwrap_err();
+        assert_eq!(error.category, ErrorCategory::Validation);
+        assert_eq!(error.code, code::BUSINESS_RULE_VIOLATION);
+
+        // 缺版本同样被拒：还原入口不得为「自动选最新」开口子（IMPL-05 §6.2）。
+        assert!(
+            SchemaReference::from_value(&serde_json::json!({ "schemaId": schema().to_text() }))
+                .is_err()
+        );
+        // 非文本值不得被 `as_str` 静默漏过。
+        assert!(
+            SchemaReference::from_value(&serde_json::json!({ "schemaId": 1, "version": "1.0.0" }))
+                .is_err()
+        );
     }
 }

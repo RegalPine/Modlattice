@@ -48,6 +48,14 @@ impl ActorType {
         ActorType::System,
         ActorType::CliClient,
     ];
+
+    /// 从持久化列值还原（与 [`ActorType::as_str`] 严格互逆）。
+    ///
+    /// 未知取值返回 `None`：执行记录读回时它必须成为错误，而不是被归入某个已知主体
+    /// 类型（否则审计会把未定义主体当成可信身份）。取值集合仍受 IMPL-03 §4.4 「六值不增删」约束。
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|kind| kind.as_str() == text)
+    }
 }
 
 impl fmt::Display for ActorType {

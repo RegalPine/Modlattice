@@ -13,4 +13,10 @@ workspace = true
 [dependencies]
 modlattice-kernel = { path = "../modlattice-kernel" }
 modlattice-model = { path = "../modlattice-model" }
+# Schema / Validation 与执行十一态的端口签名直接复用既有词表类型，不在 Port 层复制
+# 第四、第五套状态枚举（RISK-LEDGER R-1 纪律）。这两条边超出 MLT-IMPL-02 §5.2 矩阵
+# 的显式列举，理由与逐条影响记录在 src/lib.rs 的「依赖偏离」小节。
+modlattice-schema = { path = "../modlattice-schema" }
+modlattice-capability = { path = "../modlattice-capability" }
 serde = { workspace = true }
+serde_json = { workspace = true }
