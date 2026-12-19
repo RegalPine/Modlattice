@@ -270,11 +270,13 @@ python3 scripts/deps-check.py                            # 期望末行含「tas
 |---|---|---|---|---|
 | `b99378a`（代码收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** / 0 条代码或 doc 告警 | 1222 行 | 即 `F7-evidence.md` 的 `commit_id`/`execution_id` 来源 |
 | `0e76942`（docs 收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1226 行 | 本轮仅改 markdown，数字逐项不变 → 证据不因文档提交而漂移 |
-| `524ac36`（M1 裁决回写后 = 阶段 1 终止 HEAD） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1222 行 | R-16 裁决回写仍仅改 markdown（含 IMPL-01 规范文本），代码零变更；数字与 `F7-evidence.md` 逐条表完全一致 |
+| `524ac36`（R-16 裁决回写件） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1222 行 | 裁决回写仍仅改 markdown（含 IMPL-01 规范文本），代码零变更；数字与 `F7-evidence.md` 逐条表完全一致 |
 
 日志里出现的 7 处 `warning` 字样均为环境侧提示（`~/.cargo/config` 路径弃用）与
 `check.sh` 自身的步骤标题，**不是**代码/文档告警（按此区分计 0 告警）。
 
-**真实运行也在终止 HEAD 上复跑过**：`cargo run -q -p taskflow --bin taskflow-golden-project /tmp/f7-run-m1`
+**真实运行也在 `524ac36` 上复跑过**（工作树当时干净）：`cargo run -q -p taskflow --bin taskflow-golden-project /tmp/f7-run-m1`
 → 退出码 **0**，126 行，`[小结] 调度 13 次（SUCCEEDED 9），Execution Record 回读 13 条，Evidence 记录 28 条，对照断言失败 0 条`，
 与 §2.1 当时捕获的日志逐数字一致（两份日志仅差数据目录名的字符长度），即 M1 出口结论在阶段 1 结束时仍**可复现**而非仅当时成立。
+
+口径说明：本表不写「终止 HEAD」——本节自身的提交会继续前移 HEAD，故只声明**每次验证发生时所在的具体 commit**；其后的提交均为对本报告的 markdown 补记，不含代码变更，不影响以上任何数字。
