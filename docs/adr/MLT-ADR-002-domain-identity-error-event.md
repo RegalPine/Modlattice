@@ -32,7 +32,7 @@
 
 ## Rationale
 
-POC-01 `identity_independent_of_element_insertion_order`、`error_taxonomy`（11 类稳定）、`event_serde`（往返）三组测试验证语义。
+POC-01 `identity_independent_of_element_insertion_order`、`error_taxonomy`（11 类稳定）、`event_serde`（往返）三组测试验证语义。事件结构另经基准量化选型代价：`event_emit` 三档基准显示纯发射 ≈ 0.37 µs/事件（≈ 2.7 M 事件/s）、含 `serde_json` 序列化 ≈ 0.57 µs/事件，且 1,000→10,000 单位成本持平（线性），即本 ADR 采纳的「纯数据 + `EventId` 去重」事件形态不构成 ARCH-005 §6.2 Outbox 的性能瓶颈（瓶颈在事务提交侧，见 ADR-004）。
 
 ## Consequences
 
@@ -47,6 +47,7 @@ POC-01 `identity_independent_of_element_insertion_order`、`error_taxonomy`（11
 
 - 代码：`poc/poc01-domain-core/src/{identity,error,event}.rs`
 - 测试：`tests/{domain_rules,error_taxonomy,event_serde}.rs`
+- 基准：`benches/domain.rs` 的 `event_emit` 组（仅发射 / 发射+序列化 / 端到端 `create_model` 三档归因）
 - 报告：`poc/reports/poc01-domain-core.md`
 - commit：d1d5825
 

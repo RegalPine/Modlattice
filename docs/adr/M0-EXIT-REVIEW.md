@@ -11,7 +11,7 @@
 | ① 源代码 | `poc01-domain-core`（error/identity/event/service，6 个源文件）+ `poc01-tracing-probe` | `poc02-model-schema`（schema_def/instance/runtime/reference/compat/binding，7 个） | 端口 + 三适配器 + testkit 共 5 crate（`poc03-repo-{port,rusqlite,sqlx,diesel,testkit}`） |
 | ② 自动化测试 | **15 通过**（domain_rules 5 / application_service 3 / architecture 2 / error_taxonomy 2 / event_serde 2 / tracing_json 1） | **17 通过**（schema_validation 4 / identity_content 4 / cross_reference 4 / version_compat 5） | **13 通过**（conformance 4 / crash 4 / concurrency 3 / backup 1 + port 单测 1），同一套 conformance 跑遍三适配器 |
 | ③ 验证报告 | `poc/reports/poc01-domain-core.md` | `poc/reports/poc02-model-schema.md` | `poc/reports/poc03-repository-traceability.md` |
-| ④ 性能/基准证据 | `benches/`：validate 1k ≈ 72µs、10k ≈ 657–713µs；content_hash 1k ≈ 321µs | `benches/`：validate 10k ≈ 2.05ms、50k ≈ 10.5ms（近似线性，对 MLT-02-04 §4.1 P95≤2s 余量 >190×）；**流式 vs 全量内存峰值实测**（`examples/memprobe.rs` + `scripts/memprobe.sh`）：200k 元素全量 167MiB vs 流式 9MiB（规模无关），耗时再省 11–17%，且两策略检出等价（三档 PASS） | `benches/` + 实测：两阶段写入 ~0.26–0.33ms（余量 ≈3000×）；4 写者 ×25 提交 ≈1794 TPS，`SQLITE_BUSY` 上抛 0；busy_timeout 因果对照 39µs vs 328ms |
+| ④ 性能/基准证据 | `benches/`：validate 1k ≈ 72µs、10k ≈ 657–713µs；content_hash 1k ≈ 321µs；**事件发射吞吐**（`event_emit` 三档归因）：纯发射 ≈ 0.37µs/事件（≈2.7M/s）、含序列化 ≈ 0.57µs/事件，1k→10k 单位成本持平（线性），且较 POC-03 实测 DB 提交吞吐高约三个数量级 → Outbox 瓶颈在事务而非领域侧 | `benches/`：validate 10k ≈ 2.05ms、50k ≈ 10.5ms（近似线性，对 MLT-02-04 §4.1 P95≤2s 余量 >190×）；**流式 vs 全量内存峰值实测**（`examples/memprobe.rs` + `scripts/memprobe.sh`）：200k 元素全量 167MiB vs 流式 9MiB（规模无关），耗时再省 11–17%，且两策略检出等价（三档 PASS） | `benches/` + 实测：两阶段写入 ~0.26–0.33ms（余量 ≈3000×）；4 写者 ×25 提交 ≈1794 TPS，`SQLITE_BUSY` 上抛 0；busy_timeout 因果对照 39µs vs 328ms |
 | ⑤ 已知限制 | 报告 §6 | 报告 §6（含类型系统三套口径不裁决） | 报告 §6（含掉电/`fsync` 失败、多进程并发未测） |
 | ⑥ 风险映射 | 报告 §7 | 报告 §7 | 报告 §7 |
 | ⑦ ADR 更新 | ADR-001/002/005 → ACCEPTED | ADR-003 → ACCEPTED（类型系统统一子项 DEFERRED） | ADR-004 → ACCEPTED；ADR-010/014 → ACCEPTED（子项 DEFERRED） |
@@ -50,7 +50,7 @@
 | ADR | 结论要点 | 关键证据 |
 |---|---|---|
 | MLT-ADR-001 | 模块化单体 + 单向依赖方向；工具链指纹 `edition=2024` / `resolver=3` 经实测确认可用（R-7 关闭） | POC-01 `architecture.rs` 清单+源码双锁断言 |
-| MLT-ADR-002 | 内容/UUID 驱动的身份 newtype、`DomainError` 稳定分类（对齐 MLT-14-01 §9.3 十一类）、纯数据可序列化 `DomainEvent`；结构化日志取 `tracing` | POC-01 15 项 + bench 数据；tracing probe 1 项 |
+| MLT-ADR-002 | 内容/UUID 驱动的身份 newtype、`DomainError` 稳定分类（对齐 MLT-14-01 §9.3 十一类）、纯数据可序列化 `DomainEvent`；结构化日志取 `tracing` | POC-01 15 项 + bench 数据（含 `event_emit` 事件发射吞吐）；tracing probe 1 项 |
 | MLT-ADR-003 | Schema 运行时经可替换 `SchemaValidator` trait 封装（引擎 `jsonschema`），内容哈希与名称/路径无关 | POC-02 17 项；50k 元素 10.5ms；大文档流式 9MiB vs 全量 167MiB（`ea39e02`） |
 | MLT-ADR-004 | **SQLite 驱动主选 rusqlite**；Repository 端口不暴露 SQL/事务对象；两阶段写入协议成立 | POC-03 13 项（三适配器同测）+ 崩溃注入；依赖 71 vs 311/80 节点、冷编译 9s vs 17s/16s |
 | MLT-ADR-005 | Capability 与应用服务边界：领域能力经统一 Port 组合，内存桩即可证明不依赖 DB | POC-01 `application_service` 3 项 |
