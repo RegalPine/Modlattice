@@ -902,17 +902,19 @@
 | # | 条目 | 证据 | 状态 |
 |---|---|---|---|
 | 1 | 导入 TaskFlow 最小需求 | `schemas/{project,task}.schema.json` + `Assets::open` 生产加载器读入（内联 `both_contracts_load_through_the_production_loader`、`source_digest_is_reproducible`）；**需求文档本身的导入**属阶段 2（IMPL-08 §16 L567 把 Requirement Model 列为后续扩展） | 部分（模型定义导入已做，Requirement 导入未做） |
-| 2 | 创建 Requirement Model | 未做。分阶段计划 F7 明令「领域对象仅 Project + Task」；`ModelLayer::Requirement` 与 `model.create` 的任意已登记类型通道已具备（内联 `generic_channel_carries_out_of_vocabulary_status` 证明通道不绑业务词表），但示例未注册 `taskflow.requirement` 类型 | 缺口（已登记 RISK-LEDGER R-16） |
+| 2 | 创建 Requirement Model | 未做。分阶段计划 F7 明令「领域对象仅 Project + Task」；`ModelLayer::Requirement` 与 `model.create` 的任意已登记类型通道已具备（内联 `generic_channel_carries_out_of_vocabulary_status` 证明通道不绑业务词表），但示例未注册 `taskflow.requirement` 类型 | **移交阶段 2**（M1 评审 2026-12-19 裁决，见 IMPL-01 §14 CH-001 与计划 §5 P2-8；原记为缺口，见 RISK-LEDGER R-16） |
 | 3 | 创建 Domain Model | `gp_01`/`gp_03` 创建的 `taskflow.project`/`taskflow.task` 即 Domain Model | 通过 |
 | 4 | 加载 Schema | 内联 `both_contracts_build_a_closed_type_registry`、`contract_carries_all_six_kinds_of_schema_information`；差分套件 `both_contract_carriers_are_loaded_and_addressable` | 通过 |
 | 5 | 验证 Model | `gp_08`、`gp_03`（四层 PASSED）、`gp_04`（FAILED） | 通过 |
 | 6 | 保存模型 | `full_chain_*` + `main.rs` 从 `models`/`model_revisions` 回读 | 通过 |
 | 7 | 创建 Revision | `gp_06`（业务通道）+ `gp_06+`（通用 `model.revision.create` 通道，`main.rs` 场景 6） | 通过 |
-| 8 | 创建 Baseline | **示例场景未触达**。能力层由 F3（`ModelBaseline` + `BaselineMember` 不可静默改集）与 F5（`sqlite_repository.rs::baseline_freezes_member_revisions`）在模型/仓库层证明可用；分阶段计划 F7 未把 Baseline 列为 Golden Project 场景，IMPL-08 §6/§7/§11.3 亦无对应条目 | 缺口（已登记 RISK-LEDGER R-16） |
-| 9 | 通过 Capability Executor 调用上述能力 | 除第 2、8 两项对应能力外，十项全部经执行器调度（`main.rs` 13 次） | 部分 |
+| 8 | 创建 Baseline | **示例场景未触达**。能力层由 F3（`ModelBaseline` + `BaselineMember` 不可静默改集）与 F5（`sqlite_repository.rs::baseline_freezes_member_revisions`）在模型/仓库层证明可用；分阶段计划 F7 未把 Baseline 列为 Golden Project 场景，IMPL-08 §6/§7/§11.3 亦无对应条目 | **移交阶段 2**（同上 CH-001 / P2-8；Baseline **机制**本身仍属阶段 1 已交付，见 §11 第 6 项）|
+| 9 | 通过 Capability Executor 调用上述能力 | 除第 2、8 两项（已移交阶段 2）外，**阶段 1 交付的十项能力全部经执行器调度**（`main.rs` 13 次，无一处直调 Handler）| 通过（阶段 1 范围内；整体十条的闭环待阶段 2 P2-8 补齐后重判）|
 | 10 | 输出完整执行记录 | `[Execution Record]` 表 13 条逐条回读 + `ER PASS` | 通过 |
 
-处置说明：第 2、8 项是 **IMPL-01 §7.7 与 IMPL-08 §6/§7/§11.3/§16 之间的口径差**，不是实现遗漏后未记录。分阶段计划 F7 段以 IMPL-08 为出口依据（「出口 = M1：IMPL-08 §14 十二条」），因此本轮按 IMPL-08 范围交付并把该差口径写入 RISK-LEDGER R-16 与报告 §5，供 M1 评审裁决是否把 Requirement/Baseline 场景补进阶段 1 或正式移交阶段 2。
+处置说明：第 2、8 项是 **IMPL-01 §7.7 与 IMPL-08 §6/§7/§11.3/§16 之间的口径差**，不是实现遗漏后未记录。分阶段计划 F7 段以 IMPL-08 为出口依据（「出口 = M1：IMPL-08 §14 十二条」），因此本轮按 IMPL-08 范围交付并把该差口径写入 RISK-LEDGER R-16 与报告 §5。
+
+**M1 评审裁决结果（2026-12-19）：正式移交阶段 2**。所选处置不是“把两条归为已完成”，而是通走 BASE-06 §14 变更治理把阶段划分写回规范：MLT-IMPL-01 §7.7 第 2、8 两条已标注为阶段 2 承接，并新增 §14 变更记录 **CH-001**（类型 Compatible，本文版本 1.0→1.1）；IMPL-08 文本未改（仅回指其 §16 L567 既有口径）；承接项已列入《Modlattice 分阶段实现计划》§5 **P2-8**。**不得误读为已覆盖**：`taskflow.requirement` 仍未注册、示例内仍无 Baseline 场景、仍无对应 GP 断言，本表第 2、8 项的状态由「缺口」改为「移交阶段 2」只是**责任阶段变更**而非完成度变更；P2-8 完成前不得宣布 §7.7 十条全部达成（R-16 因此仍不得关闭）。
 
 ### MLT-IMPL-01 §11「阶段完成标准」十条对账（= 阶段 1 出口 = M1，跨 F1~F7 汇总）
 
@@ -925,11 +927,11 @@
 | 3 | Model Identity 和核心模型对象已经实现 | `modlattice-model` **161 例**全 ok（F3 的 identity/entity/content/revision/version/baseline/lifecycle 七模块 + F7 新增保留键回归护栏）；F7 在真实链路上复核身份稳定性（`gp_02_get_project_returns_the_same_model`、`gp_06_task_update_creates_a_new_revision`） | 通过 |
 | 4 | Schema Runtime 可以完成基础模型校验 | `modlattice-schema` **250 例**全 ok（F4）；F7 侧四层真实执行有证据：`gp_03_..._four_layers_passed` 断言 Syntax/Structural/Semantic/Reference 四层顺序稳定且逐层 `PASSED`，`domain_rules_beyond_schema.rs` 10 例出差分结论 | 通过 |
 | 5 | SQLite Repository 可以管理模型资产 | `modlattice-storage-sqlite` **55 例** + `modlattice-repository` **37 例**全 ok（F5 十二项禁 Mock + F6 第 11 端口）；F7 的 `full_chain_persists_execution_records_and_five_evidence_types` 与 `main.rs` 均开**真实文件库** `repo.db` + `content/` 并回读 | 通过 |
-| 6 | Revision、Version 和 Baseline 机制可以实际运行 | Revision：F5 `sqlite_repository.rs` 的原子性/不可变/CAS 用例 + F7 `gp_06_task_update_creates_a_new_revision`、`gp_07_stale_expected_revision_yields_conflict`、通用 `model.revision.create` 通道；Version：`sqlite_repository.rs::version_publish_rules_hold`；Baseline：`sqlite_repository.rs::baseline_freezes_member_revisions` + `baseline_membership::baseline_membership_does_not_reach_into_the_models`（均在本文件逐条表中 `OK`）。**口径区分**：本条只要求三机制「可实际运行」，已在仓库/领域层以真实执行取得证据，故判通过；而 §7.7 第 8 项要求的是把 Baseline 写进 TaskFlow 示例场景，那一项仍记**缺口**（R-16），两者不得互相顶替 | 通过（但见 §7.7 第 2、8 项缺口） |
+| 6 | Revision、Version 和 Baseline 机制可以实际运行 | Revision：F5 `sqlite_repository.rs` 的原子性/不可变/CAS 用例 + F7 `gp_06_task_update_creates_a_new_revision`、`gp_07_stale_expected_revision_yields_conflict`、通用 `model.revision.create` 通道；Version：`sqlite_repository.rs::version_publish_rules_hold`；Baseline：`sqlite_repository.rs::baseline_freezes_member_revisions` + `baseline_membership::baseline_membership_does_not_reach_into_the_models`（均在本文件逐条表中 `OK`）。**口径区分**：本条只要求三机制「可实际运行」，已在仓库/领域层以真实执行取得证据，故判通过；而 §7.7 第 8 项要求的是把 Baseline 写进 TaskFlow 示例场景，那一项已经 M1 评审裁决**移交阶段 2**（CH-001 / P2-8），两者不得互相顶替 | 通过 |
 | 7 | Capability Executor 可以统一执行正式能力 | `modlattice-capability` **117 例** + `modlattice-runtime` **31 例** + `modlattice-application` **2 例**全 ok；F7 的 13 次调度**全部**经 `TaskFlowRuntime::execute` → `ExecutionCoordinator`（无一处直调 Handler），`gp_10_unauthorized_execution_is_rejected_before_handler` 证明授权失败不进 Handler，F6 `bypassing_the_executor_leaves_no_audit_trace` 证明绕行者不留痕 | 通过 |
 | 8 | TaskFlow 最小模型闭环可以实际运行 | `cargo run -p taskflow --bin taskflow-golden-project /tmp/f7-run-docs` **退出码 0**（`_raw/f7-golden-run.log` 126 行：13 次调度 / 13 条 Execution Record 回读 / 28 条 Evidence / 五类证据 5/5 / 14 条对照全 PASS）；这是真实进程 stdout，非测试断言 | 通过 |
 | 9 | 关键测试具有可复核证据 | `docs/implementation/F1~F7-evidence.md` 七份已入库，字段严格对齐 IMPL-01 §8.3（`commit_id / crate / test_suite / execution_id / test_status / timestamp / 失败详情`），F7 份含 **808 条用例逐条列表**；复跑命令 = 报告 §9。**必须声明的限制**：`docs/implementation/_raw/` 受 `modlattice/.gitignore` 排除，故原始 `check.sh` 日志与真实运行 stdout 只在本机保留（未入库），随库分发的是解析后的逐条用例表 + 手工对账块；换机复核需重跑命令而非阅读本目录 | 通过（附 _raw 不入库的显式声明） |
-| 10 | 实际实现与冻结规范不存在未处理的重大冲突 | 已晋升的 ADR 仅 001~005/010/014 + 本轮 016/017/018（各自 ACCEPTED 范围见 `RISK-LEDGER.md` 状态说明）；M0 §4.2 的 ADR-006/007/008/009/011/012/013/015 **未被当作既成事实**：仓内无 Prototype Registry、无 MCP/REST/CLI 适配器实现、无生成引擎、无多租户与分布式调度代码（核实口径：`Prototype` 只作为 `CapabilityCategory` 的分类词表项存在（IMPL-07 §5），MCP/REST 只出现在“后续阶段才接”的注释里，`axum`/`rmcp` 仅作为**被禁名单**出现在 `architecture.rs` 的黑名单断言，且十份 Cargo.toml（根为 virtual workspace，无 `[dependencies]` 段）无任一协议/运行时依赖声明）；与冻结规范的差异均**已登记且已处置**而非未处理：R-4 类型系统 interim、R-1 执行态第四套不引入、R-3 能力映射不扩写、R-12~R-15 四项纪律型风险、R-16 本期新增。**诚实结论**：十条中只有第 6 项与本表 §7.7 的口径差依赖「完成标准」与「首期范围」的语义区分，已交 M1 评审而非自行关闭，因此本条记为**有条件通过**，条件 = R-16 待裁决 | 有条件通过 |
+| 10 | 实际实现与冻结规范不存在未处理的重大冲突 | 已晋升的 ADR 仅 001~005/010/014 + 本轮 016/017/018（各自 ACCEPTED 范围见 `RISK-LEDGER.md` 状态说明）；M0 §4.2 的 ADR-006/007/008/009/011/012/013/015 **未被当作既成事实**：仓内无 Prototype Registry、无 MCP/REST/CLI 适配器实现、无生成引擎、无多租户与分布式调度代码（核实口径：`Prototype` 只作为 `CapabilityCategory` 的分类词表项存在（IMPL-07 §5），MCP/REST 只出现在“后续阶段才接”的注释里，`axum`/`rmcp` 仅作为**被禁名单**出现在 `architecture.rs` 的黑名单断言，且十份 Cargo.toml（根为 virtual workspace，无 `[dependencies]` 段）无任一协议/运行时依赖声明）；与冻结规范的差异均**已登记且已处置**而非未处理：R-4 类型系统 interim、R-1 执行态第四套不引入、R-3 能力映射不扩写、R-12~R-15 四项纪律型风险、R-16 本期新增已于 **M1 评审 2026-12-19 裁决处置**（选「正式移交阶段 2」，回写件为 IMPL-01 §14 CH-001，本文 1.0→1.1）。**诚实结论**：曾唯一依赖「完成标准」与「首期范围」语义区分的那一项已不再悬空 —— §11 本条要求的是「不存在**未处理**的重大冲突」，而 R-16 已经变更治理**处理完毕**（冲突不再靠实现方自行解释，已有基线级裁决记录与阶段 2 承接项），因此本条记为**通过**：冲突已处理 ≠ 口径差已消失，R-16 本身仍开放至 P2-8 完成。| 通过 |
 
 本节与上方 §14 十二条的关系：§14 是 F7 子阶段（= TaskFlow Golden Project）的出口，§11 是整个阶段 1 的出口；两者均附证据后才可宣布 M1 达成。
 
@@ -953,5 +955,5 @@
 1. **BASE-04 完整案例项未覆盖**（§11.4 表格口径）：任务删除、列表筛选、需求理解、原型绑定、工程生成、Web 应用验收。
 2. **§11.1 单元测试清单里的「Schema Type Resolver」**：由 F4 套件承载，示例侧只做契约闭合断言，未重复覆盖。
 3. **多进程真实并发、掉电/`fsync` 失败**：延续 F5 缺口 1，示例只覆盖同进程。
-4. **Baseline 与 Requirement 的端到端场景**：见 §7.7 对账第 2、8 项，待 M1 评审定位。
+4. **Baseline 与 Requirement 的端到端场景**：见 §7.7 对账第 2、8 项，已经 M1 评审 2026-12-19 裁决**正式移交阶段 2**（IMPL-01 §14 CH-001 + 计划 §5 P2-8）。
 5. **文档测试为 0**：`Doc-tests taskflow` 套件解析到 0 例，示例 crate 的用法说明目前是叙述性文档，未提供可编译 example；补 example 需先冻结对外 API 形状（阶段 2 议题）。

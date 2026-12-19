@@ -18,8 +18,8 @@
 - `bash scripts/check.sh` 六项全绿（fmt / clippy `-D warnings` / test / check / doc / deps），`cargo doc --workspace --no-deps` 零告警。
 - `cargo run -p taskflow --bin taskflow-golden-project <dir>` **退出码 0**：13 次真实能力调度、13 条 Execution Record 回读、28 条 Evidence 落库、§10 五类证据覆盖 **5/5**、场景对照 **14 条全 PASS**。
 - MLT-IMPL-08 §14 十二条**全部达成**（逐条证据见 `F7-evidence.md` 的「F7 出口对账」§14 表）。
-- **M1 出口的双依据均已对账**：除上述 §14 十二条外，`F7-evidence.md` 另有一节「MLT-IMPL-01 §11『阶段完成标准』十条对账」——这是跨 F1~F7 的阶段 1 总出口（数据取当前 HEAD 的逐 crate 汇总，不沿用各子阶段当时的旧数字）。十条中第 1~9 条通过（第 6 条附口径区分、第 9 条附 `_raw/` 不入库的显式声明），第 10 条「与冻结规范无未处理重大冲突」记**有条件通过**，条件 = 已登记的 **R-16** 待 M1 评审裁决。
-- **未达成项也已列全**：IMPL-01 §7.7 的「创建 Requirement Model」「创建 Baseline」两条未被 Golden Project 场景触达（§7 说明口径差），BASE-04 §4.1 的 25 条原子需求中 7 条未覆盖、2 条部分覆盖（§3 矩阵）。
+- **M1 出口的双依据均已对账**：除上述 §14 十二条外，`F7-evidence.md` 另有一节「MLT-IMPL-01 §11『阶段完成标准』十条对账」——这是跨 F1~F7 的阶段 1 总出口（数据取当前 HEAD 的逐 crate 汇总，不沿用各子阶段当时的旧数字）。十条中第 1~10 条**全部通过**（第 6 条附口径区分、第 9 条附 `_raw/` 不入库的显式声明）；第 10 条原记「有条件通过」（条件 = **R-16**），已于 **M1 评审 2026-12-19 裁决**：选「正式移交阶段 2」而非补进阶段 1，回写件为 IMPL-01 §14 **CH-001**（本文 1.0→1.1）+ 计划 §5 **P2-8**，条件因此消解。
+- **已列全的未覆盖项**（不是未处理冲突）：IMPL-01 §7.7 的「创建 Requirement Model」「创建 Baseline」两条未被 Golden Project 场景触达 —— 该口径差已经 M1 评审判定**移交阶段 2**（见 §7 与 IMPL-01 §14 CH-001），仍属实测缺项、不得写为已完成；BASE-04 §4.1 的 25 条原子需求中 7 条未覆盖、2 条部分覆盖（§3 矩阵）。
 
 本报告不宣称 BASE-04 §14.1 的 11 维通过标准已满足——阶段 1 只对其中 **Model / Validation / Verification** 三维 + **Traceability 的模型侧**持有证据（§3/§4）。
 
@@ -221,7 +221,15 @@ modlattice/examples/taskflow/            # workspace 成员（F7 从 exclude 移
 - 计划把 F7 的出口定为「IMPL-08 §14 十二条」，因此 M1 以 §14 判定；
 - Baseline 的可用性在 F3（`ModelBaseline` + `BaselineMember` 不可静默改集）与 F5（`sqlite_repository.rs::baseline_freezes_member_revisions`）持有证据，只是没有能力入口与端到端场景。
 
-逐条对账表与「通过/部分/缺口」判定见 `F7-evidence.md` 的「MLT-IMPL-01 §7.7 首期范围」小节；该口径差已登记 `docs/adr/RISK-LEDGER.md` **R-16**，供 M1 评审裁决：是把两条场景补进阶段 1（需要新增 2 项能力 + 1 个用例），还是正式移交阶段 2。
+逐条对账表与「通过/部分/移交」判定见 `F7-evidence.md` 的「MLT-IMPL-01 §7.7 首期范围」小节；该口径差已登记 `docs/adr/RISK-LEDGER.md` **R-16**。
+
+**M1 评审已裁决（2026-12-19）：正式移交阶段 2**，不补进阶段 1。理由是把两条场景强行塞进本轮会与计划 F7 段「领域对象仅 Project + Task」和 IMPL-08 §6/§7/§11.3 的场景集正面冲突，而 IMPL-08 §16（L567）本来就把 Requirement / Domain Model 扩展列为后续阶段——两条规范并不真矛盾，只是阶段划分不一致。因此走 BASE-06 §14 变更治理把裁决写回规范面：
+
+- **MLT-IMPL-01**：§7.7 第 2、8 两条标注为阶段 2 承接，新增 §14 变更记录 **CH-001**（类型 **Compatible**，版本 1.0→1.1）；
+- **IMPL-08**：文本未改（仅回指其 §16 L567 既有口径），故 §14 十二条出口判定不受影响；
+- **分阶段计划**：§5 新增 **P2-8** 承接行（Requirement 类型注册 + 用例、示例 Baseline 场景 + GP 断言与验收表重跑），§13.2 M1 行记「已达成」。
+
+**本报告不因此抬高完成度**：`taskflow.requirement` 仍未注册、示例内仍无 Baseline 场景、无对应 GP 断言；Baseline 的**机制**仍按 IMPL-01 §11 第 6 项属阶段 1 已交付（F3 领域层 + F5 `baseline_freezes_member_revisions` 持有证据），裁决只改变责任阶段而不改变实测状态。R-16 **仍开放**至 P2-8 完成，届时才可宣布 §7.7 十条全部达成。
 
 ---
 

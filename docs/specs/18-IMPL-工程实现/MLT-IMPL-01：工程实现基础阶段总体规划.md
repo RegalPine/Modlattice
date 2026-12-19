@@ -5,7 +5,7 @@
 **所属项目**：Modlattice  
 **阶段**：Implementation Foundation  
 **文档状态**：规划基线  
-**版本**：1.0
+**版本**：1.1（§7.7 两条移交阶段 2，见 §14 变更记录 CH-001）
 
 ---
 
@@ -427,19 +427,28 @@ modlattice-repository
 首期范围：
 
 1. 导入 TaskFlow 最小需求。
-2. 创建 Requirement Model。
+2. 创建 Requirement Model。（**由阶段 2 承接**，M1 评审判定，见 §14 CH-001）
 3. 创建 Domain Model。
 4. 加载 Schema。
 5. 验证 Model。
 6. 保存模型。
 7. 创建 Revision。
-8. 创建 Baseline。
+8. 创建 Baseline。（Baseline **机制**仍属本阶段必须交付且已验证（§11 第 6 项）；其在 TaskFlow 示例内的**端到端场景**由阶段 2 承接，见 §14 CH-001）
 9. 通过 Capability Executor 调用上述能力。
 10. 输出完整执行记录。
 
 本系列首先验证需求到模型的闭环，不要求一次性实现完整工程生成。
 
 工程生成部分应在基础模型和仓库机制稳定后，作为下一阶段重点扩展。
+
+本节第 2、8 两条的范围已经 M1 评审变更治理调整：阶段 1 交付的 TaskFlow Golden Project 只覆盖
+Project 与 Task 两种 Domain Model（与《MLT-IMPL-08》§6/§7/§11.3 的场景集和其 §16（L567）「扩展
+Requirement Model 和 Domain Model 属后续阶段」一致），Requirement Model 的创建与 Baseline 的
+端到端场景归入阶段 2。该调整只改变**阶段划分**，不改变任何已冻结的领域语义、状态词表或对外契约：
+`ModelLayer::Requirement`、`ModelBaseline` / `BaselineMember`、`VersionRepository` /
+`BaselineRepository` 端口与 SQLite 实现均已在阶段 1 实现并持有测试证据（见 §14 CH-001）。
+本处不回写则阶段 1 出口与 IMPL-08 出口互相矛盾；处置记录与影响分析见本文 §14 与《Modlattice 分阶段实现
+计划》§4.1 F7 行。
 
 ---
 
@@ -611,3 +620,26 @@ MLT-IMPL 阶段采用规范驱动、领域优先、模块化单体和纵向切�
 `Rust Workspace → Domain Kernel → Model Identity → Schema Runtime → Model Repository → Capability Executor → TaskFlow Model Closure`
 
 只有基础模型闭环经过实际运行和验证，Modlattice 才真正从架构设计进入工程实现。
+
+---
+
+## 14. 变更记录
+
+本节按《MLT-BASE-06》§14 基线变更治理登记对本规划的偏离。变更类型取 BASE-06 §14.1 词表
+（Editorial / Clarification / Compatible / Breaking / Strategic）；非 Editorial 变更必须逐项
+填写 BASE-06 §14.3 要求的七个字段。
+
+### CH-001：§7.7 首期范围第 2、8 两条的阶段归属调整
+
+| 字段 | 内容 |
+|---|---|
+| 编号 / 日期 | CH-001 / 2026-12-19（M1 评审） |
+| 变更类型 | **Compatible**（只调阶段划分，不改语义与契约；按 BASE-06 §14.2 走完提案→影响分析→受影响规范→评审→规范更新→版本更新全链） |
+| 变更原因 | 阶段 1 交付时出现三套文本对同一段范围的不同要求：本文 §7.7 第十条要求示例闭环包含 Requirement Model 与 Baseline；《MLT-IMPL-08》§6/§7/§11.3 无对应条目且 §16（L567）把 Requirement / Domain Model 扩展列为后续阶段；《Modlattice 分阶段实现计划》F7 段明令「领域对象仅 Project + Task」并以 IMPL-08 §14 为出口。F7 按 IMPL-08 范围交付后，该冲突于出口对账时暴露（RISK-LEDGER R-16），需评审而非由实现单方面解释 |
+| 受影响规范 | MLT-IMPL-01 §7.7（本节）、§11 第 6 项（**不变**，仍要求三机制可实际运行）；《Modlattice 分阶段实现计划》§4.1 F7 行、§5 阶段 2 任务表、§13.2 M1；MLT-IMPL-08（**不改文本**，仅回指其 §16 既有口径）；docs/adr/RISK-LEDGER.md R-16 |
+| 跨规范影响分析 | 代码侧零影响：`ModelLayer::Requirement` 已存在且不被示例使用（F3 内联 `generic_channel_carries_out_of_vocabulary_status` 证明通用创建通道不绑业务词表）；Baseline 机制在 F3 领域层与 F5 `sqlite_repository.rs::baseline_freezes_member_revisions` / `baseline_membership` 已持有证据，仅无能力入口与示例场景；因此不需要新增能力、表结构或端口，也不需要重跑已绿的八 crate 测试以外的基线 |
+| 兼容性影响 | 向后兼容：不删除任何已交付能力与测试；阶段 1 出口判定由「§11 十条 + §14 十二条」保持不变，仅是 §7.7 的两条不再计入阶段 1 缺项。已发布的 F7 证据文档不回溯重写，只在原表上追加裁决结果 |
+| 追踪矩阵更新 | F7-evidence.md 的 §7.7 表（第 2、8、9 项）与 §11 表（第 10 项由「有条件通过」改为「通过」）；GOLDEN-PROJECT-REPORT.md §0 / §7；分阶段计划 §4.1 F7 行与 §13.2 M1 行；RISK-LEDGER R-16 改为已裁决 |
+| 新基线版本 | 本文 1.0 → **1.1** |
+| 阶段 2 承接项 | ① `taskflow.requirement` 类型注册与 Requirement Model 创建用例；② TaskFlow 示例内的 Baseline 场景（含对应 GP 断言与验收表重跑）；已写入《Modlattice 分阶段实现计划》§5 阶段 2 任务表 |
+| 证据 | 裁决前事实：`modlattice/docs/implementation/F7-evidence.md`（`commit_id=b99378a`、`execution_id=EXEC-b99378a-68707-153426`、808 passed / 0 failed）与 `GOLDEN-PROJECT-REPORT.md` §7；裁决本身属文档变更，无代码变更，故不需重新取测试证据（门禁已在最终 HEAD 复跑为绿，见报告 §9） |
