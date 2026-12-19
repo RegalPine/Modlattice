@@ -264,13 +264,14 @@ echo $?                                                 # 期望 0；目录内 r
 python3 scripts/deps-check.py                            # 期望末行含「taskflow 无反向依赖」
 ```
 
-两次门禁实测（上述命令均在 `modlattice/` 下执行）：
+四次门禁实测（上述命令均在 `modlattice/` 下执行）：
 
 | HEAD | `check.sh` | 用例 | 日志 | 备注 |
 |---|---|---|---|---|
 | `b99378a`（代码收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** / 0 条代码或 doc 告警 | 1222 行 | 即 `F7-evidence.md` 的 `commit_id`/`execution_id` 来源 |
 | `0e76942`（docs 收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1226 行 | 本轮仅改 markdown，数字逐项不变 → 证据不因文档提交而漂移 |
 | `524ac36`（R-16 裁决回写件） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1222 行 | 裁决回写仍仅改 markdown（含 IMPL-01 规范文本），代码零变更；数字与 `F7-evidence.md` 逐条表完全一致 |
+| `2b8d8c8`（criterion 补声明件） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1231 行 | M1 完成审计发现的唯一静默偏离修正件；自 `b99378a` 起首次触碰非文档文件（仅 `Cargo.toml` +7 行），门禁中性理由见下「可核事实」第 2 项 |
 
 日志里出现的 7 处 `warning` 字样均为环境侧提示（`~/.cargo/config` 路径弃用）与
 `check.sh` 自身的步骤标题，**不是**代码/文档告警（按此区分计 0 告警）。
@@ -280,6 +281,16 @@ python3 scripts/deps-check.py                            # 期望末行含「tas
 与 §2.1 当时捕获的日志逐数字一致（两份日志仅差数据目录名的字符长度），即 M1 出口结论在阶段 1 结束时仍**可复现**而非仅当时成立。
 
 口径说明：本表不写「终止 HEAD」——本节自身的提交会继续前移 HEAD，故只声明**每次验证发生时所在的具体 commit**。
-可核事实：自 `b99378a`（证据来源 commit）以来的全部提交均为文档 markdown（出口对账、风险台账、规范回写与本设计/测试分层文档），
-`git diff --stat b99378a..HEAD -- '*.rs' '*.toml' 'modlattice/scripts/*' '.github/*'` 为空，即代码、依赖、门禁脚本与 CI 零变更，
-上述 808 passed / 0 failed 与真实运行结论在当前 HEAD 仍然成立。
+可核事实（分两段，不合并表述）：
+
+1. `b99378a`（证据来源 commit）→ `aad60a9` 为**纯文档区间**：
+   `git diff --stat b99378a..aad60a9 -- '*.rs' '*.toml' 'modlattice/scripts/*' '.github/*'` 为空，
+   即代码、依赖、门禁脚本与 CI 零变更，808 passed / 0 failed 与真实运行结论在该区间的任一 HEAD 上仍成立。
+2. `2b8d8c8` 是该区间后**唯一**的非文档变更，仅给根 `Cargo.toml` 的 `[workspace.dependencies]` 加一条
+   `criterion = "0.5"`（补上计划 §F1 清单漏项；M1 完成审计发现并登记，见 `F1-evidence.md` 结构事实与已知缺口第 4 项）。
+   它对结论无影响且可核：该条**不被任何成员继承** → 不进入解析图，`Cargo.lock` 的 sha256 在加入前后与
+   全量门禁复跑后均为 `789fb2a730bf7dcd5911bb8d991c79e83ae51e6aaf9e4c577143c3838a36834d`（未变），
+   且 `cargo check --workspace --offline` 通过；在上述内容上重跑 `bash scripts/check.sh` 得退出码 0、
+   **62 套件 / 808 passed / 0 failed**，与 `b99378a` 逐数字一致。
+
+因此上述 808 passed / 0 failed 与真实运行结论在当前 HEAD 仍然成立。

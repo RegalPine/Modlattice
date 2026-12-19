@@ -58,10 +58,13 @@
 | unicode-normalization | `0.1` | canonical 键/串 NFC 归一（ADR-017） |
 | jsonschema | `0.49`，**default-features = false** | ADR-003 不冻结引擎；关默认 feature 的依据是 POC-05 实测：默认带入整套 HTTP+TLS（143 节点 / 38s / 701MiB），关闭后 89 节点 / 16s / 401MiB |
 | rusqlite | `0.32`（features: bundled） | ADR-004 主选，自带 SQLite 免系统依赖 |
+| criterion | `0.5` | 计划 §F1 统一清单所列，但**阶段 1 无 `[[bench]]` 目标**（IMPL-01 §8 六层测试不含基准层），故仅按清单锁版本并对齐 `poc/Cargo.toml`，随 CONS-012 接线（RISK-LEDGER R-6 承接项）。criterion 是同步基准 harness，与 ADR-016 全同步模型一致，**不构成引入 tokio 的例外** |
 
-**F1 已声明但未使用 jsonschema / rusqlite**：二者在 F4 / F5 才接入，届时才加进对应 crate 的
-`[dependencies]`。不在 F1 预声明，是为了让 `scripts/deps-check.py` 的「声明即使用」纪律成立——
-预声明会让禁令漏检一个尚未接线却已可引用的适配器。
+**F1 已声明但未使用 jsonschema / rusqlite / criterion**：前两者在 F4 / F5 才接入，届时才加进对应 crate 的
+`[dependencies]`；criterion 则整个阶段 1 都不接线（无基准层），接线时机属 CONS-012。三者的共同点是
+只在 `[workspace.dependencies]` 定义版本、**不被任何成员继承 → 不进入解析图**（实测 `Cargo.lock` 的 sha256
+不因它们存在而改变），因此均不构成可引用面。不在 F1 预声明进成员 crate，是为了让
+`scripts/deps-check.py` 的「声明即使用」纪律成立——预接线会让禁令漏检一个尚未实现却已可引用的适配器。
 
 实测依赖面（`cargo tree -e normal --workspace`）：8 个成员 crate + **34 个唯一第三方包**，
 其中不含任何 async 运行时、DB、协议 SDK。`Cargo.lock` 共 54 条目，多出的部分为
