@@ -280,6 +280,10 @@ python3 scripts/deps-check.py                            # 期望末行含「tas
 → 退出码 **0**，126 行，`[小结] 调度 13 次（SUCCEEDED 9），Execution Record 回读 13 条，Evidence 记录 28 条，对照断言失败 0 条`，
 与 §2.1 当时捕获的日志逐数字一致（两份日志仅差数据目录名的字符长度），即 M1 出口结论在阶段 1 结束时仍**可复现**而非仅当时成立。
 
+**引入 criterion 声明后（`fd829dc`）又跑了第三次**：`cargo run -q -p taskflow --bin taskflow-golden-project /tmp/f7-audit`
+→ 退出码 **0**，126 行，`[小结]` 与上一段**逐字节相同**（13 次调度 / SUCCEEDED 9 / Execution Record 13 条 / Evidence 28 条 / 对照失败 0 条）。
+这次复跑是必要的：`2b8d8c8` 毕竟改了 `Cargo.toml`，“门禁中性”不能只靠 `Cargo.lock` 未变推断，必须连同真实运行一起重新取得。
+
 口径说明：本表不写「终止 HEAD」——本节自身的提交会继续前移 HEAD，故只声明**每次验证发生时所在的具体 commit**。
 可核事实（分两段，不合并表述）：
 
