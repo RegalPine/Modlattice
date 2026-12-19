@@ -679,7 +679,7 @@ modlattice verify evidence <run-id>
 
 ### 16.2 验证类型
 
-支持模型验证、工程结构验证、构建、测试、运行验证和安全验证。
+工程验证支持工程结构验证、构建、测试、运行验证和安全验证。模型验证通过 `modlattice model validate <id>` 执行，结果按 MLT-BASE-02 §5.4 与工程验证分别解释。
 
 ### 16.3 结果区分
 

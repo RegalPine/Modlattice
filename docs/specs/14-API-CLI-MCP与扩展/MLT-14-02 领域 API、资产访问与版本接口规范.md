@@ -754,12 +754,12 @@ GET /api/v1/generation-runs/{runId}/diff
 
 ### 10.1 资源范围
 
-Verification API 管理：
+Verification API 管理工程符合性确认资源：
 
 - Verification Plan。
-- Validation Campaign。
+- Verification Campaign。
 - Verification Run。
-- Validation Issue。
+- Verification Issue。
 - Verification Report。
 - Quality Gate。
 - Evidence。
@@ -786,8 +786,8 @@ GET /api/v1/verification-runs/{runId}/reports
 ### 10.5 Issues
 
 ```text
-/api/v1/validation-issues
-/api/v1/validation-issues/{issueId}
+/api/v1/verification-issues
+/api/v1/verification-issues/{issueId}
 ```
 
 ### 10.6 Quality Gate

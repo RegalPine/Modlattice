@@ -713,6 +713,10 @@ WorkspaceJournal
 
 恢复操作必须先重新检查文件状态，避免用历史快照覆盖新数据。
 
+生成与同步通过统一 Workspace 写入入口协调。同步计划固定 `workspace_snapshot_id`、输入基线和计划摘要，每个操作关联 Workspace Journal 的操作 ID。生成记录通过该 ID 关联 Generation Journal。执行前复核文件摘要；同一 Workspace 的平台写入须串行协调。
+
+文件写入成功后追踪提交失败时，恢复程序根据 Journal 对账并补记追踪。外部编辑造成摘要变化时停止该文件操作并保留现场。恢复只处理可确认归属的变更，未完成项标记为 NEEDS_RECOVERY，等待人工处理。
+
 ## 13. 与工程生命周期的集成
 
 Workspace 应与以下工程活动协同：

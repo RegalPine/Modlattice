@@ -155,7 +155,7 @@ Capability Executor 是所有协议入口的统一执行入口。
 
 ```json
 {
-  "capability_id": "model.validate",
+  "capability_id": "CAP-VAL-04",
   "capability_version": "1.0",
   "input": {
     "model_id": "model-taskflow"
@@ -663,7 +663,7 @@ SUCCEEDED、FAILED、CANCELLED、REJECTED、TIMED_OUT 为终态。终态记录�
 {
   "execution_id": "exec-001",
   "status": "SUCCEEDED",
-  "capability_id": "model.validate",
+  "capability_id": "CAP-VAL-04",
   "result": {
     "valid": true,
     "issues": []

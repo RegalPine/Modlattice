@@ -438,18 +438,9 @@ ExecutionRecord
 
 ### 7.3 执行状态
 
-统一建议：
+Execution 状态及转换以 MLT-ARCH-014 §8.1 的十一态状态机为准。追踪记录保存对应 Execution ID、状态和状态变更时间。
 
-| 状态 | 含义 |
-|---|---|
-| PENDING | 等待执行 |
-| RUNNING | 正在执行 |
-| SUCCEEDED | 成功 |
-| FAILED | 失败 |
-| CANCELLED | 已取消 |
-| PARTIAL | 部分完成 |
-| RECOVERING | 正在恢复 |
-| RECOVERED | 已恢复 |
+历史表达中的 PARTIAL 应记录为结果完整性信息，执行终态依据实际结果确定。RECOVERING、RECOVERED 应记录为恢复过程事件。映射历史记录时须保留原始值，并依据执行证据确定对应状态。
 
 对于复杂 Workflow，子执行失败不一定意味着整个 Workflow 已经失败，必须保留父子执行状态。
 

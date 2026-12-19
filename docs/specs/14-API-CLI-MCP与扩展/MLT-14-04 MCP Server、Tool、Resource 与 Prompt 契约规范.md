@@ -202,32 +202,23 @@ Tool 的粒度应以业务语义为中心，而不是机械地将每个内部函
 
 ### 5.3 Tool 命名
 
-建议采用：
+遵循 MLT-BASE-02 §8.3 的动作加对象规则：
 
 ```text
-<domain>_<action>_<target>
+<action>_<object>
 ```
 
 示例：
 
 ```text
-requirement_analyze_document
-requirement_create
-model_inspect
-model_validate
-model_change_create
-schema_validate
-mapping_transform
-prototype_search
-prototype_check_compatibility
-generation_create_plan
-generation_execute
-generation_get_status
-project_verify
-traceability_analyze_impact
+create_requirement
+create_model
+validate_model
+create_schema
+get_validation_result
 ```
 
-名称必须稳定、明确且避免同义重复。
+名称必须稳定、明确且避免同义重复。正式能力映射见 MLT-BASE-03；确需增加目标限定词时，应在动作后表达对象并登记对应能力 ID。历史别名和新增名称须经过契约评审。
 
 ### 5.4 Tool Description
 
@@ -961,97 +952,20 @@ Tool 输入或输出契约变化必须进行兼容性评估。
 
 历史执行记录应保留原 Tool 契约版本引用。
 
-## 18. 示例 Tool 目录
+## 18. Tool 目录与能力映射
 
-以下为建议的首期能力目录，最终发布以 Tool Registry 为准。
+正式能力的 Tool 名称以 MLT-BASE-03 的 Capability ID 到 MCP Tool 映射为准。本规范定义输入输出、版本和适配契约。注册时应验证名称与能力 ID、契约版本的对应关系。
 
-### 18.1 Requirement Tools
-
-| Tool | 说明 |
+| 能力 ID | Tool 示例 |
 |---|---|
-| `requirement_import_document` | 导入需求文档 |
-| `requirement_analyze_document` | 分析需求文档 |
-| `requirement_create` | 创建正式需求 |
-| `requirement_inspect` | 检查需求 |
-| `requirement_validate` | 验证需求 |
-| `requirement_clarify` | 创建澄清任务 |
-| `requirement_create_baseline` | 创建需求基线 |
+| CAP-REQ-01 | `create_requirement` |
+| CAP-MOD-01 | `create_model` |
+| CAP-MOD-02 | `get_model` |
+| CAP-VAL-04 | `validate_model` |
 
-### 18.2 Model Tools
+未在基线矩阵登记的操作应作为候选提交评审，确认语义、名称和对应能力后再发布。已发布名称变更须记录别名、弃用期限和迁移方式。
 
-| Tool | 说明 |
-|---|---|
-| `model_create` | 创建模型 |
-| `model_inspect` | 检查模型 |
-| `model_read_content` | 读取模型内容 |
-| `model_change_create` | 创建模型变更 |
-| `model_change_validate` | 验证模型变更 |
-| `model_change_apply` | 应用模型变更 |
-| `model_validate` | 验证模型 |
-| `model_compare` | 比较模型 |
-
-### 18.3 Schema Tools
-
-| Tool | 说明 |
-|---|---|
-| `schema_discover` | 发现 Schema |
-| `schema_inspect` | 检查 Schema |
-| `schema_validate` | 验证 Schema |
-| `schema_check_compatibility` | 检查兼容性 |
-| `schema_publish` | 发布 Schema |
-
-### 18.4 Mapping Tools
-
-| Tool | 说明 |
-|---|---|
-| `mapping_discover` | 发现 Mapping |
-| `mapping_inspect` | 检查 Mapping |
-| `mapping_validate` | 验证 Mapping |
-| `mapping_create_transformation_plan` | 创建转换计划 |
-| `mapping_execute_transformation` | 执行转换 |
-| `mapping_get_transformation_trace` | 查询转换追踪 |
-
-### 18.5 Prototype Tools
-
-| Tool | 说明 |
-|---|---|
-| `prototype_search` | 搜索 Prototype |
-| `prototype_inspect` | 检查 Prototype |
-| `prototype_validate` | 验证 Prototype |
-| `prototype_check_compatibility` | 检查兼容性 |
-| `prototype_resolve_dependencies` | 解析依赖 |
-
-### 18.6 Engineering Tools
-
-| Tool | 说明 |
-|---|---|
-| `project_create` | 创建工程项目 |
-| `project_inspect` | 检查工程 |
-| `generation_create_plan` | 创建生成计划 |
-| `generation_preview` | 预览工程变化 |
-| `generation_execute` | 执行工程生成 |
-| `generation_get_status` | 查询生成状态 |
-| `generation_get_diff` | 获取生成差异 |
-| `generation_cancel` | 取消生成 |
-| `generation_resume` | 恢复生成 |
-
-### 18.7 Verification Tools
-
-| Tool | 说明 |
-|---|---|
-| `model_validation_execute` | 执行模型验证 |
-| `project_verification_execute` | 执行工程验证 |
-| `verification_get_report` | 获取验证报告 |
-| `verification_get_evidence` | 获取验证证据 |
-| `verification_get_quality_gate` | 查询质量门禁 |
-
-### 18.8 Traceability Tools
-
-| Tool | 说明 |
-|---|---|
-| `traceability_query` | 查询追踪关系 |
-| `traceability_analyze_coverage` | 分析覆盖率 |
-| `traceability_analyze_impact` | 分析变更影响 |
+---
 
 ## 19. 首期 Resource 目录
 

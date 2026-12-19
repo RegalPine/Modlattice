@@ -338,16 +338,16 @@ MCP Tool 与 Capability 之间应有明确映射。
 
 | Capability ID | MCP Tool |
 |---|---|
-| modlattice.requirement.analyze | analyze_requirements |
-| modlattice.model.create | create_model |
-| modlattice.model.inspect | inspect_model |
-| modlattice.model.validate | validate_model |
-| modlattice.mapping.transform | transform_model |
-| modlattice.prototype.discover | discover_prototypes |
-| modlattice.project.generate | generate_project |
-| modlattice.project.verify | verify_project |
+| CAP-REQ-06 | analyze_requirements |
+| CAP-MOD-01 | create_model |
+| CAP-MOD-02 | get_model |
+| CAP-VAL-04 | validate_model |
+| CAP-MAP-05 | transform_model |
+| CAP-PRO-03 | discover_prototypes |
+| CAP-GEN-03 | generate_project |
+| CAP-VER-05 | verify_project |
 
-MCP Tool 名称可以根据协议和 Agent 使用体验调整，但不能因此改变领域语义。
+以上映射以 MLT-BASE-03 为准。名称调整须同步更新基线映射并保留兼容记录。
 
 ## 7. MCP Tools 组织
 

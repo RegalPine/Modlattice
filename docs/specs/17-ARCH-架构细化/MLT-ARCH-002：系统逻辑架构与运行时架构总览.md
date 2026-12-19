@@ -50,7 +50,9 @@ flowchart TB
         GENAPP["Generation Services"]
         PROJAPP["Project Services"]
         CAP["Capability Registry"]
+        EXECUTOR["Capability Executor"]
         WF["Workflow Orchestrator"]
+        AP["Application Ports"]
     end
 
     subgraph DOMAIN["Domain Layer"]
@@ -64,6 +66,7 @@ flowchart TB
         PROJ["Project"]
         VERIFY["Verification"]
         GOV["Governance / Audit"]
+        DP["Domain Ports"]
     end
 
     subgraph INFRA["Infrastructure Layer"]
@@ -78,14 +81,20 @@ flowchart TB
     CLI --> APP
     HTTP --> APP
     MCP --> CAP
-    CAP --> APP
-    WF --> APP
+    CAP --> AP
+    EXECUTOR --> REQAPP
+    EXECUTOR --> MODELAPP
+    EXECUTOR --> PROTOAPP
+    EXECUTOR --> GENAPP
+    EXECUTOR --> PROJAPP
+    WF --> EXECUTOR
 
     APP --> DOMAIN
-    DOMAIN --> INFRA
+    INFRA -. implements .-> DP
+    INFRA -. implements .-> AP
 ```
 
-该图表示逻辑依赖关系，不代表每个节点必须独立部署。
+该图表示源码依赖方向。领域与应用定义所需端口，基础设施适配器实现这些端口。运行时由组合入口注入适配器，调用通过端口完成。节点可以部署在同一进程。图中的分组箭头表示组内组件依赖对应层的公开契约。
 
 ### 2.2 系统架构原则
 
@@ -154,6 +163,21 @@ flowchart TB
 | Integration | 外部系统和协议集成 |
 
 领域模块不应因为运行时划分而被重复建模。
+
+### 3.4 领域模块与运行时对应
+
+§3.3 的 14 个模块是领域职责划分。运行时组件可协调多个模块，模块也可由多个组件使用。
+
+| 领域模块 | 主要运行时或应用组件 |
+|---|---|
+| Requirement | Requirement Runtime / Application |
+| Model、Schema、Validation | Model Runtime、Schema Runtime、Validation Runtime |
+| Mapping、Prototype、Generation | Mapping Runtime、Prototype Runtime、Generator Runtime |
+| Project、Verification | Project Runtime、Verification Runtime |
+| Agent、Workflow | Agent Runtime、Workflow Orchestrator |
+| Governance、Audit、Integration | 对应领域服务与适配组件，见 MLT-12-02 |
+
+部署单元与代码模块可按实施阶段组合。依赖检查以模块公开契约为边界。
 
 ## 4. 核心运行时架构
 

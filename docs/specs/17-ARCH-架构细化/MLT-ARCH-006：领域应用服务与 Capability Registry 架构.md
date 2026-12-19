@@ -295,26 +295,19 @@ CapabilityDefinition
 
 `capability_id` 是能力的稳定身份，不依赖展示名称或具体协议名称。
 
-建议命名形式：
+平台正式能力 ID 以 MLT-BASE-03 的 CAP 编号为准，例如：
 
 ```text
-modlattice.model.create
-modlattice.model.inspect
-modlattice.model.validate
-modlattice.requirement.analyze
-modlattice.mapping.transform
-modlattice.prototype.discover
-modlattice.project.generate
-modlattice.project.verify
+CAP-MOD-01  创建模型
+CAP-MOD-02  获取模型
+CAP-VAL-04  执行完整模型验证
+CAP-PRO-03  搜索 Prototype
+CAP-GEN-03  执行工程生成
 ```
 
 命名规则：
 
-1. 使用稳定领域前缀。
-2. 体现领域对象和业务动作。
-3. 不包含 MCP、REST、CLI 等协议名称。
-4. 不以实现类名作为能力身份。
-5. 版本变化不随意改变 capability_id。
+ID 由能力矩阵分配，名称、协议路径和版本单独保存。文中的点式名称属于语义示例或历史别名，解析时须通过显式映射定位 CAP 编号。未登记能力应先提交基线评审，禁止自动推导正式 ID。契约版本变化不改变能力身份。
 
 ### 5.4 Registry 组件
 
@@ -529,6 +522,14 @@ Workflow 负责流程状态、步骤依赖和失败处理，不应复制领域�
 
 需要跨步骤补偿时，应使用明确的补偿操作，而不是假设整个 Workflow 能够进行数据库回滚。
 
+### 9.4 跨组件执行约定
+
+Workflow Orchestrator 持有步骤依赖与父任务状态。Capability Executor 持有每次调用的 Execution 状态，遵循 ARCH-014 §8.1。子执行关联父任务 ID，领域服务负责各自资产事务。
+
+以生成任务为例，编排器固定输入基线后提交生成能力，记录子 Execution ID。生成完成后提交验证能力，分别保存生成结果与验证结论。调用重试须复用幂等键并核对输入；取消请求传递到仍运行的子执行，已提交资产按各模块恢复协议处理。
+
+中断恢复时先查询子执行和持久化结果，再决定继续、重试或终止。父任务不得因子执行返回成功就将验证结论标为通过。验收需覆盖重复提交、子执行失败和恢复后继续。
+
 ## 10. 与 MCP、CLI 和 REST API 的关系
 
 ### 10.1 协议适配
@@ -556,7 +557,7 @@ MCP Tool 是领域能力面向 Agent 的协议暴露形式。
 
 ```text
 Capability:
-  modlattice.model.validate
+  CAP-VAL-04
 
 MCP Tool:
   validate_model

@@ -77,14 +77,16 @@ Modlattice 的领域本体划分为八个核心领域。
 
 | 编号 | 领域 | 核心职责 |
 |---|---|---|
-| DOM-01 | Requirement Domain | 需求理解与管理 |
-| DOM-02 | Model Domain | 模型创建与管理 |
-| DOM-03 | Schema Domain | 模型结构和语义约束 |
-| DOM-04 | Mapping Domain | 模型与工程之间的映射 |
-| DOM-05 | Prototype Domain | 软件工程原型管理 |
-| DOM-06 | Generation Domain | 工程生成与转换 |
-| DOM-07 | Project Domain | 工程实例管理 |
-| DOM-08 | Verification Domain | 模型和工程验证 |
+| DOMAIN-01 | Requirement Domain | 需求理解与管理 |
+| DOMAIN-02 | Model Domain | 模型创建与管理 |
+| DOMAIN-03 | Schema Domain | 模型结构和语义约束 |
+| DOMAIN-04 | Mapping Domain | 模型与工程之间的映射 |
+| DOMAIN-05 | Prototype Domain | 软件工程原型管理 |
+| DOMAIN-06 | Generation Domain | 工程生成与转换 |
+| DOMAIN-07 | Project Domain | 工程实例管理 |
+| DOMAIN-08 | Validation and Verification Domain | 模型验证与工程符合性确认 |
+
+`DOMAIN-` 标识领域分组；`DOM-` 保留给 MLT-BASE-02 中的领域对象。两类编号分别解析。
 
 Agent、MCP、工作流、权限和审计属于平台能力及治理支撑领域，后续规范分别定义，不将其混入上述核心工程领域资产。
 
