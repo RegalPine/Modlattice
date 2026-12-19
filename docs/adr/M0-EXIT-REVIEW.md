@@ -11,7 +11,7 @@
 | ① 源代码 | `poc01-domain-core`（error/identity/event/service，6 个源文件）+ `poc01-tracing-probe` | `poc02-model-schema`（schema_def/instance/runtime/reference/compat/binding，7 个） | 端口 + 三适配器 + testkit 共 5 crate（`poc03-repo-{port,rusqlite,sqlx,diesel,testkit}`） |
 | ② 自动化测试 | **15 通过**（domain_rules 5 / application_service 3 / architecture 2 / error_taxonomy 2 / event_serde 2 / tracing_json 1） | **17 通过**（schema_validation 4 / identity_content 4 / cross_reference 4 / version_compat 5） | **13 通过**（conformance 4 / crash 4 / concurrency 3 / backup 1 + port 单测 1），同一套 conformance 跑遍三适配器 |
 | ③ 验证报告 | `poc/reports/poc01-domain-core.md` | `poc/reports/poc02-model-schema.md` | `poc/reports/poc03-repository-traceability.md` |
-| ④ 性能/基准证据 | `benches/`：validate 1k ≈ 72µs、10k ≈ 657–713µs；content_hash 1k ≈ 321µs | `benches/`：validate 10k ≈ 2.05ms、50k ≈ 10.5ms（近似线性，对 MLT-02-04 §4.1 P95≤2s 余量 >190×） | `benches/` + 实测：两阶段写入 ~0.26–0.33ms（余量 ≈3000×）；4 写者 ×25 提交 ≈1794 TPS，`SQLITE_BUSY` 上抛 0；busy_timeout 因果对照 39µs vs 328ms |
+| ④ 性能/基准证据 | `benches/`：validate 1k ≈ 72µs、10k ≈ 657–713µs；content_hash 1k ≈ 321µs | `benches/`：validate 10k ≈ 2.05ms、50k ≈ 10.5ms（近似线性，对 MLT-02-04 §4.1 P95≤2s 余量 >190×）；**流式 vs 全量内存峰值实测**（`examples/memprobe.rs` + `scripts/memprobe.sh`）：200k 元素全量 167MiB vs 流式 9MiB（规模无关），耗时再省 11–17%，且两策略检出等价（三档 PASS） | `benches/` + 实测：两阶段写入 ~0.26–0.33ms（余量 ≈3000×）；4 写者 ×25 提交 ≈1794 TPS，`SQLITE_BUSY` 上抛 0；busy_timeout 因果对照 39µs vs 328ms |
 | ⑤ 已知限制 | 报告 §6 | 报告 §6（含类型系统三套口径不裁决） | 报告 §6（含掉电/`fsync` 失败、多进程并发未测） |
 | ⑥ 风险映射 | 报告 §7 | 报告 §7 | 报告 §7 |
 | ⑦ ADR 更新 | ADR-001/002/005 → ACCEPTED | ADR-003 → ACCEPTED（类型系统统一子项 DEFERRED） | ADR-004 → ACCEPTED；ADR-010/014 → ACCEPTED（子项 DEFERRED） |

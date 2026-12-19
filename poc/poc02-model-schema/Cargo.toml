@@ -17,6 +17,8 @@ jsonschema = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# 仅供 examples/memprobe.rs 读取 getrusage 峰值 RSS（流式 vs 全量内存对比）。
+libc = { workspace = true }
 
 [[bench]]
 name = "schema_validation"

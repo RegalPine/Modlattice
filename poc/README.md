@@ -15,6 +15,7 @@
 cd poc
 cargo test --workspace          # 全部单元/集成/契约测试
 cargo bench -p poc01-domain-core # criterion 基准（POC-01~03）
+bash scripts/memprobe.sh 200000 # POC-02 大文档流式 vs 全量内存峰值
 ./scripts/check.sh              # 本地轻量门禁：fmt --check + clippy + test + 交叉引用校验
 ```
 
@@ -28,7 +29,7 @@ cargo bench -p poc01-domain-core # criterion 基准（POC-01~03）
 
 - `POC-RESULTS.md` — 各组结论状态唯一视图（候选/待验证/已结论）。
 - `reports/` — 各组验证报告（`_template.md` 含 ARCH-015 §14.1 七要素）。
-- `scripts/` — `check.sh`（本地门禁）与 `xref-check.py`（台账/证据四向一致性校验）。
+- `scripts/` — `check.sh`（本地门禁）、`xref-check.py`（台账/证据四向一致性校验）、`memprobe.sh`（POC-02 内存峰值对比）、`coldbuild.sh` / `mcpbuild.sh` / `spikebuild.sh`（依赖重量与冷编译实测）。
 - `poc01-*` ~ `poc06-*` — 六组 PoC 代码 crate（11 个）。
 
 ## 分组 → crate → ADR

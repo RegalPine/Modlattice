@@ -8,7 +8,7 @@
 
 | 风险编号 | 风险 | 影响 | 应对措施 | 缓解 POC | 落点 ADR | 阶段 0 状态 |
 |---|---|---|---|---|---|---|
-| R-001 | 模型体系过度复杂 | 核心实现迟滞 | 从 Golden Project 最小模型集起步（仅 Project+Task） | POC-02 | ADR-003 | 已按最小夹具执行 |
+| R-001 | 模型体系过度复杂 | 核心实现迟滞 | 从 Golden Project 最小模型集起步（仅 Project+Task） | POC-02 | ADR-003 | 已按最小夹具执行；大文档维度另有实测：200k 元素全量 DOM 峰值 167MiB vs 逐元素流式 9MiB（后者不随规模增长），延迟与内存风险均已量化。 |
 | R-002 | Schema 语义表达不足 | 模型无法可靠验证 | 建立语义约束与类型系统 | POC-02/05 | ADR-003 | PoC 验证可扩展约束抽象。POC-05 补充两项实测：① MCP `inputSchema` 仅验证了基本约束（type/required/properties）可由领域类型稳定派生，`$defs`/`oneOf`/格式断言/Output Schema 保真度未测；② **`jsonschema 0.49` 默认 feature（`resolve-http`+`resolve-file`+`tls-aws-lc-rs`）带入整套 HTTP+TLS（探针 143 节点 / 38s / 701MiB），`default-features = false` 降至 89 节点 / 16s / 401MiB（-54）** → 已记入 poc05 报告 §4.3，作为 ADR-003 的阶段 1 待收口项（阶段 0 不擅改已结论 crate） |
 | R-003 | 模型与工程映射不稳定 | 生成质量不可控 | 固定 Mapping 契约并验证 | POC-04 | ADR-008 | 预研，DEFERRED。POC-04 仅证得**引擎层确定性**（三候选各 51 次重复渲染字节+SHA-256 一致；同语义不同键序模型 → 同摘要产物），Mapping 契约未定义 → 风险**未缓解** |
 | R-004 | Agent 越过领域边界 | 资产一致性受损 | Capability Executor 统一入口 | POC-01/05 | ADR-005 | PoC 验证统一入口。POC-05 进一步证明该约束**在 Rust 类型层可落地且可自动检查**：领域层零 SDK 引用、全 workspace 仅一个边缘 crate 依赖 rmcp、边缘层只持 `Box<dyn CapabilityPort>`（无 repository/DB/文件句柄可达路径），由 `poc05-agent-mcp-spike/tests/boundary.rs` 4 项断言锁死；权限上下文与高风险审批仍零证据 |

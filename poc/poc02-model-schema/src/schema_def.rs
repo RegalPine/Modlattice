@@ -53,7 +53,8 @@ fn element_def(required: Value, props: Value) -> Value {
 }
 
 /// v1 元素：Project / Task 联合。Task 必须带 status。
-fn elements_v1() -> Value {
+/// 公开供大文档流式校验夹具复用（`examples/memprobe.rs`：逐元素校验 `items` 子 schema）。
+pub fn elements_v1() -> Value {
     json!({
         "type": "array",
         "minItems": 1,
