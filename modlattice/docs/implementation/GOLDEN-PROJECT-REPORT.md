@@ -264,7 +264,7 @@ echo $?                                                 # 期望 0；目录内 r
 python3 scripts/deps-check.py                            # 期望末行含「taskflow 无反向依赖」
 ```
 
-四次门禁实测（上述命令均在 `modlattice/` 下执行）：
+五次门禁实测（上述命令均在 `modlattice/` 下执行）：
 
 | HEAD | `check.sh` | 用例 | 日志 | 备注 |
 |---|---|---|---|---|
@@ -272,6 +272,7 @@ python3 scripts/deps-check.py                            # 期望末行含「tas
 | `0e76942`（docs 收口） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1226 行 | 本轮仅改 markdown，数字逐项不变 → 证据不因文档提交而漂移 |
 | `524ac36`（R-16 裁决回写件） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1222 行 | 裁决回写仍仅改 markdown（含 IMPL-01 规范文本），代码零变更；数字与 `F7-evidence.md` 逐条表完全一致 |
 | `2b8d8c8`（criterion 补声明件） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1231 行 | M1 完成审计发现的唯一静默偏离修正件；自 `b99378a` 起首次触碰非文档文件（仅 `Cargo.toml` +7 行），门禁中性理由见下「可核事实」第 2 项 |
+| `ecd964e`（M1 出口收口件） | 退出码 0，六项全绿 | 62 套件 / **808 passed / 0 failed** | 1222 行（存 `_raw/m1-final-check.log`） | 在阶段 1 的**交付终态**上重跑；其后的唯一提交只往本表追加一行 markdown——`check.sh` 六步均只作用于 Rust 源码与 Cargo 声明（前五步是 cargo 子命令，第六步 `deps-check.py` 读 `cargo metadata --no-deps` 的声明边），不读 markdown，故不影响上述数字 |
 
 日志里出现的 7 处 `warning` 字样均为环境侧提示（`~/.cargo/config` 路径弃用）与
 `check.sh` 自身的步骤标题，**不是**代码/文档告警（按此区分计 0 告警）。
