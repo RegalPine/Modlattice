@@ -36,7 +36,8 @@ use modlattice_capability::{
 };
 use modlattice_repository::{
     BaselineRepository, CapabilityRegistryRepository, EvidenceRepository, ExecutionRepository,
-    ModelRepository, RepositoryResult, SchemaRepository,
+    GenerationRepository, MappingRepository, ModelRepository, PrototypeRegistryRepository,
+    RepositoryResult, SchemaRepository,
 };
 use modlattice_security::AuthorizationService;
 use modlattice_storage_sqlite::SqliteStore;
@@ -98,6 +99,24 @@ impl RepositorySet {
     #[must_use]
     pub fn store(&self) -> &Arc<SqliteStore> {
         &self.store
+    }
+
+    /// Prototype Registry 端口（B06 §1：注册表以 Repository 为权威）。
+    #[must_use]
+    pub fn prototypes(&self) -> Arc<dyn PrototypeRegistryRepository> {
+        Arc::clone(&self.store) as Arc<dyn PrototypeRegistryRepository>
+    }
+
+    /// Mapping 端口（B06 §3：Model / Prototype Mapping 分开持久化）。
+    #[must_use]
+    pub fn mappings(&self) -> Arc<dyn MappingRepository> {
+        Arc::clone(&self.store) as Arc<dyn MappingRepository>
+    }
+
+    /// Generation 计划/记录端口（B06 §10：生成操作写 DB 索引）。
+    #[must_use]
+    pub fn generations(&self) -> Arc<dyn GenerationRepository> {
+        Arc::clone(&self.store) as Arc<dyn GenerationRepository>
     }
 
     /// 模型资产用例（Schema 固定 + 修订写入 + 回读）：全平台唯一的资产写入入口。
@@ -236,6 +255,24 @@ impl CoreRuntime {
     #[must_use]
     pub fn store(&self) -> &Arc<SqliteStore> {
         self.repositories.store()
+    }
+
+    /// Prototype Registry 端口（宿主据此发布 `prototype.*` 能力，B06 §1）。
+    #[must_use]
+    pub fn prototypes(&self) -> Arc<dyn PrototypeRegistryRepository> {
+        self.repositories.prototypes()
+    }
+
+    /// Mapping 端口（Model / Prototype Mapping 分开持久化，B06 §3）。
+    #[must_use]
+    pub fn mappings(&self) -> Arc<dyn MappingRepository> {
+        self.repositories.mappings()
+    }
+
+    /// Generation 计划/记录端口（B06 §10）。
+    #[must_use]
+    pub fn generations(&self) -> Arc<dyn GenerationRepository> {
+        self.repositories.generations()
     }
 
     /// 模型资产用例（供宿主直接驱动资产写入与回读）。

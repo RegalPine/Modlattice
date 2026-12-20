@@ -23,6 +23,7 @@
 pub mod conflict;
 pub mod engine;
 pub mod error;
+pub mod io;
 pub mod mapping;
 pub mod planner;
 pub mod template;
@@ -37,18 +38,19 @@ pub use conflict::{
     ConflictDetector, ConflictReport, ConflictType, GenerationJournal, JournalEntry, JournalResult,
 };
 pub use engine::{
-    ExecutionScheduler, GenerationEngine, GenerationResult, GenerationTask, MappingEngine,
-    RuleExecutionResult, TaskStatus, WrittenFile,
+    ExecutionScheduler, GenerationEngine, GenerationOutput, GenerationResult, GenerationTask,
+    MappingEngine, RuleExecutionResult, TaskStatus, WrittenFile,
 };
 pub use error::GenerationFailure;
+pub use io::{RootedFs, RootedOps, TargetKind};
 pub use mapping::{
     InputSelector, MappingCheck, MappingParser, MappingResolution, MappingResolver, MappingRule,
     MappingValidator, MappingVersion, PrototypeMapping, TargetType, Transformation,
 };
 pub use planner::{
     BaselineRef, BaselineResolver, DryRunExecutor, DryRunResult, GenerationPlan, GenerationPlanner,
-    GenerationRequest, PlannedArtifact, PreconditionCheck, PreconditionChecker, PreconditionResult,
-    PrototypeResolver, ResolvedPrototype,
+    GenerationRequest, PlannedArtifact, PreconditionCheck, PreconditionChecker,
+    PreconditionContext, PreconditionResult, PrototypeResolver, ResolvedPrototype,
 };
 pub use template::{
     MiniJinjaEngine, NamingStrategy, PathResolver, TemplateContext, TemplateEngine,
@@ -59,4 +61,7 @@ pub use trace::{
     ChangeType, ContentDigestManager, GenerationBaseline, GenerationFingerprint, GenerationHistory,
     GenerationReport, ReproducibilityChecker, ReproducibilityResult,
 };
-pub use writer::{ArtifactWriter, FileStateDetector, FileStatus, OverwritePolicy, WriteResult};
+pub use writer::{
+    ArtifactWriter, FileStateDetector, FileStatus, HybridRegion, OverwritePolicy, WriteGrant,
+    WriteOwnership, WriteResult,
+};

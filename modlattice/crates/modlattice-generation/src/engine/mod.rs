@@ -11,12 +11,17 @@
 //! - 执行状态唯一权威 ARCH-014 十一态（不在本 crate 定义）。
 //! - 首期不引入通用图转换语言/DSL（ARCH-009 §5.3）。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+use modlattice_kernel::ContentDigest;
+
+use crate::io::RootedFs;
 use crate::planner::{GenerationPlan, PlannedArtifact};
 use crate::template::TemplateEngine;
+use crate::writer::{ArtifactWriter, OverwritePolicy, WriteGrant};
+use std::path::Path;
 
 /// 生成任务（执行调度的基本单元）。
 #[derive(Debug, Clone)]
@@ -104,36 +109,42 @@ pub struct RuleExecutionResult {
 
 impl MappingEngine {
     /// 执行映射规则，使用模板引擎渲染。
+    ///
+    /// **按 `artifact_id` 建表返回**（B06 第 4 条）：调用方按 artifact_id 取回结果，
+    /// 而不是依赖“渲染结果与原任务列表同序”这一脆弱假设——下游是按拓扑序执行的，
+    /// 若按 `zip` 关联就会把渲染内容配到错误的产物上。
     pub fn execute_rules(
         plan: &GenerationPlan,
         engine: &dyn TemplateEngine,
         context: &BTreeMap<String, serde_json::Value>,
-    ) -> Vec<RuleExecutionResult> {
+    ) -> HashMap<String, RuleExecutionResult> {
         plan.artifacts
             .iter()
             .map(|artifact| {
-                if artifact.template_ref.is_empty() {
-                    return RuleExecutionResult {
+                let result = if artifact.template_ref.is_empty() {
+                    RuleExecutionResult {
                         rule_id: artifact.artifact_id.clone(),
                         success: true,
                         content: Some(String::new()),
                         error: None,
-                    };
-                }
-                match engine.render(&artifact.template_ref, context) {
-                    Ok(content) => RuleExecutionResult {
-                        rule_id: artifact.artifact_id.clone(),
-                        success: true,
-                        content: Some(content),
-                        error: None,
-                    },
-                    Err(e) => RuleExecutionResult {
-                        rule_id: artifact.artifact_id.clone(),
-                        success: false,
-                        content: None,
-                        error: Some(e.message.clone()),
-                    },
-                }
+                    }
+                } else {
+                    match engine.render(&artifact.template_ref, context) {
+                        Ok(content) => RuleExecutionResult {
+                            rule_id: artifact.artifact_id.clone(),
+                            success: true,
+                            content: Some(content),
+                            error: None,
+                        },
+                        Err(e) => RuleExecutionResult {
+                            rule_id: artifact.artifact_id.clone(),
+                            success: false,
+                            content: None,
+                            error: Some(e.message.clone()),
+                        },
+                    }
+                };
+                (artifact.artifact_id.clone(), result)
             })
             .collect()
     }
@@ -159,37 +170,49 @@ pub struct GenerationResult {
     pub duration_ms: u64,
 }
 
+/// 生成落盘参数（B06 第 4/7/8 条）。
+///
+/// 引擎不再“只算不写”：它把渲染产物交给 [`ArtifactWriter`] 经过根约束、授权
+/// 与写前复检后才落盘；`written_files` 仅在真实提交后登记。
+#[derive(Debug)]
+pub struct GenerationOutput<'a> {
+    /// 根约束的文件句柄（目标均为根内相对路径）。
+    pub fs: &'a RootedFs,
+    /// 覆盖策略。
+    pub policy: OverwritePolicy,
+    /// 写入授权（Ownership + 可信旧摘要 + 审批）。
+    pub grant: &'a WriteGrant,
+    /// Dry Run：为真时零副作用，不写盘也不登记 written_files（ADR-008 Decision 3）。
+    pub dry_run: bool,
+}
+
 /// 已写入的文件记录。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WrittenFile {
-    /// 文件路径。
+    /// 相对根的文件路径。
     pub path: String,
-    /// 内容哈希。
+    /// 内容摘要（`ContentDigest::of_bytes`）。
     pub content_hash: String,
-    /// 文件大小。
+    /// 文件字节大小。
     pub size: usize,
 }
 
 impl GenerationEngine {
-    /// 执行生成计划（完整 15 步流程的简化版）。
+    /// 执行生成计划（渲染→按 artifact_id 关联→根约束落盘）。
     ///
-    /// 实际步骤：
-    /// 1. 验证请求
-    /// 2. 检查前置条件
-    /// 3. 解析基线
-    /// 4. 装载 Prototype
-    /// 5. 装载 Mapping
-    /// 6. 调度任务
-    /// 7. 按序执行
-    /// 8. 收集结果
+    /// # 关键约束
+    ///
+    /// - 只按 `artifact_id` 取渲染结果，绝不把拓扑序任务与原序结果 `zip`（B06 第 4 条）。
+    /// - `written_files` 仅在真实 rename 提交后登记；渲染失败、缺映射、写盘失败都进 `errors`。
     pub fn execute(
         plan: &GenerationPlan,
         engine: &dyn TemplateEngine,
         context: &BTreeMap<String, serde_json::Value>,
+        output: &GenerationOutput<'_>,
     ) -> GenerationResult {
         let start = std::time::Instant::now();
 
-        // 调度
+        // 调度（拓扑序，含环检测）
         let tasks = match ExecutionScheduler::schedule(plan) {
             Ok(t) => t,
             Err(e) => {
@@ -204,26 +227,48 @@ impl GenerationEngine {
             }
         };
 
-        // 执行映射
+        // 渲染：按 artifact_id 建表
         let rule_results = MappingEngine::execute_rules(plan, engine, context);
+        let writer = ArtifactWriter::new(output.fs);
 
         let mut written_files = Vec::new();
+        let mut skipped_files = Vec::new();
         let mut errors = Vec::new();
 
-        for (task, result) in tasks.iter().zip(rule_results.iter()) {
-            if result.success {
-                let content = result.content.clone().unwrap_or_default();
-                written_files.push(WrittenFile {
-                    path: task.artifact.target_path.clone(),
-                    content_hash: Self::hash_content(&content),
-                    size: content.len(),
-                });
-            } else {
+        for task in &tasks {
+            let aid = task.artifact.artifact_id.as_str();
+            // 用 artifact_id 取回自己的渲染结果（不是 zip 的下标对齐）。
+            let Some(result) = rule_results.get(aid) else {
+                errors.push(format!("artifact '{aid}' 缺少渲染结果"));
+                continue;
+            };
+            if !result.success {
                 errors.push(format!(
-                    "artifact '{}' failed: {}",
-                    task.task_id,
+                    "artifact '{aid}' failed: {}",
                     result.error.as_deref().unwrap_or("unknown error")
                 ));
+                continue;
+            }
+            let content = result.content.clone().unwrap_or_default();
+            let bytes = content.as_bytes();
+            if output.dry_run {
+                // 零副作用：不写盘、不登记 written_files（仅计划）。
+                continue;
+            }
+            let target = Path::new(&task.artifact.target_path);
+            match writer.write(target, bytes, output.policy, output.grant) {
+                Ok(wr) => {
+                    if wr.status == crate::writer::FileStatus::Skipped {
+                        skipped_files.push(task.artifact.target_path.clone());
+                    } else {
+                        written_files.push(WrittenFile {
+                            path: task.artifact.target_path.clone(),
+                            content_hash: wr.content_hash,
+                            size: bytes.len(),
+                        });
+                    }
+                }
+                Err(e) => errors.push(format!("artifact '{aid}' 写入失败：{}", e.message)),
             }
         }
 
@@ -231,18 +276,16 @@ impl GenerationEngine {
             request_id: plan.request_id.clone(),
             success: errors.is_empty(),
             written_files,
-            skipped_files: Vec::new(),
+            skipped_files,
             errors,
             duration_ms: start.elapsed().as_millis() as u64,
         }
     }
 
-    fn hash_content(content: &str) -> String {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        content.hash(&mut hasher);
-        format!("{:016x}", hasher.finish())
+    /// 内容摘要统一入口（供上层复用，避免再引入 `DefaultHasher`）。
+    #[must_use]
+    pub fn content_digest(content: &[u8]) -> String {
+        ContentDigest::of_bytes(content).to_hex()
     }
 }
 
@@ -335,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn mapping_engine_executes_rules() {
+    fn mapping_engine_executes_rules_keyed_by_artifact_id() {
         let engine = MiniJinjaEngine::new();
         engine
             .add_template("main_template", "fn main() {}")
@@ -345,12 +388,16 @@ mod tests {
         let ctx = BTreeMap::new();
         let results = MappingEngine::execute_rules(&plan, &engine, &ctx);
         assert_eq!(results.len(), 1);
-        assert!(results[0].success);
-        assert_eq!(results[0].content.as_deref(), Some("fn main() {}"));
+        let aid = &plan.artifacts[0].artifact_id;
+        let result = &results[aid];
+        assert!(result.success);
+        assert_eq!(result.content.as_deref(), Some("fn main() {}"));
     }
 
     #[test]
-    fn generation_engine_full_flow() {
+    fn generation_engine_full_flow_writes_to_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = RootedFs::open(dir.path()).unwrap();
         let engine = MiniJinjaEngine::new();
         engine
             .add_template("main_template", "fn main() { println!(\"hello\"); }")
@@ -358,23 +405,75 @@ mod tests {
 
         let plan = sample_plan();
         let ctx = BTreeMap::new();
-        let result = GenerationEngine::execute(&plan, &engine, &ctx);
+        let grant = WriteGrant::generated(None);
+        let output = GenerationOutput {
+            fs: &fs,
+            policy: OverwritePolicy::SafeUpdate,
+            grant: &grant,
+            dry_run: false,
+        };
+        let result = GenerationEngine::execute(&plan, &engine, &ctx, &output);
         assert!(result.success, "errors: {:?}", result.errors);
         assert_eq!(result.written_files.len(), 1);
         assert_eq!(result.written_files[0].path, "src/main.rs");
-        assert!(!result.written_files[0].content_hash.is_empty());
+        // 真实磁盘断言：文件存在且字节等于渲染内容。
+        let written = fs.read(Path::new("src/main.rs")).unwrap().unwrap();
+        assert_eq!(written, b"fn main() { println!(\"hello\"); }");
+        assert_eq!(
+            result.written_files[0].content_hash,
+            ContentDigest::of_bytes(&written).to_hex()
+        );
+    }
+
+    #[test]
+    fn generation_engine_dry_run_has_zero_side_effects() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = RootedFs::open(dir.path()).unwrap();
+        let engine = MiniJinjaEngine::new();
+        engine
+            .add_template("main_template", "fn main() {}")
+            .unwrap();
+        let plan = sample_plan();
+        let ctx = BTreeMap::new();
+        let grant = WriteGrant::generated(None);
+        let output = GenerationOutput {
+            fs: &fs,
+            policy: OverwritePolicy::SafeUpdate,
+            grant: &grant,
+            dry_run: true,
+        };
+        let result = GenerationEngine::execute(&plan, &engine, &ctx, &output);
+        assert!(result.success);
+        assert!(
+            result.written_files.is_empty(),
+            "dry run 不得登记 written_files"
+        );
+        assert_eq!(
+            fs.kind(Path::new("src/main.rs")).unwrap(),
+            crate::io::TargetKind::Missing
+        );
     }
 
     #[test]
     fn generation_engine_handles_template_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = RootedFs::open(dir.path()).unwrap();
         let engine = MiniJinjaEngine::new();
         // 不注册模板，渲染会失败
 
         let plan = sample_plan();
         let ctx = BTreeMap::new();
-        let result = GenerationEngine::execute(&plan, &engine, &ctx);
+        let grant = WriteGrant::generated(None);
+        let output = GenerationOutput {
+            fs: &fs,
+            policy: OverwritePolicy::SafeUpdate,
+            grant: &grant,
+            dry_run: false,
+        };
+        let result = GenerationEngine::execute(&plan, &engine, &ctx, &output);
         assert!(!result.success);
         assert!(!result.errors.is_empty());
+        assert!(result.written_files.is_empty(), "失败不得登记已写");
     }
 
     #[test]

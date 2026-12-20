@@ -41,7 +41,9 @@ pub mod credential_repository;
 pub mod delegation_repository;
 pub mod error;
 pub mod execution_repository;
+pub mod generation_repository;
 pub mod journal_repository;
+pub mod mapping_repository;
 pub mod model_repository;
 pub mod principal_repository;
 pub mod project_repository;
@@ -73,10 +75,15 @@ pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{
     EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository,
 };
+pub use generation_repository::{
+    GenerationArtifactRecord, GenerationPlanRecord, GenerationRecord, GenerationRepository,
+    ownership_text,
+};
 pub use journal_repository::{
     JournalEntryRecord, JournalExecutionStatusRecord, JournalOperationTypeRecord,
     WorkspaceJournalRepository,
 };
+pub use mapping_repository::{MappingRepository, ModelMappingRecord, PrototypeMappingRecord};
 pub use model_repository::ModelRepository;
 pub use principal_repository::{PrincipalRecord, PrincipalRepository};
 pub use project_repository::{ProjectLifecycleStatusRecord, ProjectRecord, ProjectRepository};

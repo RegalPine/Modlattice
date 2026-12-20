@@ -159,23 +159,19 @@ pub struct GenerationReport {
 pub struct ContentDigestManager;
 
 impl ContentDigestManager {
-    /// 计算内容的 SHA-256 摘要。
-    pub fn sha256_hex(content: &str) -> String {
-        // 使用 kernel 的 sha256_hex（如果可用），否则用简单哈希
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        content.hash(&mut hasher);
-        format!("{:016x}", hasher.finish())
+    /// 计算字节的 SHA-256 摘要（B06 第 5 条：统一 `ContentDigest::of_bytes`）。
+    #[must_use]
+    pub fn sha256_hex(content: &[u8]) -> String {
+        modlattice_kernel::ContentDigest::of_bytes(content).to_hex()
     }
 
-    /// 检测文件是否被修改。
+    /// 检测文件当前字节是否与期望摘要不符（不存在也视为已修改）。
     pub fn is_modified(path: &std::path::Path, expected_hash: &str) -> bool {
-        let content = match std::fs::read_to_string(path) {
-            Ok(c) => c,
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
             Err(_) => return true, // 文件不存在视为修改
         };
-        Self::sha256_hex(&content) != expected_hash
+        Self::sha256_hex(&bytes) != expected_hash
     }
 }
 
@@ -454,10 +450,13 @@ mod tests {
 
     #[test]
     fn content_digest() {
-        let hash = ContentDigestManager::sha256_hex("hello");
-        assert!(!hash.is_empty());
+        let hash = ContentDigestManager::sha256_hex(b"hello");
+        assert_eq!(
+            hash,
+            modlattice_kernel::ContentDigest::of_bytes(b"hello").to_hex()
+        );
         // 确定性
-        assert_eq!(hash, ContentDigestManager::sha256_hex("hello"));
+        assert_eq!(hash, ContentDigestManager::sha256_hex(b"hello"));
     }
 
     #[test]

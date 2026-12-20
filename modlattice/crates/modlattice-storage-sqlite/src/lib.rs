@@ -21,11 +21,14 @@
 pub mod backup_store;
 pub mod content;
 pub mod execution_store;
+pub mod generation_store;
 pub mod journal_store;
+pub mod mapping_store;
 pub mod migrations;
 pub mod model_store;
 pub mod pragma;
 pub mod project_store;
+pub mod prototype_store;
 pub mod provenance_store;
 pub mod registry_store;
 pub mod schema_store;
@@ -44,3 +47,31 @@ pub use content::ContentDir;
 pub use migrations::{Migration, MigrationReport, ledger};
 pub use pragma::{CurrentPragmas, PragmaBaseline, Synchronous};
 pub use store::SqliteStore;
+
+/// 测试专用：进程内唯一数据目录。
+///
+/// macOS 的 `SystemTime::now().as_nanos()` 粒度不足以区分并行启动的测试，
+/// 两个 `SqliteStore::open` 可能解析到同一目录而互相踩 WAL/被 `remove_dir_all` 误删，
+/// 造成偶发失败。叠加 crate 级全局自增序列保证同一进程内每次调用目录必不同。
+#[cfg(test)]
+pub(crate) mod test_util {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    /// 返回一个带唯一序列号、当前不存在的临时数据目录路径。
+    pub(crate) fn unique_data_dir(tag: &str) -> PathBuf {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "modlattice-{tag}-{}-{nanos}-{seq}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+}

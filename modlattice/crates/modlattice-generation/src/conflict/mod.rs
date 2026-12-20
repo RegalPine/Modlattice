@@ -5,6 +5,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use modlattice_kernel::DomainResult;
+use serde::{Deserialize, Serialize};
+
+use crate::error::GenerationFailure;
+use crate::io::RootedFs;
+
 /// 冲突类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConflictType {
@@ -87,7 +93,7 @@ impl ConflictDetector {
 }
 
 /// Generation Journal 条目（MLT-08-04 §12.4）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JournalEntry {
     /// 操作 ID。
     pub operation_id: String,
@@ -100,7 +106,8 @@ pub struct JournalEntry {
 }
 
 /// Journal 操作结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum JournalResult {
     /// 创建。
     Created,
@@ -112,10 +119,16 @@ pub enum JournalResult {
     Failed,
 }
 
-/// Generation Journal。
+/// Generation Journal（B06 第 10 条）。
+///
+/// 内存 `entries` 只是**待写缓冲**：真正的持久化事实是追加式 JSONL 主记录
+/// （[`GenerationJournal::flush_to`]），DB 侧的 `generation_records` 索引由上层
+/// 经 `GenerationRepository` 写入并指向同一 JSONL。本结构**不声称** Vec 本身
+/// 就是权威存储——权威是落到磁盘的 journal 文件。
 #[derive(Debug, Default)]
 pub struct GenerationJournal {
     entries: Vec<JournalEntry>,
+    flushed: usize,
 }
 
 impl GenerationJournal {
@@ -142,6 +155,56 @@ impl GenerationJournal {
     /// 迭代条目。
     pub fn entries(&self) -> &[JournalEntry] {
         &self.entries
+    }
+
+    /// 把尚未落盘的条目渲染为 JSONL 字节（每行一个 JSON 对象，行尾 `\n`）。
+    ///
+    /// 仅序列化 `[flushed..]` 之后的条目：journal 是追加式序列，重复 flush 不得
+    /// 把已写过的行再写一遍。
+    pub fn pending_jsonl(&self) -> DomainResult<Vec<u8>> {
+        let mut out = Vec::new();
+        for entry in &self.entries[self.flushed..] {
+            let line = serde_json::to_string(entry).map_err(|error| {
+                GenerationFailure::InvariantViolation.error(
+                    "GenerationJournal",
+                    format!("journal 条目序列化失败：{error}"),
+                )
+            })?;
+            out.extend_from_slice(line.as_bytes());
+            out.push(b'\n');
+        }
+        Ok(out)
+    }
+
+    /// 追加写入持久化 JSONL 主记录（B06 第 10 条：不能仅保存在内存 Vec）。
+    ///
+    /// 目标为根内相对路径；返回本次落盘的条目数。写入经 [`RootedFs`] 根约束，
+    /// 越界目标在 IO 前即被拒绝。
+    pub fn flush_to(&mut self, fs: &RootedFs, relative: &Path) -> DomainResult<usize> {
+        let bytes = self.pending_jsonl()?;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        if let Some(parent) = relative.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs.create_dir_all(parent).map_err(|error| {
+                GenerationFailure::WriteConflict.error(
+                    "GenerationJournal",
+                    format!("journal 目录创建失败：{error}"),
+                )
+            })?;
+        }
+        fs.append(relative, &bytes).map_err(|error| {
+            GenerationFailure::WriteConflict
+                .error("GenerationJournal", format!("journal 追加失败：{error}"))
+        })?;
+        let written = self.entries.len() - self.flushed;
+        self.flushed = self.entries.len();
+        Ok(written)
+    }
+
+    /// 是否全部条目已落盘。
+    pub fn all_flushed(&self) -> bool {
+        self.flushed >= self.entries.len()
     }
 }
 
@@ -188,6 +251,43 @@ mod tests {
         });
         assert_eq!(journal.len(), 1);
         assert_eq!(journal.entries()[0].result, JournalResult::Created);
+    }
+
+    #[test]
+    fn journal_flushes_persistent_jsonl_and_is_append_only() {
+        // B06 第 10 条：journal 必须落到持久化 JSONL，不能只在内存 Vec。
+        let dir = tempfile::tempdir().unwrap();
+        let fs = RootedFs::open(dir.path()).unwrap();
+        let rel = Path::new(".modlattice/generation.jsonl");
+
+        let mut journal = GenerationJournal::new();
+        journal.record(JournalEntry {
+            operation_id: "op-1".into(),
+            path: "src/main.rs".into(),
+            content_hash: "aaa".into(),
+            result: JournalResult::Created,
+        });
+        assert_eq!(journal.flush_to(&fs, rel).unwrap(), 1);
+        assert!(journal.all_flushed());
+
+        // 追加第二批：只写新行，旧行不重复。
+        journal.record(JournalEntry {
+            operation_id: "op-1".into(),
+            path: "src/lib.rs".into(),
+            content_hash: "bbb".into(),
+            result: JournalResult::Updated,
+        });
+        assert_eq!(journal.flush_to(&fs, rel).unwrap(), 1);
+        // 无新条目再 flush：零写入。
+        assert_eq!(journal.flush_to(&fs, rel).unwrap(), 0);
+
+        let raw = std::fs::read(dir.path().join(rel)).unwrap();
+        let text = String::from_utf8(raw).unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        assert_eq!(lines.len(), 2, "追加式 journal 必须有两行事实");
+        let back: JournalEntry = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!(back.path, "src/lib.rs");
+        assert_eq!(back.result, JournalResult::Updated);
     }
 
     #[test]

@@ -25,13 +25,19 @@
 //! 的冲动都应下沉到 capability 或 repository。
 
 pub mod contract_validator;
+pub mod engineering;
 pub mod execution_coordinator;
 pub mod handler_resolver;
 pub mod model;
+pub mod prototype;
 pub mod requirement;
 pub mod taskflow_scene;
 
 pub use contract_validator::SchemaContractValidator;
+pub use engineering::{
+    ENGINEERING_CAPABILITY_VERSION, EngineeringCapabilityHandler, EngineeringCapabilitySpec,
+    engineering_catalogue,
+};
 
 pub use execution_coordinator::{
     ExecutionCoordinator, ExecutionCoordinatorBuilder, SqliteEvidenceLedger, SqliteExecutionJournal,
@@ -41,6 +47,10 @@ pub use handler_resolver::{
 };
 pub use model::{
     MODEL_CAPABILITY_VERSION, ModelCapabilitySpec, ModelMappingHandler, model_catalogue,
+};
+pub use prototype::{
+    PROTOTYPE_CAPABILITY_VERSION, PrototypeCapabilityHandler, PrototypeCapabilitySpec,
+    prototype_catalogue,
 };
 pub use requirement::{
     REQUIREMENT_CAPABILITY_VERSION, REQUIREMENT_RULE_VERSION, RULE_ACCEPTANCE_OBSERVABILITY,

@@ -105,6 +105,16 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0009_identity_and_approval_binding",
         sql: include_str!("../migrations/0009_identity_and_approval_binding.sql"),
     },
+    Migration {
+        version: 10,
+        name: "0010_generation_and_project_baseline",
+        sql: include_str!("../migrations/0010_generation_and_project_baseline.sql"),
+    },
+    Migration {
+        version: 11,
+        name: "0011_prototype_and_mapping",
+        sql: include_str!("../migrations/0011_prototype_and_mapping.sql"),
+    },
 ];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。
@@ -373,6 +383,16 @@ mod tests {
             // B03 身份与凭据表（只存摘要，不存原始秘密）。
             "credentials",
             "tenants",
+            // B06 生成 DB 索引表 + B07 Project Baseline 预留表。
+            "generation_plans",
+            "generation_artifacts",
+            "generation_records",
+            "project_baselines",
+            // B06 Prototype Registry 权威化 + Model/Prototype Mapping 分表。
+            "prototype_definitions",
+            "prototype_versions",
+            "prototype_mappings",
+            "model_mappings",
         ] {
             assert!(
                 names.iter().any(|n| n == expected),
@@ -383,8 +403,8 @@ mod tests {
             .into_iter()
             .filter(|name| name.starts_with("ux_"))
             .collect();
-        // §5.2 六条唯一索引 + 幂等键 + 阶段 6 追溯关系 ID + B03 活动凭据摘要，共 9 条。
-        assert_eq!(unique.len(), 9, "唯一索引集合异常：{unique:?}");
+        // §5.2 六条唯一索引 + 幂等键 + 阶段 6 追溯关系 ID + B03 活动凭据摘要 + B06 生成产物键，共 10 条。
+        assert_eq!(unique.len(), 10, "唯一索引集合异常：{unique:?}");
         for expected in [
             "ux_models_model_id",
             "ux_revisions_revision_id",
@@ -394,6 +414,7 @@ mod tests {
             "ux_schemas_version",
             "ux_traces_relationship_id",
             "ux_credentials_active_digest",
+            "ux_generation_artifact_key",
         ] {
             assert!(
                 unique.iter().any(|n| n == expected),

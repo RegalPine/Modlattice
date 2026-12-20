@@ -67,6 +67,10 @@ unicode-normalization = "0.1"
 # B05／ADR-024：URI 与 URI-reference 的 RFC 3986 校验（ARCH-004 §5.2 Uri 类型）。
 # 无 IO、无网络解析，属纯校验库，不落入 deps-check.py 的 infrastructure_sdks。
 iri-string = "0.7"
+# B06／ARCH-010 §5.3：根目录约束的文件 API（capability-based）。
+# 用它是为了把「越出 Workspace 根」从词法检查变成内核保证：`Dir` 只接受相对已开句柄
+# 的路径，`..` 与符号链接跳目录都不会泄到根外。无 async、无网络，不属基础设施 SDK。
+cap-std = "3"
 
 # 基础设施与适配器（禁止进入 kernel/model/schema，见依赖矩阵 IMPL-02 §5.2）。
 # jsonschema 关闭 default-features：POC-05 实测默认 feature 带入整套 HTTP+TLS（143 节点 / 38s /

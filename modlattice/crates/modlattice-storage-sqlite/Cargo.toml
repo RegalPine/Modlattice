@@ -18,6 +18,8 @@ modlattice-repository = { path = "../modlattice-repository" }
 modlattice-model = { path = "../modlattice-model" }
 modlattice-schema = { path = "../modlattice-schema" }
 modlattice-capability = { path = "../modlattice-capability" }
+# B06 Prototype Registry 权威化：实现 `PrototypeRegistryRepository` 需要重建 Prototype 领域对象。
+modlattice-prototype = { path = "../modlattice-prototype" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # ADR-004 主选结论：rusqlite(bundled)，阶段 1 唯一允许直接持有 Connection 的 crate。

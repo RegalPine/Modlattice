@@ -169,15 +169,20 @@ impl GenerationPlanner {
     }
 
     fn compute_plan_hash(request_id: &str, artifacts: &[PlannedArtifact]) -> String {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        request_id.hash(&mut hasher);
+        // B06 第 5 条：统一用 `ContentDigest::of_bytes`，不用 `DefaultHasher`（SipHash 随
+        // Rust 版本变，破坏可复现性）。字节按 artifact 稳定字段顺序拼接。
+        let mut buffer = Vec::new();
+        buffer.extend_from_slice(b"plan:\x00");
+        buffer.extend_from_slice(request_id.as_bytes());
         for a in artifacts {
-            a.artifact_id.hash(&mut hasher);
-            a.target_path.hash(&mut hasher);
+            buffer.push(b'\x01');
+            buffer.extend_from_slice(a.artifact_id.as_bytes());
+            buffer.push(b'\x02');
+            buffer.extend_from_slice(a.target_path.as_bytes());
+            buffer.push(b'\x03');
+            buffer.extend_from_slice(a.ownership.as_bytes());
         }
-        format!("{:016x}", hasher.finish())
+        modlattice_kernel::ContentDigest::of_bytes(&buffer).to_hex()
     }
 }
 
@@ -205,48 +210,60 @@ pub struct PreconditionCheck {
 }
 
 impl PreconditionChecker {
-    /// 执行 12 项前置条件检查。
-    pub fn check(request: &GenerationRequest) -> PreconditionResult {
+    /// 执行 12 项前置条件检查（B06 第 2 条）。
+    ///
+    /// 1～6 从请求本身派生；7～12 来自 [`PreconditionContext`] 的**真实外部信号**
+    /// （Requirement 基线、Model 基线、业务 Validation、固定 Prototype、完整 Mapping、
+    /// Plan、策略、目标、授权/审批）。任何一项失败都会使 `all_passed` 为假，正式生成
+    /// 必须在全部通过后进行——绝不再用 `passed: true` 占位蒙混（B06 要消灭的缺陷）。
+    pub fn check(request: &GenerationRequest, ctx: &PreconditionContext<'_>) -> PreconditionResult {
         let mut checks = Vec::new();
+        let mut push = |name: &str, passed: bool, reason: Option<String>| {
+            checks.push(PreconditionCheck {
+                name: name.into(),
+                passed,
+                reason,
+            });
+        };
 
         // 1. 请求 ID 非空
-        checks.push(PreconditionCheck {
-            name: "request_id_present".into(),
-            passed: !request.request_id.is_empty(),
-            reason: if request.request_id.is_empty() {
+        push(
+            "request_id_present",
+            !request.request_id.is_empty(),
+            if request.request_id.is_empty() {
                 Some("request_id is empty".into())
             } else {
                 None
             },
-        });
+        );
 
         // 2. Prototype 版本明确（§4.3 不得隐式读取最新）
-        checks.push(PreconditionCheck {
-            name: "prototype_version_explicit".into(),
-            passed: !request.prototype_version.is_empty(),
-            reason: if request.prototype_version.is_empty() {
+        push(
+            "prototype_version_explicit",
+            !request.prototype_version.is_empty(),
+            if request.prototype_version.is_empty() {
                 Some("prototype_version must be explicit (§4.3)".into())
             } else {
                 None
             },
-        });
+        );
 
         // 3. 模型基线明确
-        checks.push(PreconditionCheck {
-            name: "model_baseline_explicit".into(),
-            passed: !request.model_baseline_ref.is_empty(),
-            reason: if request.model_baseline_ref.is_empty() {
+        push(
+            "model_baseline_explicit",
+            !request.model_baseline_ref.is_empty(),
+            if request.model_baseline_ref.is_empty() {
                 Some("model_baseline_ref must be explicit (§4.3)".into())
             } else {
                 None
             },
-        });
+        );
 
         // 4. 版本格式合法
-        checks.push(PreconditionCheck {
-            name: "version_format_valid".into(),
-            passed: PrototypeVersion::parse(&request.prototype_version).is_ok(),
-            reason: if PrototypeVersion::parse(&request.prototype_version).is_err() {
+        push(
+            "version_format_valid",
+            PrototypeVersion::parse(&request.prototype_version).is_ok(),
+            if PrototypeVersion::parse(&request.prototype_version).is_err() {
                 Some(format!(
                     "invalid version format: {}",
                     request.prototype_version
@@ -254,18 +271,18 @@ impl PreconditionChecker {
             } else {
                 None
             },
-        });
+        );
 
         // 5. 输出根路径安全
-        checks.push(PreconditionCheck {
-            name: "output_path_safe".into(),
-            passed: Self::is_safe_output_path(&request.output_root),
-            reason: if !Self::is_safe_output_path(&request.output_root) {
+        push(
+            "output_path_safe",
+            Self::is_safe_output_path(&request.output_root),
+            if !Self::is_safe_output_path(&request.output_root) {
                 Some("output_root contains path traversal".into())
             } else {
                 None
             },
-        });
+        );
 
         // 6. 覆盖策略合法
         let valid_policies = [
@@ -275,10 +292,10 @@ impl PreconditionChecker {
             "BACKUP_THEN_OVERWRITE",
             "ALWAYS_CREATE_NEW",
         ];
-        checks.push(PreconditionCheck {
-            name: "overwrite_policy_valid".into(),
-            passed: valid_policies.contains(&request.overwrite_policy.as_str()),
-            reason: if !valid_policies.contains(&request.overwrite_policy.as_str()) {
+        push(
+            "overwrite_policy_valid",
+            valid_policies.contains(&request.overwrite_policy.as_str()),
+            if !valid_policies.contains(&request.overwrite_policy.as_str()) {
                 Some(format!(
                     "unknown overwrite policy: {}",
                     request.overwrite_policy
@@ -286,23 +303,67 @@ impl PreconditionChecker {
             } else {
                 None
             },
-        });
+        );
 
-        // 7-12. 其他检查（占位，实际需要外部上下文）
-        for name in &[
-            "prototype_exists",
-            "prototype_published",
-            "mapping_loaded",
-            "templates_available",
-            "dependencies_resolved",
-            "compatibility_verified",
-        ] {
-            checks.push(PreconditionCheck {
-                name: (*name).into(),
-                passed: true, // 需要外部上下文，默认通过
-                reason: None,
-            });
-        }
+        // 7～12. 真实外部信号（不再有默认通过占位）
+        push(
+            "requirement_baseline_resolved",
+            ctx.requirement_baseline_ok,
+            if ctx.requirement_baseline_ok {
+                None
+            } else {
+                Some("Requirement Baseline 未解析或未提交".into())
+            },
+        );
+        push(
+            "model_baseline_resolved",
+            ctx.model_baseline_ok,
+            if ctx.model_baseline_ok {
+                None
+            } else {
+                Some("Model Baseline 未解析".into())
+            },
+        );
+        push(
+            "business_validation_passed",
+            ctx.business_validation_ok,
+            if ctx.business_validation_ok {
+                None
+            } else {
+                Some("业务 Validation 未通过".into())
+            },
+        );
+        push(
+            "prototype_fixed_and_published",
+            ctx.prototype_published,
+            if ctx.prototype_published {
+                None
+            } else {
+                Some("Prototype 未固定或未发布".into())
+            },
+        );
+        push(
+            "mapping_complete",
+            ctx.mapping_complete,
+            if ctx.mapping_complete {
+                None
+            } else {
+                Some("Mapping 不完整".into())
+            },
+        );
+        push(
+            "plan_and_target_and_approval_ok",
+            ctx.plan_ok && ctx.target_ok && ctx.authorized,
+            if !ctx.plan_ok {
+                Some("Plan 不可执行".into())
+            } else if !ctx.target_ok {
+                Some("目标 Workspace 不可用".into())
+            } else if !ctx.authorized {
+                Some("缺少授权/审批".into())
+            } else {
+                None
+            },
+        );
 
         let all_passed = checks.iter().all(|c| c.passed);
         PreconditionResult { all_passed, checks }
@@ -315,6 +376,32 @@ impl PreconditionChecker {
         // 拒绝路径穿越
         !path.contains("..")
     }
+}
+
+/// 前置条件检查的外部信号（B06 第 2 条）。
+///
+/// 由调用方（application／runtime 适配层）从真实仓储与检查结果填充；本 crate 不去
+/// 臆测这些事实，只根据它们判定能否进行正式生成。
+#[derive(Debug, Clone, Default)]
+pub struct PreconditionContext<'a> {
+    /// Requirement Baseline 已解析且为 COMMITTED。
+    pub requirement_baseline_ok: bool,
+    /// Model Baseline 已解析且与请求一致。
+    pub model_baseline_ok: bool,
+    /// 业务 Validation 通过。
+    pub business_validation_ok: bool,
+    /// 固定 Prototype 存在且已发布。
+    pub prototype_published: bool,
+    /// Mapping 完整（目标不重复、依赖无环）。
+    pub mapping_complete: bool,
+    /// 生成计划可执行。
+    pub plan_ok: bool,
+    /// 目标 Workspace 可用。
+    pub target_ok: bool,
+    /// 已获得授权/审批。
+    pub authorized: bool,
+    /// 预留：供上游附带说明（日志、诊断）。
+    pub note: Option<&'a str>,
 }
 
 /// Dry Run 执行器（ADR-008 Decision 3：零副作用）。
@@ -517,7 +604,18 @@ mod tests {
     #[test]
     fn precondition_check_passes_valid() {
         let req = sample_request();
-        let result = PreconditionChecker::check(&req);
+        let ctx = PreconditionContext {
+            requirement_baseline_ok: true,
+            model_baseline_ok: true,
+            business_validation_ok: true,
+            prototype_published: true,
+            mapping_complete: true,
+            plan_ok: true,
+            target_ok: true,
+            authorized: true,
+            note: None,
+        };
+        let result = PreconditionChecker::check(&req, &ctx);
         assert!(
             result.all_passed,
             "failed checks: {:?}",
@@ -530,10 +628,46 @@ mod tests {
     }
 
     #[test]
+    fn precondition_check_fails_when_external_signal_missing() {
+        // 7～12 不再是默认通过：缺业务 Validation 与授权则整体失败。
+        let req = sample_request();
+        let ctx = PreconditionContext {
+            business_validation_ok: false,
+            authorized: false,
+            ..Default::default()
+        };
+        let result = PreconditionChecker::check(&req, &ctx);
+        assert!(!result.all_passed);
+        assert!(
+            result
+                .checks
+                .iter()
+                .any(|c| c.name == "business_validation_passed" && !c.passed)
+        );
+        assert!(
+            result
+                .checks
+                .iter()
+                .any(|c| c.name == "plan_and_target_and_approval_ok" && !c.passed)
+        );
+    }
+
+    #[test]
     fn precondition_check_fails_empty_version() {
         let mut req = sample_request();
         req.prototype_version = String::new();
-        let result = PreconditionChecker::check(&req);
+        let ctx = PreconditionContext {
+            requirement_baseline_ok: true,
+            model_baseline_ok: true,
+            business_validation_ok: true,
+            prototype_published: true,
+            mapping_complete: true,
+            plan_ok: true,
+            target_ok: true,
+            authorized: true,
+            note: None,
+        };
+        let result = PreconditionChecker::check(&req, &ctx);
         assert!(!result.all_passed);
         assert!(
             result
@@ -547,7 +681,18 @@ mod tests {
     fn precondition_check_fails_path_traversal() {
         let mut req = sample_request();
         req.output_root = "../../../etc".into();
-        let result = PreconditionChecker::check(&req);
+        let ctx = PreconditionContext {
+            requirement_baseline_ok: true,
+            model_baseline_ok: true,
+            business_validation_ok: true,
+            prototype_published: true,
+            mapping_complete: true,
+            plan_ok: true,
+            target_ok: true,
+            authorized: true,
+            note: None,
+        };
+        let result = PreconditionChecker::check(&req, &ctx);
         assert!(!result.all_passed);
         assert!(
             result
