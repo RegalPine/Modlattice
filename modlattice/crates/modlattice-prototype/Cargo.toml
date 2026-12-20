@@ -1,0 +1,19 @@
+[package]
+name = "modlattice-prototype"
+description = "Prototype 资产模型、分类、生命周期、Manifest、Registry 端口与兼容性检查（MLT-ARCH-008 / MLT-08-01~02）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-model = { path = "../modlattice-model" }
+modlattice-schema = { path = "../modlattice-schema" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }

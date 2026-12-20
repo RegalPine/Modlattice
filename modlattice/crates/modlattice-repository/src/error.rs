@@ -55,6 +55,11 @@ pub enum ConflictKind {
     /// 的生命周期不允许该迁移」，稳定码也不同（`INVALID_STATE` vs
     /// `EXECUTION_TERMINAL_LOCKED`），合并会让调用方把两者当作同一种补救。
     CapabilityState,
+    /// Prototype 生命周期状态迁移非法（ARCH-008 §6.3）。
+    ///
+    /// 六态状态机的非法转换（如 Retired → Published）属此类，与 CapabilityState
+    /// 分开因为二者是不同对象的状态词表（词表隔离纪律）。
+    PrototypeState,
 }
 
 impl ConflictKind {
@@ -68,11 +73,12 @@ impl ConflictKind {
             ConflictKind::RowVersion => "RowVersion",
             ConflictKind::ExecutionState => "ExecutionState",
             ConflictKind::CapabilityState => "CapabilityState",
+            ConflictKind::PrototypeState => "PrototypeState",
         }
     }
 
     /// 词表，供测试断言未增删。
-    pub const ALL: [ConflictKind; 7] = [
+    pub const ALL: [ConflictKind; 8] = [
         ConflictKind::RevisionPointer,
         ConflictKind::RevisionNumber,
         ConflictKind::VersionLabel,
@@ -80,6 +86,7 @@ impl ConflictKind {
         ConflictKind::RowVersion,
         ConflictKind::ExecutionState,
         ConflictKind::CapabilityState,
+        ConflictKind::PrototypeState,
     ];
 
     /// 该形态对应的 L2 稳定码。
@@ -93,6 +100,8 @@ impl ConflictKind {
             ConflictKind::ExecutionState => code::EXECUTION_TERMINAL_LOCKED,
             // 能力定义五态无专用稳定码，取内核的「状态不允许该操作」。
             ConflictKind::CapabilityState => code::INVALID_STATE,
+            // Prototype 六态同理（词表隔离纪律，不与 CapabilityState 共用变体但同码）。
+            ConflictKind::PrototypeState => code::INVALID_STATE,
         }
     }
 }
@@ -130,6 +139,8 @@ pub enum AssetKind {
     /// IMPL-07 §15 P0-11 要求注册表落 SQLite，其冲突语义（同一 (ID, Version)
     /// 不得静默覆盖，§4.2）与修订/版本冲突不同对象，必须能被调用方分辨。
     Capability,
+    /// Prototype 资产登记（阶段 4，ARCH-008 §6）。
+    Prototype,
 }
 
 impl AssetKind {
@@ -148,14 +159,15 @@ impl AssetKind {
             AssetKind::Migration => "Migration",
             AssetKind::Backup => "Backup",
             AssetKind::Capability => "Capability",
+            AssetKind::Prototype => "Prototype",
         }
     }
 
     /// 词表规模（供测试锁死「未增删」）。
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
 
     /// 词表，供测试断言未增删。
-    pub const ALL: [AssetKind; 12] = [
+    pub const ALL: [AssetKind; 13] = [
         AssetKind::Model,
         AssetKind::Revision,
         AssetKind::Version,
@@ -168,6 +180,7 @@ impl AssetKind {
         AssetKind::Migration,
         AssetKind::Backup,
         AssetKind::Capability,
+        AssetKind::Prototype,
     ];
 }
 

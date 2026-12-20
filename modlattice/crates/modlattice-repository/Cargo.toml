@@ -18,5 +18,7 @@ modlattice-model = { path = "../modlattice-model" }
 # 的显式列举，理由与逐条影响记录在 src/lib.rs 的「依赖偏离」小节。
 modlattice-schema = { path = "../modlattice-schema" }
 modlattice-capability = { path = "../modlattice-capability" }
+# 阶段 4：Prototype Registry 端口签名复用 Prototype 领域类型（ARCH-008 §6）。
+modlattice-prototype = { path = "../modlattice-prototype" }
 serde = { workspace = true }
 serde_json = { workspace = true }

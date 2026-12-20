@@ -38,6 +38,7 @@ pub mod content_store;
 pub mod error;
 pub mod execution_repository;
 pub mod model_repository;
+pub mod prototype_repository;
 pub mod query;
 pub mod record;
 pub mod schema_repository;
@@ -57,6 +58,10 @@ pub use execution_repository::{
     EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository,
 };
 pub use model_repository::ModelRepository;
+pub use prototype_repository::{
+    CandidateDescriptor, DiscoveryRequest, PrototypeRegistryRepository, PrototypeSelection,
+    PrototypeVersionRecord,
+};
 pub use query::{HistorySort, ModelFilter, ModelSort, Page, PageOf};
 pub use record::{
     CommitReceipt, Inconsistency, InconsistencyKind, ModelRecord, ModelSummary, ModelUpdate,

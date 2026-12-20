@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # 阶段 1 成员 crate。
 KERNEL = "modlattice-kernel"
-DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema", "modlattice-requirement"]
+DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema", "modlattice-requirement", "modlattice-prototype", "modlattice-generation"]
 CORE = DOMAIN + ["modlattice-repository", "modlattice-capability", "modlattice-application"]
 ALL = CORE + ["modlattice-storage-sqlite", "modlattice-runtime", "modlattice-mcp"]
 
@@ -75,6 +75,8 @@ FORBIDDEN_THIRDPARTY = {
     "modlattice-model": {"rusqlite", "sqlx", "diesel", "jsonschema", "axum", "rmcp", "tokio", "schemars"},
     "modlattice-schema": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "schemars"},
     "modlattice-requirement": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
+    "modlattice-prototype": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
+    "modlattice-generation": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
     "modlattice-repository": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "schemars"},
     "modlattice-capability": {"rusqlite", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
     "modlattice-application": {"rusqlite", "axum", "rmcp", "tokio", "schemars"},

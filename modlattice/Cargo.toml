@@ -10,6 +10,10 @@ members = [
   "crates/modlattice-capability",
   "crates/modlattice-application",
   "crates/modlattice-runtime",
+  # 阶段 4 交付入口（MLT-ARCH-008 / MLT-08-01~02）：Prototype 资产模型与 Registry。
+  "crates/modlattice-prototype",
+  # 阶段 4 交付入口（MLT-ARCH-009 / MLT-08-03~05）：Mapping/Planner/Engine/文件生成/追踪。
+  "crates/modlattice-generation",
   # 阶段 3 交付入口（MLT-ARCH-007 / MLT-ARCH-014）：MCP 协议适配层。
   # rmcp/tokio/schemars 仅本 crate 允许引用，架构测试禁令 7 强制。
   "crates/modlattice-mcp",
@@ -31,6 +35,9 @@ publish = false
 # 由 crates/modlattice-runtime/tests/architecture.rs 与 scripts/deps-check.py 双向强制。
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+serde_yaml = "0.9"
+# 阶段 4 模板引擎（ADR-008 Decision 1/2、PoC-04 选型结论：minijinja 在依赖/编译/吞吐三项最优）。
+minijinja = { version = "2", features = ["builtins", "json"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 thiserror = "2"
 sha2 = "0.10"

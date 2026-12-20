@@ -1,0 +1,21 @@
+[package]
+name = "modlattice-generation"
+description = "Prototype Mapping、模板引擎、Generation Planner/Engine、文件写入、冲突管理与追踪（MLT-ARCH-009 / MLT-08-03~05）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-model = { path = "../modlattice-model" }
+modlattice-schema = { path = "../modlattice-schema" }
+modlattice-prototype = { path = "../modlattice-prototype" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+minijinja = { workspace = true }
