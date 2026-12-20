@@ -70,6 +70,31 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0002_workspace",
         sql: include_str!("../migrations/0002_workspace.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_traceability_enhancement",
+        sql: include_str!("../migrations/0003_traceability_enhancement.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "0004_provenance_and_execution_enhancement",
+        sql: include_str!("../migrations/0004_provenance_and_execution_enhancement.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "0005_security_foundation",
+        sql: include_str!("../migrations/0005_security_foundation.sql"),
+    },
+    Migration {
+        version: 6,
+        name: "0006_delegation_and_mcp_security",
+        sql: include_str!("../migrations/0006_delegation_and_mcp_security.sql"),
+    },
+    Migration {
+        version: 7,
+        name: "0007_audit_and_security_events",
+        sql: include_str!("../migrations/0007_audit_and_security_events.sql"),
+    },
 ];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。
@@ -323,6 +348,18 @@ mod tests {
             "outbox",
             "traces",
             "schema_migrations",
+            "provenance_records",
+            "provenance_sources",
+            // 阶段 6 安全治理表。
+            "principals",
+            "agent_identities",
+            "role_assignments",
+            "delegations",
+            "approvals",
+            "mcp_clients",
+            "tool_security_metadata",
+            "audit_events",
+            "security_events",
         ] {
             assert!(
                 names.iter().any(|n| n == expected),
@@ -333,8 +370,8 @@ mod tests {
             .into_iter()
             .filter(|name| name.starts_with("ux_"))
             .collect();
-        // §5.2 六条唯一索引，一条不能少。
-        assert_eq!(unique.len(), 7, "唯一索引集合异常：{unique:?}");
+        // §5.2 六条唯一索引 + 幂等键 + 阶段 6 追溯关系 ID，共 8 条。
+        assert_eq!(unique.len(), 8, "唯一索引集合异常：{unique:?}");
         for expected in [
             "ux_models_model_id",
             "ux_revisions_revision_id",
@@ -342,6 +379,7 @@ mod tests {
             "ux_versions_model_label",
             "ux_baseline_members",
             "ux_schemas_version",
+            "ux_traces_relationship_id",
         ] {
             assert!(
                 unique.iter().any(|n| n == expected),

@@ -20,7 +20,7 @@ use modlattice_capability::ExecutionStatus;
 use modlattice_kernel::{ActorType, ContentDigest, CorrelationId, ExecutionId, Timestamp};
 use modlattice_repository::{
     AssetKind, ConflictKind, EvidenceRecord, EvidenceRepository, ExecutionRecord,
-    ExecutionRepository, Page, PageOf, RepositoryError, RepositoryResult,
+    ExecutionRepository, ExecutionType, Page, PageOf, RepositoryError, RepositoryResult,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -33,7 +33,8 @@ use crate::store::{
 /// 执行行的列序（与 `EXECUTION_COLUMNS` 严格一致）。
 const EXECUTION_COLUMNS: &str = "execution_id, capability_id, capability_version, actor_id, \
     actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, status, \
-    error_code, input_digest, output_digest, idempotency_key, trace_context";
+    error_code, input_digest, output_digest, idempotency_key, trace_context, \
+    execution_type, parent_execution_id";
 
 /// 把一行执行记录读成 `ExecutionRecord`（列值不可解析即数据不可信）。
 fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
@@ -85,6 +86,16 @@ fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
         )?,
         idempotency_key: none_if_empty(&cells[14]),
         trace_context: none_if_empty(&cells[15]),
+        execution_type: ExecutionType::from_storage(&cells[16])
+            .unwrap_or(ExecutionType::Generation),
+        parent_execution_id: if cells[17].is_empty() {
+            None
+        } else {
+            Some(read_execution_id(
+                "executions.parent_execution_id",
+                &cells[17],
+            )?)
+        },
     })
 }
 
@@ -163,8 +174,9 @@ impl ExecutionRepository for SqliteStore {
             .execute(
                 "INSERT INTO executions(execution_id, capability_id, capability_version, actor_id, \
                     actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, \
-                    status, error_code, input_digest, output_digest, idempotency_key, trace_context) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                    status, error_code, input_digest, output_digest, idempotency_key, trace_context, \
+                    execution_type, parent_execution_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
                 params![
                     record.execution_id.to_text(),
                     record.capability_id,
@@ -182,6 +194,8 @@ impl ExecutionRepository for SqliteStore {
                     digest_text(record.output_digest),
                     record.idempotency_key,
                     record.trace_context,
+                    record.execution_type.as_str(),
+                    record.parent_execution_id.map(|id| id.to_text()),
                 ],
             )
             .map_err(|error| {
@@ -378,6 +392,44 @@ impl ExecutionRepository for SqliteStore {
         args.push(&limit_ref);
         args.push(&offset_ref);
         let rows = window(&guard, &sql, &args)?;
+        page_of(rows, page)
+    }
+
+    fn list_children(
+        &self,
+        parent: ExecutionId,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        let parent_text = parent.to_text();
+        let (limit, offset) = window_bounds(page);
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EXECUTION_COLUMNS} FROM executions WHERE parent_execution_id = ?1 \
+                 ORDER BY started_at ASC, execution_id ASC LIMIT ?2 OFFSET ?3"
+            ),
+            &[&parent_text, &limit, &offset],
+        )?;
+        page_of(rows, page)
+    }
+
+    fn list_by_type(
+        &self,
+        exec_type: ExecutionType,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        let type_text = exec_type.as_str().to_string();
+        let (limit, offset) = window_bounds(page);
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EXECUTION_COLUMNS} FROM executions WHERE execution_type = ?1 \
+                 ORDER BY started_at DESC, execution_id ASC LIMIT ?2 OFFSET ?3"
+            ),
+            &[&type_text, &limit, &offset],
+        )?;
         page_of(rows, page)
     }
 }

@@ -32,18 +32,25 @@
 //! （执行十一态契约）。二者仍是单向向下的领域契约依赖，不产生环、不触碰基础设施；
 //! 取舍理由与影响记录在 `docs/implementation/F5-evidence.md`。
 
+pub mod approval_repository;
+pub mod audit_repository;
 pub mod backup_repository;
 pub mod capability_repository;
 pub mod content_store;
+pub mod delegation_repository;
 pub mod error;
 pub mod execution_repository;
 pub mod journal_repository;
 pub mod model_repository;
+pub mod principal_repository;
 pub mod project_repository;
 pub mod prototype_repository;
+pub mod provenance_repository;
 pub mod query;
 pub mod record;
+pub mod role_repository;
 pub mod schema_repository;
+pub mod security_event_repository;
 pub mod state;
 pub mod trace_repository;
 pub mod version_repository;
@@ -53,9 +60,12 @@ pub mod workspace_repository;
 pub const CRATE_NAME: &str = "modlattice-repository";
 
 // 公共 API 显式收口（MLT-IMPL-02 §15）。
+pub use approval_repository::{ApprovalRecord, ApprovalRepository};
+pub use audit_repository::{AuditEventRecord, AuditRepository};
 pub use backup_repository::{BackupReceipt, BackupRepository, BackupVerification};
 pub use capability_repository::{CapabilityRegistryRepository, RegisteredCapability};
 pub use content_store::{ContentStore, LoadedContent, canonical_content_text};
+pub use delegation_repository::{DelegationRecord, DelegationRepository};
 pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{
     EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository,
@@ -65,22 +75,29 @@ pub use journal_repository::{
     WorkspaceJournalRepository,
 };
 pub use model_repository::ModelRepository;
+pub use principal_repository::{PrincipalRecord, PrincipalRepository};
 pub use project_repository::{ProjectLifecycleStatusRecord, ProjectRecord, ProjectRepository};
 pub use prototype_repository::{
     CandidateDescriptor, DiscoveryRequest, PrototypeRegistryRepository, PrototypeSelection,
     PrototypeVersionRecord,
 };
+pub use provenance_repository::ProvenanceRepository;
 pub use query::{HistorySort, ModelFilter, ModelSort, Page, PageOf};
 pub use record::{
-    CommitReceipt, Inconsistency, InconsistencyKind, ModelRecord, ModelSummary, ModelUpdate,
-    OutboxEntry, PendingRevision, RecoveryEntry, RecoveryReport, RevisionMeta, TraceChain,
-    TraceEdge, TraceKind,
+    CommitReceipt, ExecutionType, Inconsistency, InconsistencyKind, ModelRecord, ModelSummary,
+    ModelUpdate, OutboxEntry, PendingRevision, ProvenanceCompleteness, ProvenanceRecord,
+    ProvenanceType, RecoveryEntry, RecoveryReport, RevisionMeta, TraceChain, TraceEdge, TraceKind,
+    TraceOrigin, TraceRelationshipStatus,
 };
+pub use role_repository::{RoleAssignmentRecord, RoleAssignmentRepository};
 pub use schema_repository::{
     SchemaRepository, SchemaSummary, ValidationResultRepository, ValidationSummary,
 };
+pub use security_event_repository::{SecurityEventRecord, SecurityEventRepository};
 pub use state::{RecoveryOutcome, RevisionState};
-pub use trace_repository::{TraceRepository, edge as trace_edge, validate_identity_text};
+pub use trace_repository::{
+    TraceRepository, edge as trace_edge, edge_full as trace_edge_full, validate_identity_text,
+};
 pub use version_repository::{BaselineRepository, BaselineSummary, VersionRepository};
 pub use workspace_repository::{
     ArtifactRecord, ArtifactRepository, WorkspaceRecord, WorkspaceRepository, WorkspaceTypeRecord,

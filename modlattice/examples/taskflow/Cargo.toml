@@ -43,3 +43,6 @@ modlattice-mcp = { path = "../../crates/modlattice-mcp" }
 modlattice-workspace = { path = "../../crates/modlattice-workspace" }
 modlattice-generation = { path = "../../crates/modlattice-generation" }
 modlattice-prototype = { path = "../../crates/modlattice-prototype" }
+# 阶段 6 Golden Project 断言：ARCH-011 §17 / ARCH-012 §17
+modlattice-security = { path = "../../crates/modlattice-security" }
+modlattice-traceability = { path = "../../crates/modlattice-traceability" }

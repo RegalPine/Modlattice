@@ -127,6 +127,10 @@ impl ExecutionJournal for SqliteExecutionJournal {
             output_digest: None,
             idempotency_key: draft.idempotency_key.clone(),
             trace_context: (!draft.trace_context.is_empty()).then(|| draft.trace_context.clone()),
+            // 阶段 6 新增字段：coordinator 层无执行类型上下文，默认 Generation。
+            // 后续由应用层在创建 draft 前通过 ExecutionContext 传入具体类型（S8 集成时完善）。
+            execution_type: modlattice_repository::ExecutionType::Generation,
+            parent_execution_id: None,
         };
         match self.executions.insert(&record) {
             Ok(()) => Ok(()),

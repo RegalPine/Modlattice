@@ -1,0 +1,15 @@
+[package]
+name = "modlattice-traceability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-repository = { path = "../modlattice-repository" }
+serde = { workspace = true }
+
+[lints]
+workspace = true

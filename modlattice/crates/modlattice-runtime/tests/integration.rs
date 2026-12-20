@@ -372,6 +372,8 @@ impl Fixture {
                 output_digest: None,
                 idempotency_key: None,
                 trace_context: None,
+                execution_type: modlattice_repository::ExecutionType::Generation,
+                parent_execution_id: None,
             },
         )
         .expect("非终态执行记录必须可写入");

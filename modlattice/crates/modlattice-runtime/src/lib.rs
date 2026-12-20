@@ -21,6 +21,7 @@
 
 pub mod capability;
 pub mod config;
+pub mod security_integration;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-runtime";

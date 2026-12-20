@@ -26,7 +26,7 @@ use modlattice_model::{
     ModelRevision, ModelTypeKey, ModelVersion, SchemaReference, SchemaVersion,
 };
 use modlattice_repository::{
-    EvidenceRecord, ExecutionRecord, Page, PendingRevision, TraceEdge, TraceKind,
+    EvidenceRecord, ExecutionRecord, ExecutionType, Page, PendingRevision, TraceEdge, TraceKind,
 };
 use modlattice_schema::{LayerResult, SchemaDefinition, ValidationLayer, ValidationResult};
 use modlattice_storage_sqlite::SqliteStore;
@@ -195,6 +195,8 @@ pub fn execution(status: ExecutionStatus) -> ExecutionRecord {
         output_digest: None,
         idempotency_key: None,
         trace_context: None,
+        execution_type: ExecutionType::Generation,
+        parent_execution_id: None,
     }
 }
 

@@ -149,6 +149,8 @@ pub enum AssetKind {
     Artifact,
     /// Journal 条目（阶段 5，ARCH-010 §12）。
     Journal,
+    /// 来源记录（阶段 6，ARCH-011 §8）。
+    Provenance,
 }
 
 impl AssetKind {
@@ -172,14 +174,15 @@ impl AssetKind {
             AssetKind::Workspace => "Workspace",
             AssetKind::Artifact => "Artifact",
             AssetKind::Journal => "Journal",
+            AssetKind::Provenance => "Provenance",
         }
     }
 
     /// 词表规模（供测试锁死「未增删」）。
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 18;
 
     /// 词表，供测试断言未增删。
-    pub const ALL: [AssetKind; 17] = [
+    pub const ALL: [AssetKind; 18] = [
         AssetKind::Model,
         AssetKind::Revision,
         AssetKind::Version,
@@ -197,6 +200,7 @@ impl AssetKind {
         AssetKind::Workspace,
         AssetKind::Artifact,
         AssetKind::Journal,
+        AssetKind::Provenance,
     ];
 }
 

@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// 全部成员 crate（阶段 1–5：MLT-IMPL-02 §3 基线 + ADR-018 + P2-1 + ARCH-007 + ARCH-008/009/010）。
-const CRATES: [&str; 13] = [
+const CRATES: [&str; 15] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
@@ -26,6 +26,9 @@ const CRATES: [&str; 13] = [
     "modlattice-application",
     "modlattice-runtime",
     "modlattice-mcp",
+    // 阶段 6 新增（MLT-ARCH-011 §10~§12 / MLT-ARCH-012）。
+    "modlattice-security",
+    "modlattice-traceability",
 ];
 
 /// 领域层 crate（不得依赖基础设施实现，MLT-IMPL-02 §5.3 第 2 条）。
@@ -1288,5 +1291,49 @@ fn phase4_domain_crates_do_not_depend_on_infrastructure() {
                 "{crate_name} 属领域层（阶段 4），不得依赖基础设施 {forbidden}，实际: {deps:?}"
             );
         }
+    }
+}
+
+/// 禁令 11（P6）：modlattice-security 不得依赖 model/repository/capability（ARCH-012 依赖纪律）。
+#[test]
+fn security_crate_depends_only_on_kernel() {
+    let deps = deps_of("modlattice-security");
+    for forbidden in [
+        "modlattice-model",
+        "modlattice-repository",
+        "modlattice-capability",
+        "modlattice-storage-sqlite",
+        "modlattice-runtime",
+        "modlattice-application",
+    ] {
+        assert!(
+            !deps.contains(forbidden),
+            "modlattice-security 不得依赖 {forbidden}（ARCH-012 依赖纪律），实际: {deps:?}"
+        );
+    }
+    // 只允许依赖 kernel。
+    for dep in &deps {
+        assert!(
+            dep == "modlattice-kernel",
+            "modlattice-security 只允许依赖 modlattice-kernel，发现意外依赖 {dep}"
+        );
+    }
+}
+
+/// 禁令 12（P6）：modlattice-traceability 不得依赖 capability/security（ARCH-011 依赖纪律）。
+#[test]
+fn traceability_crate_depends_only_on_kernel_and_repository() {
+    let deps = deps_of("modlattice-traceability");
+    for forbidden in [
+        "modlattice-capability",
+        "modlattice-security",
+        "modlattice-storage-sqlite",
+        "modlattice-runtime",
+        "modlattice-application",
+    ] {
+        assert!(
+            !deps.contains(forbidden),
+            "modlattice-traceability 不得依赖 {forbidden}（ARCH-011 依赖纪律），实际: {deps:?}"
+        );
     }
 }

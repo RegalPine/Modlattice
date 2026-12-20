@@ -251,23 +251,73 @@ pub struct OutboxEntry {
     pub delivered: bool,
 }
 
-/// 追溯边类型（MLT-ARCH-010 §TraceEdge 最小集）。
+/// 追溯关系类型（MLT-ARCH-011 §5.2 十三种关系类型）。
+///
+/// 阶段 1 的四种旧类型（`RequirementToModel` / `ModelToModel` / `ModelToArtifact` /
+/// `RevisionToVersion`）保留为**已弃用兼容变体**，存储层读回旧值时自动映射到新类型。
+/// 新代码应直接使用 ARCH-011 语义类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TraceKind {
-    /// 需求 → 模型。
+    // ── ARCH-011 §5.2 十三种标准关系类型 ──
+    /// 来源于（需求→模型、模型→模型等派生关系）。
+    DerivedFrom,
+    /// 细化自（模型细化、需求分解）。
+    RefinedFrom,
+    /// 实现（模型元素→工程实现）。
+    Implements,
+    /// 落地实现（抽象→具体）。
+    Realizes,
+    /// 映射到（模型→映射规则→原型）。
+    MapsTo,
+    /// 由某次生成产生（工件→生成活动）。
+    GeneratedBy,
+    /// 由某项验证检查（模型/工件→验证结果）。
+    ValidatedBy,
+    /// 由某项验证活动确认。
+    VerifiedBy,
+    /// 由测试覆盖。
+    TestedBy,
+    /// 依赖。
+    DependsOn,
+    /// 修改（变更→受影响资产）。
+    Modifies,
+    /// 替代（新版本替代旧版本）。
+    Supersedes,
+    /// 引用（通用引用关系）。
+    References,
+    // ── 阶段 1 遗留变体（已弃用，存储层兼容映射） ──
+    /// 需求 → 模型（已弃用：新代码使用 `DerivedFrom`）。
+    #[doc(hidden)]
     RequirementToModel,
-    /// 模型 → 模型。
+    /// 模型 → 模型（已弃用：新代码使用 `RefinedFrom`）。
+    #[doc(hidden)]
     ModelToModel,
-    /// 模型 → 工件。
+    /// 模型 → 工件（已弃用：新代码使用 `GeneratedBy`）。
+    #[doc(hidden)]
     ModelToArtifact,
-    /// 修订 → 版本（发布链）。
+    /// 修订 → 版本（已弃用：新代码使用 `References`）。
+    #[doc(hidden)]
     RevisionToVersion,
 }
 
 impl TraceKind {
-    /// 稳定标识串（列值）。
+    /// 稳定标识串（列值，ARCH-011 §5.2 关系类型键）。
     pub fn as_str(self) -> &'static str {
         match self {
+            TraceKind::DerivedFrom => "DERIVED_FROM",
+            TraceKind::RefinedFrom => "REFINED_FROM",
+            TraceKind::Implements => "IMPLEMENTS",
+            TraceKind::Realizes => "REALIZES",
+            TraceKind::MapsTo => "MAPS_TO",
+            TraceKind::GeneratedBy => "GENERATED_BY",
+            TraceKind::ValidatedBy => "VALIDATED_BY",
+            TraceKind::VerifiedBy => "VERIFIED_BY",
+            TraceKind::TestedBy => "TESTED_BY",
+            TraceKind::DependsOn => "DEPENDS_ON",
+            TraceKind::Modifies => "MODIFIES",
+            TraceKind::Supersedes => "SUPERSEDES",
+            TraceKind::References => "REFERENCES",
+            // 遗留变体映射到旧存储值（只用于写回兼容；新代码不走此分支）。
             TraceKind::RequirementToModel => "REQ_MODEL",
             TraceKind::ModelToModel => "MODEL_MODEL",
             TraceKind::ModelToArtifact => "MODEL_ARTIFACT",
@@ -275,44 +325,227 @@ impl TraceKind {
         }
     }
 
-    /// 从列值还原：未知取值不得静默归类（返回错误而非 `Other` 变体）。
+    /// 从列值还原：旧取值自动映射到新类型（迁移兼容），未知取值不得静默归类。
     pub fn from_storage(text: &str) -> RepositoryResult<Self> {
         Ok(match text {
-            "REQ_MODEL" => TraceKind::RequirementToModel,
-            "MODEL_MODEL" => TraceKind::ModelToModel,
-            "MODEL_ARTIFACT" => TraceKind::ModelToArtifact,
-            "REVISION_VERSION" => TraceKind::RevisionToVersion,
+            // ARCH-011 §5.2 十三种标准类型。
+            "DERIVED_FROM" => TraceKind::DerivedFrom,
+            "REFINED_FROM" => TraceKind::RefinedFrom,
+            "IMPLEMENTS" => TraceKind::Implements,
+            "REALIZES" => TraceKind::Realizes,
+            "MAPS_TO" => TraceKind::MapsTo,
+            "GENERATED_BY" => TraceKind::GeneratedBy,
+            "VALIDATED_BY" => TraceKind::ValidatedBy,
+            "VERIFIED_BY" => TraceKind::VerifiedBy,
+            "TESTED_BY" => TraceKind::TestedBy,
+            "DEPENDS_ON" => TraceKind::DependsOn,
+            "MODIFIES" => TraceKind::Modifies,
+            "SUPERSEDES" => TraceKind::Supersedes,
+            "REFERENCES" => TraceKind::References,
+            // 阶段 1 遗留存储值 → 映射到对应 ARCH-011 类型。
+            "REQ_MODEL" => TraceKind::DerivedFrom,
+            "MODEL_MODEL" => TraceKind::RefinedFrom,
+            "MODEL_ARTIFACT" => TraceKind::GeneratedBy,
+            "REVISION_VERSION" => TraceKind::References,
             other => {
                 return Err(RepositoryError::integrity(
                     crate::error::AssetKind::Trace,
                     other.to_string(),
-                    "未知追溯边类型，不得静默归类",
+                    "未知追溯关系类型，不得静默归类",
                 ));
             }
         })
     }
 
-    /// 词表。
-    pub const ALL: [TraceKind; 4] = [
-        TraceKind::RequirementToModel,
-        TraceKind::ModelToModel,
-        TraceKind::ModelToArtifact,
-        TraceKind::RevisionToVersion,
+    /// 是否为阶段 1 遗留变体（诊断用，不应出现在新代码写入路径）。
+    pub fn is_legacy(self) -> bool {
+        matches!(
+            self,
+            TraceKind::RequirementToModel
+                | TraceKind::ModelToModel
+                | TraceKind::ModelToArtifact
+                | TraceKind::RevisionToVersion
+        )
+    }
+
+    /// 规范化：遗留变体映射到对应的 ARCH-011 标准类型。
+    pub fn normalized(self) -> Self {
+        match self {
+            TraceKind::RequirementToModel => TraceKind::DerivedFrom,
+            TraceKind::ModelToModel => TraceKind::RefinedFrom,
+            TraceKind::ModelToArtifact => TraceKind::GeneratedBy,
+            TraceKind::RevisionToVersion => TraceKind::References,
+            other => other,
+        }
+    }
+
+    /// ARCH-011 §5.2 标准关系类型词表（13 种，不含遗留变体）。
+    pub const ALL: [TraceKind; 13] = [
+        TraceKind::DerivedFrom,
+        TraceKind::RefinedFrom,
+        TraceKind::Implements,
+        TraceKind::Realizes,
+        TraceKind::MapsTo,
+        TraceKind::GeneratedBy,
+        TraceKind::ValidatedBy,
+        TraceKind::VerifiedBy,
+        TraceKind::TestedBy,
+        TraceKind::DependsOn,
+        TraceKind::Modifies,
+        TraceKind::Supersedes,
+        TraceKind::References,
+    ];
+}
+
+/// 追溯关系状态（MLT-ARCH-011 §5.4）。
+///
+/// 关系失效时保留历史记录和失效原因，不直接物理删除。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TraceRelationshipStatus {
+    /// 已提议（Agent Proposed 关系初始状态）。
+    Proposed,
+    /// 活跃（已确认的正式追踪关系）。
+    Active,
+    /// 已失效（因资产变更或替代关系而失效）。
+    Invalidated,
+    /// 已替代（被更新的关系替代）。
+    Superseded,
+    /// 已归档（历史保留但不再参与活跃查询）。
+    Archived,
+}
+
+impl TraceRelationshipStatus {
+    /// 稳定标识串（列值）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TraceRelationshipStatus::Proposed => "PROPOSED",
+            TraceRelationshipStatus::Active => "ACTIVE",
+            TraceRelationshipStatus::Invalidated => "INVALIDATED",
+            TraceRelationshipStatus::Superseded => "SUPERSEDED",
+            TraceRelationshipStatus::Archived => "ARCHIVED",
+        }
+    }
+
+    /// 从列值还原。
+    pub fn from_storage(text: &str) -> RepositoryResult<Self> {
+        Ok(match text {
+            "PROPOSED" => TraceRelationshipStatus::Proposed,
+            "ACTIVE" => TraceRelationshipStatus::Active,
+            "INVALIDATED" => TraceRelationshipStatus::Invalidated,
+            "SUPERSEDED" => TraceRelationshipStatus::Superseded,
+            "ARCHIVED" => TraceRelationshipStatus::Archived,
+            other => {
+                return Err(RepositoryError::integrity(
+                    crate::error::AssetKind::Trace,
+                    other.to_string(),
+                    "未知追溯关系状态",
+                ));
+            }
+        })
+    }
+
+    /// 词表（5 种）。
+    pub const ALL: [TraceRelationshipStatus; 5] = [
+        TraceRelationshipStatus::Proposed,
+        TraceRelationshipStatus::Active,
+        TraceRelationshipStatus::Invalidated,
+        TraceRelationshipStatus::Superseded,
+        TraceRelationshipStatus::Archived,
+    ];
+
+    /// 是否参与活跃查询（`Active` 和 `Proposed` 参与，其余不参与）。
+    pub fn is_active_queryable(self) -> bool {
+        matches!(
+            self,
+            TraceRelationshipStatus::Active | TraceRelationshipStatus::Proposed
+        )
+    }
+}
+
+/// 追溯关系来源（MLT-ARCH-011 §5.3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TraceOrigin {
+    /// 系统自动建立。
+    SystemGenerated,
+    /// 由正式规则推导。
+    RuleDerived,
+    /// Agent 提出，尚待确认。
+    AgentProposed,
+    /// 用户确认。
+    UserConfirmed,
+    /// 从外部数据导入。
+    Imported,
+    /// 人工创建。
+    ManuallyCreated,
+}
+
+impl TraceOrigin {
+    /// 稳定标识串（列值）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TraceOrigin::SystemGenerated => "SYSTEM_GENERATED",
+            TraceOrigin::RuleDerived => "RULE_DERIVED",
+            TraceOrigin::AgentProposed => "AGENT_PROPOSED",
+            TraceOrigin::UserConfirmed => "USER_CONFIRMED",
+            TraceOrigin::Imported => "IMPORTED",
+            TraceOrigin::ManuallyCreated => "MANUALLY_CREATED",
+        }
+    }
+
+    /// 从列值还原。
+    pub fn from_storage(text: &str) -> RepositoryResult<Self> {
+        Ok(match text {
+            "SYSTEM_GENERATED" => TraceOrigin::SystemGenerated,
+            "RULE_DERIVED" => TraceOrigin::RuleDerived,
+            "AGENT_PROPOSED" => TraceOrigin::AgentProposed,
+            "USER_CONFIRMED" => TraceOrigin::UserConfirmed,
+            "IMPORTED" => TraceOrigin::Imported,
+            "MANUALLY_CREATED" => TraceOrigin::ManuallyCreated,
+            other => {
+                return Err(RepositoryError::integrity(
+                    crate::error::AssetKind::Trace,
+                    other.to_string(),
+                    "未知追溯来源",
+                ));
+            }
+        })
+    }
+
+    /// 词表（6 种）。
+    pub const ALL: [TraceOrigin; 6] = [
+        TraceOrigin::SystemGenerated,
+        TraceOrigin::RuleDerived,
+        TraceOrigin::AgentProposed,
+        TraceOrigin::UserConfirmed,
+        TraceOrigin::Imported,
+        TraceOrigin::ManuallyCreated,
     ];
 }
 
 /// 单条追溯边。端点用文本身份（`RequirementId`/`ModelId`/`ArtifactId` 属不同 newtype，
 /// 端口以「文本 + 类别」承载，避免为追溯引入一个 union 领域类型）。
+///
+/// 阶段 6 扩展（MLT-ARCH-011 §5.1）：新增关系身份、状态、来源、执行关联与版本引用。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TraceEdge {
     /// 起点身份文本。
     pub from_id: String,
     /// 终点身份文本。
     pub to_id: String,
-    /// 边类型。
+    /// 边类型（ARCH-011 §5.2 十三种标准类型之一）。
     pub kind: TraceKind,
     /// 登记时间。
     pub created_at: Timestamp,
+    /// 关系身份（全局唯一，用于失效/替代操作的定位键）。
+    pub relationship_id: String,
+    /// 关系状态（默认 `Active`）。
+    pub status: TraceRelationshipStatus,
+    /// 关系来源（默认 `SystemGenerated`）。
+    pub origin: TraceOrigin,
+    /// 产生该关系的执行活动（可空：手动创建的关系无执行关联）。
+    pub execution_id: Option<String>,
+    /// 关联的资产版本引用（可空：并非所有关系都需要版本感知）。
+    pub version_ref: Option<String>,
 }
 
 /// 追溯链查询结果。
@@ -324,6 +557,210 @@ pub struct TraceChain {
     pub artifacts: Vec<String>,
 }
 
+// ===== 阶段 6 新增：Provenance 与执行类型（ARCH-011 §7.2 / §8） =====
+
+/// 执行类型（MLT-ARCH-011 §7.2 十种执行活动分类）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExecutionType {
+    /// 需求分析。
+    RequirementAnalysis,
+    /// 模型转换。
+    ModelTransformation,
+    /// 模型验证。
+    ModelValidation,
+    /// 原型验证。
+    PrototypeValidation,
+    /// 工程生成。
+    Generation,
+    /// 同步。
+    Synchronization,
+    /// 构建。
+    Build,
+    /// 测试。
+    Test,
+    /// 验证。
+    Verification,
+    /// 交付。
+    Delivery,
+}
+
+impl ExecutionType {
+    /// 稳定标识串（列值）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExecutionType::RequirementAnalysis => "REQUIREMENT_ANALYSIS",
+            ExecutionType::ModelTransformation => "MODEL_TRANSFORMATION",
+            ExecutionType::ModelValidation => "MODEL_VALIDATION",
+            ExecutionType::PrototypeValidation => "PROTOTYPE_VALIDATION",
+            ExecutionType::Generation => "GENERATION",
+            ExecutionType::Synchronization => "SYNCHRONIZATION",
+            ExecutionType::Build => "BUILD",
+            ExecutionType::Test => "TEST",
+            ExecutionType::Verification => "VERIFICATION",
+            ExecutionType::Delivery => "DELIVERY",
+        }
+    }
+
+    /// 从列值还原。
+    pub fn from_storage(text: &str) -> RepositoryResult<Self> {
+        Ok(match text {
+            "REQUIREMENT_ANALYSIS" => ExecutionType::RequirementAnalysis,
+            "MODEL_TRANSFORMATION" => ExecutionType::ModelTransformation,
+            "MODEL_VALIDATION" => ExecutionType::ModelValidation,
+            "PROTOTYPE_VALIDATION" => ExecutionType::PrototypeValidation,
+            "GENERATION" => ExecutionType::Generation,
+            "SYNCHRONIZATION" => ExecutionType::Synchronization,
+            "BUILD" => ExecutionType::Build,
+            "TEST" => ExecutionType::Test,
+            "VERIFICATION" => ExecutionType::Verification,
+            "DELIVERY" => ExecutionType::Delivery,
+            other => {
+                return Err(RepositoryError::integrity(
+                    crate::error::AssetKind::Execution,
+                    other.to_string(),
+                    "未知执行类型",
+                ));
+            }
+        })
+    }
+
+    /// 词表（10 种）。
+    pub const ALL: [ExecutionType; 10] = [
+        ExecutionType::RequirementAnalysis,
+        ExecutionType::ModelTransformation,
+        ExecutionType::ModelValidation,
+        ExecutionType::PrototypeValidation,
+        ExecutionType::Generation,
+        ExecutionType::Synchronization,
+        ExecutionType::Build,
+        ExecutionType::Test,
+        ExecutionType::Verification,
+        ExecutionType::Delivery,
+    ];
+}
+
+/// 来源记录类型（MLT-ARCH-011 §8.1）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProvenanceType {
+    /// 派生（需求→模型、模型→模型）。
+    Derived,
+    /// 生成（模型→工件）。
+    Generated,
+    /// 转换（模型转换、映射）。
+    Transformed,
+    /// 映射（模型→映射规则→原型）。
+    Mapped,
+    /// 验证（验证活动产生的来源记录）。
+    Validated,
+}
+
+impl ProvenanceType {
+    /// 稳定标识串。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProvenanceType::Derived => "DERIVED",
+            ProvenanceType::Generated => "GENERATED",
+            ProvenanceType::Transformed => "TRANSFORMED",
+            ProvenanceType::Mapped => "MAPPED",
+            ProvenanceType::Validated => "VALIDATED",
+        }
+    }
+
+    /// 从列值还原。
+    pub fn from_storage(text: &str) -> RepositoryResult<Self> {
+        Ok(match text {
+            "DERIVED" => ProvenanceType::Derived,
+            "GENERATED" => ProvenanceType::Generated,
+            "TRANSFORMED" => ProvenanceType::Transformed,
+            "MAPPED" => ProvenanceType::Mapped,
+            "VALIDATED" => ProvenanceType::Validated,
+            other => {
+                return Err(RepositoryError::integrity(
+                    crate::error::AssetKind::Trace,
+                    other.to_string(),
+                    "未知来源类型",
+                ));
+            }
+        })
+    }
+
+    /// 词表（5 种）。
+    pub const ALL: [ProvenanceType; 5] = [
+        ProvenanceType::Derived,
+        ProvenanceType::Generated,
+        ProvenanceType::Transformed,
+        ProvenanceType::Mapped,
+        ProvenanceType::Validated,
+    ];
+}
+
+/// 来源完整性状态（MLT-ARCH-011 §8.3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProvenanceCompleteness {
+    /// 未追踪（无来源记录）。
+    Untraced,
+    /// 部分追踪（有来源但不完整）。
+    PartiallyTraced,
+    /// 完整追踪（所有预期来源均已记录）。
+    FullyTraced,
+}
+
+impl ProvenanceCompleteness {
+    /// 稳定标识串。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProvenanceCompleteness::Untraced => "UNTRACED",
+            ProvenanceCompleteness::PartiallyTraced => "PARTIALLY_TRACED",
+            ProvenanceCompleteness::FullyTraced => "FULLY_TRACED",
+        }
+    }
+
+    /// 从列值还原。
+    pub fn from_storage(text: &str) -> RepositoryResult<Self> {
+        Ok(match text {
+            "UNTRACED" => ProvenanceCompleteness::Untraced,
+            "PARTIALLY_TRACED" => ProvenanceCompleteness::PartiallyTraced,
+            "FULLY_TRACED" => ProvenanceCompleteness::FullyTraced,
+            other => {
+                return Err(RepositoryError::integrity(
+                    crate::error::AssetKind::Trace,
+                    other.to_string(),
+                    "未知来源完整性状态",
+                ));
+            }
+        })
+    }
+
+    /// 词表（3 种）。
+    pub const ALL: [ProvenanceCompleteness; 3] = [
+        ProvenanceCompleteness::Untraced,
+        ProvenanceCompleteness::PartiallyTraced,
+        ProvenanceCompleteness::FullyTraced,
+    ];
+}
+
+/// 来源记录（MLT-ARCH-011 §8.1）。
+///
+/// 记录一个资产的形成过程与来源资产。一个工程文件可以有多个来源
+/// （多来源关系：不能假设每个文件只能由一个模型元素生成）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProvenanceRecord {
+    /// 来源记录身份。
+    pub provenance_id: String,
+    /// 目标资产引用（被记录来源的资产）。
+    pub target_asset_ref: String,
+    /// 来源资产引用列表（支持多来源）。
+    pub source_asset_refs: Vec<String>,
+    /// 产生此来源的转换/生成/映射活动引用（可空）。
+    pub transformation_ref: Option<String>,
+    /// 关联的执行活动（可空）。
+    pub execution_id: Option<String>,
+    /// 来源类型。
+    pub provenance_type: ProvenanceType,
+    /// 记录时间。
+    pub created_at: Timestamp,
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -333,12 +770,75 @@ mod tests {
 
     #[test]
     fn trace_kind_round_trips_and_rejects_unknown() {
+        // ARCH-011 §5.2 十三种标准关系类型全部可往返。
         for kind in TraceKind::ALL {
             assert_eq!(TraceKind::from_storage(kind.as_str()).unwrap(), kind);
         }
+        assert_eq!(TraceKind::ALL.len(), 13);
+        // 旧存储值自动映射到新类型（迁移兼容）。
+        assert_eq!(
+            TraceKind::from_storage("REQ_MODEL").unwrap(),
+            TraceKind::DerivedFrom
+        );
+        assert_eq!(
+            TraceKind::from_storage("MODEL_MODEL").unwrap(),
+            TraceKind::RefinedFrom
+        );
+        assert_eq!(
+            TraceKind::from_storage("MODEL_ARTIFACT").unwrap(),
+            TraceKind::GeneratedBy
+        );
+        assert_eq!(
+            TraceKind::from_storage("REVISION_VERSION").unwrap(),
+            TraceKind::References
+        );
+        // 未知取值报错。
         let err = TraceKind::from_storage("REQ_TO_REQ").expect_err("未知取值必须报错");
         assert_eq!(err.as_str(), "IntegrityViolation");
         assert_eq!(err.code(), modlattice_kernel::code::RECOVERY_REQUIRED);
+    }
+
+    #[test]
+    fn legacy_trace_kinds_normalize_to_arch011() {
+        assert!(TraceKind::RequirementToModel.is_legacy());
+        assert!(!TraceKind::DerivedFrom.is_legacy());
+        assert_eq!(
+            TraceKind::RequirementToModel.normalized(),
+            TraceKind::DerivedFrom
+        );
+        assert_eq!(TraceKind::ModelToModel.normalized(), TraceKind::RefinedFrom);
+        assert_eq!(
+            TraceKind::ModelToArtifact.normalized(),
+            TraceKind::GeneratedBy
+        );
+        assert_eq!(
+            TraceKind::RevisionToVersion.normalized(),
+            TraceKind::References
+        );
+    }
+
+    #[test]
+    fn relationship_status_round_trips() {
+        for status in TraceRelationshipStatus::ALL {
+            assert_eq!(
+                TraceRelationshipStatus::from_storage(status.as_str()).unwrap(),
+                status
+            );
+        }
+        assert_eq!(TraceRelationshipStatus::ALL.len(), 5);
+        assert!(TraceRelationshipStatus::Active.is_active_queryable());
+        assert!(TraceRelationshipStatus::Proposed.is_active_queryable());
+        assert!(!TraceRelationshipStatus::Invalidated.is_active_queryable());
+        assert!(!TraceRelationshipStatus::Superseded.is_active_queryable());
+        assert!(!TraceRelationshipStatus::Archived.is_active_queryable());
+    }
+
+    #[test]
+    fn trace_origin_round_trips() {
+        for origin in TraceOrigin::ALL {
+            assert_eq!(TraceOrigin::from_storage(origin.as_str()).unwrap(), origin);
+        }
+        assert_eq!(TraceOrigin::ALL.len(), 6);
     }
 
     #[test]

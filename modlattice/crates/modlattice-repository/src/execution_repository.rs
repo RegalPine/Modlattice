@@ -29,6 +29,7 @@ use modlattice_model::{ModelId, RevisionId};
 
 use crate::error::RepositoryResult;
 use crate::query::{Page, PageOf};
+use crate::record::ExecutionType;
 
 /// 一次能力执行的权威记录（MLT-IMPL-07 §11.1 列出的全部字段，共 16 项）。
 ///
@@ -68,6 +69,10 @@ pub struct ExecutionRecord {
     pub idempotency_key: Option<String>,
     /// W3C traceparent 文本。
     pub trace_context: Option<String>,
+    /// 执行类型（阶段 6 新增，ARCH-011 §7.2 十种活动分类）。
+    pub execution_type: ExecutionType,
+    /// 父执行身份（支持执行树/子执行查询）。
+    pub parent_execution_id: Option<ExecutionId>,
 }
 
 impl ExecutionRecord {
@@ -129,6 +134,20 @@ pub trait ExecutionRepository: Send + Sync {
 
     /// 未进入终态的执行清单（升序按 `started_at`）：崩溃后需恢复检查的对象。
     fn list_unfinished(&self, page: Page) -> RepositoryResult<PageOf<ExecutionRecord>>;
+
+    /// 按父执行身份列出子执行（升序按 `started_at`）。
+    fn list_children(
+        &self,
+        parent: ExecutionId,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>>;
+
+    /// 按执行类型列出执行（降序按 `started_at`）。
+    fn list_by_type(
+        &self,
+        exec_type: ExecutionType,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>>;
 }
 
 /// 执行证据记录（MLT-IMPL-08 §10 字段表，七项 + 登记主体）。
@@ -204,7 +223,6 @@ mod tests {
             _error_code: Option<&str>,
             _completed_at: Option<Timestamp>,
         ) -> RepositoryResult<()> {
-            // 探针只锁词表：未定义状态不可能到这里。
             let _ = status.as_str();
             Ok(())
         }
@@ -242,6 +260,22 @@ mod tests {
         }
 
         fn list_unfinished(&self, page: Page) -> RepositoryResult<PageOf<ExecutionRecord>> {
+            Ok(PageOf::empty(page))
+        }
+
+        fn list_children(
+            &self,
+            _parent: ExecutionId,
+            page: Page,
+        ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+            Ok(PageOf::empty(page))
+        }
+
+        fn list_by_type(
+            &self,
+            _exec_type: ExecutionType,
+            page: Page,
+        ) -> RepositoryResult<PageOf<ExecutionRecord>> {
             Ok(PageOf::empty(page))
         }
     }
@@ -293,6 +327,8 @@ mod tests {
             output_digest: None,
             idempotency_key: None,
             trace_context: None,
+            execution_type: ExecutionType::Generation,
+            parent_execution_id: None,
         }
     }
 

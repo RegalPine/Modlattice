@@ -19,41 +19,63 @@
 
 use modlattice_kernel::RequirementId;
 use modlattice_repository::{
-    Page, PageOf, RepositoryResult, TraceChain, TraceEdge, TraceKind, TraceRepository,
-    validate_identity_text,
+    Page, PageOf, RepositoryResult, TraceChain, TraceEdge, TraceKind, TraceOrigin,
+    TraceRelationshipStatus, TraceRepository, validate_identity_text,
 };
 use rusqlite::{OptionalExtension, params};
 
 use crate::store::{SqliteStore, map_sql, single_column, stamp, window, window_bounds};
 
-const TRACE_COLUMNS: &str = "from_id, to_id, kind, created_at";
+const TRACE_COLUMNS: &str =
+    "from_id, to_id, kind, created_at, relationship_id, status, origin, execution_id, version_ref";
 
 /// 边行 → 领域边（`kind` 未知取值不静默归类）。
 fn map_edge(cells: &[String]) -> RepositoryResult<TraceEdge> {
+    let kind = TraceKind::from_storage(&cells[2])?.normalized();
     Ok(TraceEdge {
         from_id: cells[0].clone(),
         to_id: cells[1].clone(),
-        kind: TraceKind::from_storage(&cells[2])?,
+        kind,
         created_at: crate::store::read_timestamp(
             modlattice_repository::AssetKind::Trace,
             "traces.created_at",
             &cells[3],
         )?,
+        relationship_id: cells[4].clone(),
+        status: if cells[5].is_empty() {
+            TraceRelationshipStatus::Active
+        } else {
+            TraceRelationshipStatus::from_storage(&cells[5])?
+        },
+        origin: if cells[6].is_empty() {
+            TraceOrigin::SystemGenerated
+        } else {
+            TraceOrigin::from_storage(&cells[6])?
+        },
+        execution_id: if cells[7].is_empty() {
+            None
+        } else {
+            Some(cells[7].clone())
+        },
+        version_ref: if cells[8].is_empty() {
+            None
+        } else {
+            Some(cells[8].clone())
+        },
     })
 }
 
 impl SqliteStore {
-    /// 一跳查询（方向 + 可选类型）。
-    fn edges(
+    /// 一跳查询（方向 + 可选类型 + 可选状态）。
+    fn edges_filtered(
         &self,
         column: &str,
         identity: &str,
         kind: Option<TraceKind>,
+        status: Option<TraceRelationshipStatus>,
         page: Page,
     ) -> RepositoryResult<PageOf<TraceEdge>> {
         let guard = self.conn()?;
-        // 列名与排序键均来自本模块的穷举分支（不取入参拼接），不存在注入面。
-        // 排序把「另一侧身份」作为同 kind 内的次级键，使分页稳定可复现。
         let order = if column == "from_id" {
             "kind ASC, to_id ASC"
         } else {
@@ -61,23 +83,40 @@ impl SqliteStore {
         };
         let (limit, offset) = window_bounds(page);
         let kind_text = kind.map(|value| value.as_str().to_string());
-        let sql = match kind_text {
-            Some(_) => format!(
-                "SELECT {TRACE_COLUMNS} FROM traces WHERE {column} = ?1 AND kind = ?2 \
-                 ORDER BY {order} LIMIT ?3 OFFSET ?4"
-            ),
-            None => format!(
-                "SELECT {TRACE_COLUMNS} FROM traces WHERE {column} = ?1 ORDER BY {order} LIMIT ?2 OFFSET ?3"
-            ),
-        };
-        let rows = match &kind_text {
-            Some(text) => window(
-                &guard,
-                &sql,
-                &[&identity.to_string(), text, &limit, &offset],
-            )?,
-            None => window(&guard, &sql, &[&identity.to_string(), &limit, &offset])?,
-        };
+        let status_text = status.map(|value| value.as_str().to_string());
+        // 动态构建 WHERE 子句（只拼接已知枚举值，不存在注入面）。
+        let mut conditions = vec![format!("{column} = ?1")];
+        let mut param_idx = 2;
+        if kind_text.is_some() {
+            conditions.push(format!("kind = ?{param_idx}"));
+            param_idx += 1;
+        }
+        if status_text.is_some() {
+            conditions.push(format!("status = ?{param_idx}"));
+            param_idx += 1;
+        }
+        let where_clause = conditions.join(" AND ");
+        let sql = format!(
+            "SELECT {TRACE_COLUMNS} FROM traces WHERE {where_clause} \
+             ORDER BY {order} LIMIT ?{param_idx} OFFSET ?{}",
+            param_idx + 1
+        );
+        let mut params_vec: Vec<&str> = vec![identity];
+        if let Some(ref k) = kind_text {
+            params_vec.push(k);
+        }
+        if let Some(ref s) = status_text {
+            params_vec.push(s);
+        }
+        let limit_str = limit.to_string();
+        let offset_str = offset.to_string();
+        params_vec.push(&limit_str);
+        params_vec.push(&offset_str);
+        let dyn_params: Vec<&dyn rusqlite::ToSql> = params_vec
+            .iter()
+            .map(|s| s as &dyn rusqlite::ToSql)
+            .collect();
+        let rows = window(&guard, &sql, &dyn_params)?;
         let items = rows
             .iter()
             .map(|cells| map_edge(cells))
@@ -93,13 +132,20 @@ impl TraceRepository for SqliteStore {
         let guard = self.conn()?;
         guard
             .execute(
-                "INSERT INTO traces(from_id, kind, to_id, created_at) VALUES (?1, ?2, ?3, ?4) \
-                 ON CONFLICT(from_id, kind, to_id) DO NOTHING",
+                "INSERT INTO traces(from_id, kind, to_id, created_at, relationship_id, status, \
+                 origin, execution_id, version_ref) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+                 ON CONFLICT(relationship_id) DO NOTHING",
                 params![
                     edge.from_id,
                     edge.kind.as_str(),
                     edge.to_id,
-                    stamp(&edge.created_at)
+                    stamp(&edge.created_at),
+                    edge.relationship_id,
+                    edge.status.as_str(),
+                    edge.origin.as_str(),
+                    edge.execution_id,
+                    edge.version_ref,
                 ],
             )
             .map_err(map_sql)?;
@@ -109,28 +155,27 @@ impl TraceRepository for SqliteStore {
     fn trace_from_requirement(&self, requirement: RequirementId) -> RepositoryResult<TraceChain> {
         let guard = self.conn()?;
         let origin = requirement.to_text();
-        // 第一跳：需求 → 模型。
+        // 第一跳：需求 → 模型（兼容旧存储值和新 ARCH-011 类型）。
+        let derived = TraceKind::DerivedFrom.as_str().to_string();
         let direct = window(
             &guard,
-            "SELECT to_id FROM traces WHERE from_id = ?1 AND kind = ?2",
-            &[&origin, &TraceKind::RequirementToModel.as_str().to_string()],
+            "SELECT to_id FROM traces WHERE from_id = ?1 AND kind = ?2 AND status = 'ACTIVE'",
+            &[&origin, &derived],
         )?;
         let mut models: Vec<String> = single_column(direct);
-        // 第二跳：这些模型 → 下游模型与工件。深度固定为二跳，阶段 1 不做递归闭包
-        // （递归需要传递闭包查询与环检测，属 P1；本方法的语义已在端口文档锁定为「满足该需求的
-        // 模型 + 这些模型产出的工件」）。
+        // 第二跳：这些模型 → 下游模型与工件。
         let mut artifacts = Vec::new();
         let mut downstream = Vec::new();
         for model in models.clone() {
-            for kind in [TraceKind::ModelToArtifact, TraceKind::ModelToModel] {
+            for kind in [TraceKind::GeneratedBy, TraceKind::RefinedFrom] {
                 let rows = window(
                     &guard,
-                    "SELECT to_id FROM traces WHERE from_id = ?1 AND kind = ?2",
+                    "SELECT to_id FROM traces WHERE from_id = ?1 AND kind = ?2 AND status = 'ACTIVE'",
                     &[&model, &kind.as_str().to_string()],
                 )?;
                 for target in single_column(rows) {
                     match kind {
-                        TraceKind::ModelToArtifact => artifacts.push(target),
+                        TraceKind::GeneratedBy => artifacts.push(target),
                         _ => downstream.push(target),
                     }
                 }
@@ -151,7 +196,7 @@ impl TraceRepository for SqliteStore {
         page: Page,
     ) -> RepositoryResult<PageOf<TraceEdge>> {
         validate_identity_text(from_id)?;
-        self.edges("from_id", from_id, kind, page)
+        self.edges_filtered("from_id", from_id, kind, None, page)
     }
 
     fn edges_to(
@@ -161,17 +206,16 @@ impl TraceRepository for SqliteStore {
         page: Page,
     ) -> RepositoryResult<PageOf<TraceEdge>> {
         validate_identity_text(to_id)?;
-        self.edges("to_id", to_id, kind, page)
+        self.edges_filtered("to_id", to_id, kind, None, page)
     }
 
     fn unlink(&self, edge: &TraceEdge) -> RepositoryResult<usize> {
         validate_identity_text(&edge.from_id)?;
         validate_identity_text(&edge.to_id)?;
         let guard = self.conn()?;
-        // 存在性先判定：删不存在的边属调用方前提错误，不应静默返回 0。
         let present: Option<String> = guard
             .query_row(
-                "SELECT kind FROM traces WHERE from_id = ?1 AND kind = ?2 AND to_id = ?3",
+                "SELECT relationship_id FROM traces WHERE from_id = ?1 AND kind = ?2 AND to_id = ?3",
                 params![edge.from_id, edge.kind.as_str(), edge.to_id],
                 |row| row.get(0),
             )
@@ -190,5 +234,46 @@ impl TraceRepository for SqliteStore {
                 params![edge.from_id, edge.kind.as_str(), edge.to_id],
             )
             .map_err(map_sql)
+    }
+
+    fn edges_from_with_status(
+        &self,
+        from_id: &str,
+        kind: Option<TraceKind>,
+        status: Option<TraceRelationshipStatus>,
+        page: Page,
+    ) -> RepositoryResult<PageOf<TraceEdge>> {
+        validate_identity_text(from_id)?;
+        self.edges_filtered("from_id", from_id, kind, status, page)
+    }
+
+    fn edges_to_with_status(
+        &self,
+        to_id: &str,
+        kind: Option<TraceKind>,
+        status: Option<TraceRelationshipStatus>,
+        page: Page,
+    ) -> RepositoryResult<PageOf<TraceEdge>> {
+        validate_identity_text(to_id)?;
+        self.edges_filtered("to_id", to_id, kind, status, page)
+    }
+
+    fn invalidate_relationship(&self, relationship_id: &str) -> RepositoryResult<usize> {
+        validate_identity_text(relationship_id)?;
+        let guard = self.conn()?;
+        let affected = guard
+            .execute(
+                "UPDATE traces SET status = 'INVALIDATED' WHERE relationship_id = ?1 AND status = 'ACTIVE'",
+                params![relationship_id],
+            )
+            .map_err(map_sql)?;
+        if affected == 0 {
+            return Err(modlattice_repository::RepositoryError::not_found(
+                modlattice_repository::AssetKind::Trace,
+                relationship_id.to_string(),
+                "指定的追溯关系不存在或已非活跃状态".to_string(),
+            ));
+        }
+        Ok(affected)
     }
 }

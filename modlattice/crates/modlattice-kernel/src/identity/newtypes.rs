@@ -194,6 +194,10 @@ define_identity!(
     /// 验证结果身份：必须绑定具体 Revision（MLT-IMPL-05 §9.1）。
     ValidationId
 );
+define_identity!(
+    /// 安全主体身份（阶段 6，ARCH-012 §4）。
+    PrincipalId
+);
 
 #[cfg(test)]
 mod tests {

@@ -39,6 +39,6 @@ mod newtypes;
 pub use entity_id::EntityId;
 pub use newtypes::{
     ActorId, ArtifactId, AssetId, BaselineId, CorrelationId, EventId, ExecutionId, ModelId,
-    ProjectId, PrototypeId, RequirementId, RevisionId, SchemaId, ValidationId, VersionId,
-    WorkflowId, WorkspaceId,
+    PrincipalId, ProjectId, PrototypeId, RequirementId, RevisionId, SchemaId, ValidationId,
+    VersionId, WorkflowId, WorkspaceId,
 };

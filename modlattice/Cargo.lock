@@ -853,7 +853,9 @@ dependencies = [
  "modlattice-repository",
  "modlattice-requirement",
  "modlattice-schema",
+ "modlattice-security",
  "modlattice-storage-sqlite",
+ "modlattice-traceability",
  "modlattice-workspace",
  "serde",
  "serde_json",
@@ -871,6 +873,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "modlattice-security"
+version = "0.1.0"
+dependencies = [
+ "modlattice-kernel",
+ "serde",
+]
+
+[[package]]
 name = "modlattice-storage-sqlite"
 version = "0.1.0"
 dependencies = [
@@ -884,6 +894,15 @@ dependencies = [
  "serde_json",
  "sha2",
  "uuid",
+]
+
+[[package]]
+name = "modlattice-traceability"
+version = "0.1.0"
+dependencies = [
+ "modlattice-kernel",
+ "modlattice-repository",
+ "serde",
 ]
 
 [[package]]
@@ -1465,7 +1484,9 @@ dependencies = [
  "modlattice-repository",
  "modlattice-runtime",
  "modlattice-schema",
+ "modlattice-security",
  "modlattice-storage-sqlite",
+ "modlattice-traceability",
  "modlattice-workspace",
  "serde",
  "serde_json",

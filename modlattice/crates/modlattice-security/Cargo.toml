@@ -1,0 +1,15 @@
+[package]
+name = "modlattice-security"
+description = "安全主体、SecurityContext、RBAC/ABAC 授权与审计事件（MLT-ARCH-012）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+serde = { workspace = true }

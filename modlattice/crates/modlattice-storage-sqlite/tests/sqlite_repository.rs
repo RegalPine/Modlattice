@@ -687,7 +687,7 @@ fn trace_edges_are_idempotent_and_order_stable() {
     let req_edge = trace_edge(
         &requirement.to_text(),
         model.model_id().as_entity_id(),
-        TraceKind::RequirementToModel,
+        TraceKind::DerivedFrom,
     );
     store.link(&req_edge).unwrap();
     // 幂等重放：同三元组第二次登记不报错、也不产生重复行。
@@ -696,7 +696,7 @@ fn trace_edges_are_idempotent_and_order_stable() {
         store
             .edges_from(
                 &requirement.to_text(),
-                Some(TraceKind::RequirementToModel),
+                Some(TraceKind::DerivedFrom),
                 all_pages()
             )
             .unwrap()
@@ -708,7 +708,7 @@ fn trace_edges_are_idempotent_and_order_stable() {
     let artifact_edge = trace_edge(
         model.model_id().as_entity_id().to_text().as_str(),
         artifact,
-        TraceKind::ModelToArtifact,
+        TraceKind::GeneratedBy,
     );
     store.link(&artifact_edge).unwrap();
     let chain = store.trace_from_requirement(requirement).unwrap();
@@ -743,8 +743,13 @@ fn trace_edges_are_idempotent_and_order_stable() {
     let bogus = TraceEdge {
         from_id: "not an identity".to_string(),
         to_id: model.model_id().to_text(),
-        kind: TraceKind::ModelToModel,
+        kind: TraceKind::RefinedFrom,
         created_at: modlattice_kernel::Timestamp::now_utc(),
+        relationship_id: modlattice_kernel::EntityId::now_v7().to_text(),
+        status: modlattice_repository::TraceRelationshipStatus::Active,
+        origin: modlattice_repository::TraceOrigin::SystemGenerated,
+        execution_id: None,
+        version_ref: None,
     };
     assert!(store.link(&bogus).is_err());
 }
