@@ -37,7 +37,9 @@ pub mod capability_repository;
 pub mod content_store;
 pub mod error;
 pub mod execution_repository;
+pub mod journal_repository;
 pub mod model_repository;
+pub mod project_repository;
 pub mod prototype_repository;
 pub mod query;
 pub mod record;
@@ -45,6 +47,7 @@ pub mod schema_repository;
 pub mod state;
 pub mod trace_repository;
 pub mod version_repository;
+pub mod workspace_repository;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-repository";
@@ -57,7 +60,12 @@ pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{
     EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository,
 };
+pub use journal_repository::{
+    JournalEntryRecord, JournalExecutionStatusRecord, JournalOperationTypeRecord,
+    WorkspaceJournalRepository,
+};
 pub use model_repository::ModelRepository;
+pub use project_repository::{ProjectLifecycleStatusRecord, ProjectRecord, ProjectRepository};
 pub use prototype_repository::{
     CandidateDescriptor, DiscoveryRequest, PrototypeRegistryRepository, PrototypeSelection,
     PrototypeVersionRecord,
@@ -74,3 +82,6 @@ pub use schema_repository::{
 pub use state::{RecoveryOutcome, RevisionState};
 pub use trace_repository::{TraceRepository, edge as trace_edge, validate_identity_text};
 pub use version_repository::{BaselineRepository, BaselineSummary, VersionRepository};
+pub use workspace_repository::{
+    ArtifactRecord, ArtifactRepository, WorkspaceRecord, WorkspaceRepository, WorkspaceTypeRecord,
+};

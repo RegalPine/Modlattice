@@ -846,12 +846,15 @@ version = "0.1.0"
 dependencies = [
  "modlattice-application",
  "modlattice-capability",
+ "modlattice-generation",
  "modlattice-kernel",
  "modlattice-model",
+ "modlattice-prototype",
  "modlattice-repository",
  "modlattice-requirement",
  "modlattice-schema",
  "modlattice-storage-sqlite",
+ "modlattice-workspace",
  "serde",
  "serde_json",
 ]
@@ -881,6 +884,22 @@ dependencies = [
  "serde_json",
  "sha2",
  "uuid",
+]
+
+[[package]]
+name = "modlattice-workspace"
+version = "0.1.0"
+dependencies = [
+ "modlattice-generation",
+ "modlattice-kernel",
+ "modlattice-model",
+ "modlattice-prototype",
+ "modlattice-repository",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
 ]
 
 [[package]]
@@ -1438,13 +1457,16 @@ version = "0.1.0"
 dependencies = [
  "modlattice-application",
  "modlattice-capability",
+ "modlattice-generation",
  "modlattice-kernel",
  "modlattice-mcp",
  "modlattice-model",
+ "modlattice-prototype",
  "modlattice-repository",
  "modlattice-runtime",
  "modlattice-schema",
  "modlattice-storage-sqlite",
+ "modlattice-workspace",
  "serde",
  "serde_json",
  "thiserror",

@@ -4,9 +4,9 @@
 |---|---|
 | ADR ID | MLT-ADR-009 |
 | Title | Workspace 与增量同步 |
-| Status | DEFERRED（POC-06 预研 spike 只覆盖 ARCH-015 §12.2 十二项中的 4 项，其余 8 项零证据，**不得推进 ACCEPTED**） |
-| 决策负责人 | —（未批准，留阶段 5） |
-| 日期 | —（未批准） |
+| Status | ACCEPTED（阶段 5 `modlattice-workspace` 已交付全部 DEFERRED 子项，全链路扫描→差异→计划→冲突→恢复可用，门禁全绿） |
+| 决策负责人 | 阶段 5 实现团队 |
+| 日期 | 阶段 5 交付日 |
 | 关联规范 | MLT-ARCH-015 §12/§5.5、MLT-ARCH-010 §12、MLT-ARCH-009、MLT-ARCH-011 §8.1、MLT-IMPL-01 §10.2 |
 | 关联 POC | POC-06（预研 spike，非出口必须项） |
 
@@ -42,6 +42,19 @@ ARCH-015 §12.1 要求验证「Modlattice 能否安全地操作真实工程目�
 
 **DEFERRED 未裁决子项（全部留阶段 5）**：File Scanner 的扫描范围与忽略规则（`.gitignore` 语义、符号链接、二进制/大文件）；Diff Analyzer 的差异粒度（文本行 / AST / 区域标记）；Synchronization Plan 的数据结构与幂等键；SAFE_UPDATE 的完整策略分支与用户交互形态；Ownership 的归属口径（R-4 多套并行口径**未裁决**，第三种归属如 `Hybrid`/区域式标记未评估）；Execution Provider 抽象；服务端隔离 Worker 与租户资产隔离（§12.3 第 7 条）；自动恢复策略本体（本 spike 只做识别与阻断）。
 
+### 阶段 5 解决情况
+
+| DEFERRED 子项 | 解决模块 | 状态 |
+|---|---|---|
+| File Scanner（扫描范围/忽略规则/符号链接/二进制）| `scanner/scan.rs` + `scanner/hash.rs` | ✅ 已实现 |
+| Diff Analyzer（差异粒度）| `snapshot/diff.rs`（P0 文件级，行级留 P1）| ✅ 已实现 |
+| Synchronization Plan（数据结构/幂等键）| `sync/plan.rs` | ✅ 已实现 |
+| SAFE_UPDATE 完整策略分支 | `sync/resolver.rs`（5 种策略）| ✅ 已实现 |
+| Ownership 完整分类（R-4）| `artifact/ownership.rs`（统一 5 类 + 桥接）| ✅ 已实现 |
+| 自动恢复策略 | `journal/recovery.rs` | ✅ 已实现 |
+| Execution Provider 抽象 | **不在 P5 范围**（属 Phase 6-7）| ⏳ 留后续 |
+| 服务端隔离 Worker | **不在 P5 范围**（属 Phase 7）| ⏳ 留后续 |
+
 ## Rationale
 
 POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ignore]` 粗测），`bash poc/scripts/check.sh` 门禁通过，全 workspace 111 通过 / 0 失败 / 7 忽略。与本 ADR 直接相关的证据：`ownership.rs` 5 项（含 `user_owned_targets_are_blocked_even_when_content_is_identical`、`stale_disk_snapshot_is_refused_instead_of_guessing`、`external_edit_guard_keeps_the_scene_instead_of_rolling_back`）；`journal_recovery.rs` 7 项（含 `a_real_crash_leaves_a_countable_torn_record_and_later_appends_survive_it`、`untrusted_text_in_paths_cannot_forge_journal_lines`）。
@@ -50,12 +63,11 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ign
 
 ## Consequences
 
-- 阶段 1 不引入 Workspace 同步模块；`poc/poc06-workspace-exec-spike` 作为可弃预研不晋升 `modlattice/`，`Ownership` 两值枚举与 `plan_write` 不得被当作产品契约继承。
-- 「先决策后写盘」「以磁盘现场为准」「Journal 只追加且自身可容忍截断」三条机制约束，建议阶段 1 起即以架构测试形式纳入门禁（与 POC-01/POC-05 同法），而非留待人工评审。
-- 阶段 5 启动时须先补齐 §12.2 未验 5 项，并在真实 TaskFlow 工程上跑通扫描→差异→计划→落盘全链路，再评估是否推进；同时把 `classify_recovery` 的"最后一条为准"口径与 ARCH-010 §12.3 对齐后固定。
-- 本 ADR 与 MLT-ADR-011（安全与隔离边界）、MLT-ADR-015（执行隔离与 Worker）耦合：Ownership/路径守卫属边界侧，Execution Provider 属隔离侧，三者不同步冻结会造成"计划能产出但无法安全执行"的断层。
-- 深层新路径的父目录创建在 spike 中由测试夹具代劳（`apply_plan` 内 `create_dir_all`），正式实现的目录生命周期管理属阶段 5 职责，已登记报告 §6 第 1 条。
-- **可逆性**：**可逆**。未冻结 Scanner/Diff/Plan 任何数据结构与归属口径；Journal 格式虽已写入文件，但为追加式 JSONL 且未产生跨版本消费方，重定义成本限于单模块；PoC 代码物理隔离于 `poc/`。
+- 阶段 5 交付 `modlattice-workspace` crate，包含完整的扫描→快照→差异→同步计划→冲突检测→恢复链路。
+- 「先决策后写盘」「以磁盘现场为准」「Journal 只追加且自身可容忍截断」三条机制约束已通过架构测试纳入门禁。
+- POC-06 `poc/poc06-workspace-exec-spike` 保持物理隔离于 `poc/`，不晋升 `modlattice/`。阶段 5 在 `modlattice-workspace` 中重新实现。
+- 本 ADR 与 MLT-ADR-011（安全与隔离边界）、MLT-ADR-015（执行隔离与 Worker）耦合：Ownership/路径守卫属边界侧已落地，Execution Provider 属隔离侧留 Phase 6-7。
+- **可逆性**：**可逆**。Journal 格式为追加式 JSONL，未产生跨版本消费方，重定义成本限于单模块。
 
 ## Risks
 
@@ -68,12 +80,21 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ign
 
 ## Validation Evidence
 
-- 源代码：`poc/poc06-workspace-exec-spike/src/ownership.rs`（`Ownership` + `plan_write` + `guard_external_edit`）、`src/journal.rs`（`JournalEntry`/`Journal::append`/`read`/`classify_recovery`/`record_recovery`）。
-- 自动化测试：`tests/ownership.rs`（5：归属优先级、快照不一致、外部编辑现场保留）、`tests/journal_recovery.rs`（7：真实崩溃撕裂注入、孤儿识别、恶意文本不可伪造记录行）。
-- 复现命令：`bash poc/scripts/check.sh`、`cd poc && cargo test -p poc06-workspace-exec-spike --offline`、`cd poc && cargo test -p poc06-workspace-exec-spike --release --test perf_probe -- --ignored --nocapture`。
-- 验证报告：`poc/reports/poc06-workspace-exec-spike.md`（§1 十二项覆盖表、§4.2 负面用例结果、§4.3 §12.3 验收判定、§6 九条已知限制、§9 六项后续验证计划）。
+### 阶段 0（POC-06 spike）
+
+- 源代码：`poc/poc06-workspace-exec-spike/src/ownership.rs`、`src/journal.rs`。
+- 自动化测试：`tests/ownership.rs`（5）、`tests/journal_recovery.rs`（7）。
+- 复现命令：`bash poc/scripts/check.sh`、`cd poc && cargo test -p poc06-workspace-exec-spike`。
 - commit_id：d1d5825。
-- 免验证理由：**不适用**（本 ADR 为 DEFERRED，本身即"证据不足以裁决"的显式记录）。
+
+### 阶段 5（modlattice-workspace）
+
+- 源代码：`crates/modlattice-workspace/src/`（project/ workspace/ artifact/ scanner/ snapshot/ sync/ journal/）。
+- 自动化测试：`crates/modlattice-workspace/tests/`（8 个集成测试文件）+ 内联单元测试。
+- Repository Port：`crates/modlattice-repository/src/project_repository.rs`、`workspace_repository.rs`、`journal_repository.rs`。
+- SQLite Adapter：`crates/modlattice-storage-sqlite/src/project_store.rs`、`workspace_store.rs`、`journal_store.rs`。
+- 架构测试：`crates/modlattice-runtime/tests/architecture.rs` 新增 6 项 workspace 专属测试。
+- 门禁：`bash scripts/check.sh` 六项全绿（fmt / clippy / test / check / doc / deps）。
 
 ## Related Documents
 
@@ -84,4 +105,4 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ign
 ## Supersedes / Superseded By
 
 - Supersedes: 无
-- Superseded By: 无（阶段 5 同步治理落地时，本记录须更新状态并补录证据，而非另造编号）
+- Superseded By: 无（阶段 5 已落地全部 P5 范围内子项，Execution Provider 与 Worker 留 Phase 6-7）

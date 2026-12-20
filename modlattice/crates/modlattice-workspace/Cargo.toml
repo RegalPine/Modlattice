@@ -1,0 +1,23 @@
+[package]
+name = "modlattice-workspace"
+description = "Project Workspace 生命周期、Artifact Registry、文件扫描/快照/差异分析、增量同步/冲突处理、Journal 恢复（MLT-ARCH-010 / MLT-09-01~05）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-model = { path = "../modlattice-model" }
+modlattice-prototype = { path = "../modlattice-prototype" }
+modlattice-generation = { path = "../modlattice-generation" }
+modlattice-repository = { path = "../modlattice-repository" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }

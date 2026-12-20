@@ -6,6 +6,7 @@
 //! - 文件级追踪（12 字段）。
 //! - 生成指纹（6 个 hash）。
 
+use modlattice_kernel::ProjectId;
 use serde::{Deserialize, Serialize};
 
 /// 产物生成追踪（MLT-08-05 §3，12 字段）。
@@ -13,8 +14,13 @@ use serde::{Deserialize, Serialize};
 pub struct ArtifactGenerationTrace {
     /// 追踪 ID。
     pub trace_id: String,
-    /// 关联的项目 ID。
+    /// 关联的项目 ID（字符串形式，已弃用）。
+    #[deprecated(
+        note = "Use `project_id_typed` instead. 阶段 B 将删除此字段并重定义 `project_id` 为 `ProjectId`。"
+    )]
     pub project_id: String,
+    /// 关联的项目 ID（类型安全形式，计划 §5 阶段 A 新增）。
+    pub project_id_typed: Option<ProjectId>,
     /// Prototype ID。
     pub prototype_id: String,
     /// Prototype 版本。
@@ -66,8 +72,13 @@ impl GenerationFingerprint {
 pub struct ArtifactRecord {
     /// 记录 ID。
     pub record_id: String,
-    /// 项目 ID。
+    /// 项目 ID（字符串形式，已弃用）。
+    #[deprecated(
+        note = "Use `project_id_typed` instead. 阶段 B 将删除此字段并重定义 `project_id` 为 `ProjectId`。"
+    )]
     pub project_id: String,
+    /// 项目 ID（类型安全形式，计划 §5 阶段 A 新增）。
+    pub project_id_typed: Option<ProjectId>,
     /// 产物路径。
     pub artifact_path: String,
     /// 内容哈希。

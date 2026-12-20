@@ -14,6 +14,8 @@ members = [
   "crates/modlattice-prototype",
   # 阶段 4 交付入口（MLT-ARCH-009 / MLT-08-03~05）：Mapping/Planner/Engine/文件生成/追踪。
   "crates/modlattice-generation",
+  # 阶段 5 交付入口（MLT-ARCH-010 / MLT-09-01~05）：Project Workspace 与增量演进。
+  "crates/modlattice-workspace",
   # 阶段 3 交付入口（MLT-ARCH-007 / MLT-ARCH-014）：MCP 协议适配层。
   # rmcp/tokio/schemars 仅本 crate 允许引用，架构测试禁令 7 强制。
   "crates/modlattice-mcp",

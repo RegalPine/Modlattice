@@ -205,6 +205,11 @@ identity_reader!(
     read_project_id,
     AssetKind::Execution
 );
+identity_reader!(
+    modlattice_kernel::ArtifactId,
+    read_artifact_id,
+    AssetKind::Artifact
+);
 
 /// 读回一个时间列；同样属完整性问题（时间列由本适配器写入，写不进合法值就无法读出）。
 pub(crate) fn read_timestamp(
@@ -449,7 +454,7 @@ mod tests {
         let dir = TempDir::new("reopen");
         {
             let store = SqliteStore::open(&dir.path).unwrap();
-            assert_eq!(store.schema_version().unwrap(), 1);
+            assert_eq!(store.schema_version().unwrap(), 2);
         }
         let reopened = SqliteStore::open(&dir.path).unwrap();
         let rows = reopened
@@ -459,7 +464,7 @@ mod tests {
                 row.get::<_, i64>(0)
             })
             .unwrap();
-        assert_eq!(rows, 1, "重开不得产生第二条迁移记录");
+        assert_eq!(rows, 2, "重开不得产生新的迁移记录");
     }
 
     #[test]

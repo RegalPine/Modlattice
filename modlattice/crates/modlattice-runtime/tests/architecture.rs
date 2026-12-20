@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 阶段 1 + P2-1 + 阶段 3 成员 crate（MLT-IMPL-02 §3 基线 + ADR-018 + P2-1 + ARCH-007）。
-const CRATES: [&str; 10] = [
+/// 全部成员 crate（阶段 1–5：MLT-IMPL-02 §3 基线 + ADR-018 + P2-1 + ARCH-007 + ARCH-008/009/010）。
+const CRATES: [&str; 13] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
@@ -20,17 +20,23 @@ const CRATES: [&str; 10] = [
     "modlattice-repository",
     "modlattice-storage-sqlite",
     "modlattice-capability",
+    "modlattice-prototype",
+    "modlattice-generation",
+    "modlattice-workspace",
     "modlattice-application",
     "modlattice-runtime",
     "modlattice-mcp",
 ];
 
 /// 领域层 crate（不得依赖基础设施实现，MLT-IMPL-02 §5.3 第 2 条）。
-const DOMAIN: [&str; 4] = [
+const DOMAIN: [&str; 7] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
     "modlattice-requirement",
+    "modlattice-prototype",
+    "modlattice-generation",
+    "modlattice-workspace",
 ];
 
 /// 基础设施 crate。
@@ -1106,4 +1112,181 @@ fn taskflow_scenario_reuses_core_capabilities_no_second_entry() {
         !text.contains("use modlattice_application::"),
         "场景 Handler 应只依赖领域对象与能力契约，不直接引入应用服务层"
     );
+}
+
+// ─────────────────────────────────────────────────────────────
+// 阶段 5 增补：modlattice-workspace 架构纪律（ARCH-010）
+// ─────────────────────────────────────────────────────────────
+
+/// 禁令 7（P5）：workspace 不得依赖 storage-sqlite（Port/Adapter 分离，ADR-004）。
+#[test]
+fn workspace_port_does_not_reference_the_sqlite_adapter() {
+    let deps = deps_of("modlattice-workspace");
+    assert!(
+        !deps.contains("modlattice-storage-sqlite"),
+        "modlattice-workspace 只定义 Port 消费，不得依赖 SQLite Adapter（ADR-004 端口形状纪律）"
+    );
+}
+
+/// 禁令 8（P5）：workspace 不得依赖协议入口（领域层不依赖协议，§5.3 第 3 条）。
+#[test]
+fn workspace_does_not_depend_on_mcp() {
+    let deps = deps_of("modlattice-workspace");
+    assert!(
+        !deps.contains("modlattice-mcp"),
+        "modlattice-workspace 属领域层，不得依赖协议入口 modlattice-mcp，实际: {deps:?}"
+    );
+}
+
+/// 禁令 9（P5）：文件操作收敛 —— workspace 源码中 `std::fs::` 只出现在 designated I/O 模块。
+///
+/// 允许的模块：
+/// - `workspace/runtime.rs`：统一文件操作入口
+/// - `workspace/root.rs`：路径安全边界（符号链接检查、规范化）
+/// - `workspace/mod.rs`：初始化根目录
+/// - `scanner/`：文件扫描与哈希
+/// - `journal/`：Journal 持久化
+///
+/// 领域服务（project/、artifact/、snapshot/、sync/）不得直接出现 `std::fs::`。
+#[test]
+fn workspace_file_operations_are_converged() {
+    let ws_crate = workspace_root().join("crates").join("modlattice-workspace");
+    let ws_src = ws_crate.join("src");
+    let mut violations: Vec<String> = Vec::new();
+
+    for (path, text) in sources(&ws_crate) {
+        if !text.contains("std::fs::") {
+            continue;
+        }
+        // 只检查 src/ 下的源码（排除 tests/ 等）。
+        if !path.starts_with(&ws_src) {
+            continue;
+        }
+        let rel = path.strip_prefix(&ws_src).unwrap_or(&path);
+        let rel_str = rel.to_string_lossy();
+
+        // 允许的 I/O 模块前缀。
+        let allowed_prefixes = [
+            "workspace/runtime.rs",
+            "workspace/root.rs",
+            "workspace/mod.rs",
+            "scanner/",
+            "journal/",
+        ];
+        let is_allowed = allowed_prefixes
+            .iter()
+            .any(|p| rel_str.starts_with(p) || rel_str == *p);
+        if !is_allowed {
+            violations.push(format!("{rel_str} 包含 std::fs:: 调用"));
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "workspace 中 std::fs:: 只允许出现在 runtime.rs / root.rs / workspace/mod.rs / scanner/ / journal/，\
+         违规: {violations:?}"
+    );
+}
+
+/// 词表隔离（P5）：Project 5 态 vs Execution 11 态 vs Prototype 6 态不得互相泄漏。
+///
+/// 检查策略：在 workspace crate 的源码中搜索 capability 专属的执行状态类型名，
+/// 确保 workspace 不会导入或使用 capability 的 ExecutionStatus 类型。
+/// workspace 自身的 JournalExecutionStatus 是合法的内部类型。
+#[test]
+fn workspace_vocabulary_isolation_project_vs_execution_states() {
+    let ws_crate = workspace_root().join("crates").join("modlattice-workspace");
+    let ws_src = ws_crate.join("src");
+    let mut violations: Vec<String> = Vec::new();
+
+    // capability 专属的类型名（不含 workspace 自己定义的 Journal* 前缀版本）。
+    // 精确匹配：只检查从 capability 导入或裸用 ExecutionStatus/ExecutionState。
+    let forbidden_imports = [
+        "use modlattice_capability::",
+        "modlattice_capability::ExecutionStatus",
+        "modlattice_capability::ExecutionState",
+    ];
+
+    for (path, text) in sources(&ws_crate) {
+        if !path.starts_with(&ws_src) {
+            continue;
+        }
+        let rel = path.strip_prefix(&ws_src).unwrap_or(&path);
+        let rel_str = rel.to_string_lossy();
+
+        for import in &forbidden_imports {
+            if text.contains(import) {
+                violations.push(format!("{} 包含 capability 导入 `{}`", rel_str, import));
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "workspace 词表不得泄漏 capability/generation 的状态类型（ARCH-010 vs ARCH-014 隔离），\
+         违规: {violations:?}"
+    );
+}
+
+/// NEEDS_RECOVERY 区分（P5）：workspace 的 NeedsRecovery 与 capability 的 NeedsRecovery
+/// 是不同对象的不同状态，不得混用。
+#[test]
+fn needs_recovery_states_are_distinct_types() {
+    let ws_crate = workspace_root().join("crates").join("modlattice-workspace");
+    let cap_crate = workspace_root()
+        .join("crates")
+        .join("modlattice-capability");
+    let ws_src = ws_crate.join("src");
+
+    // 收集 workspace crate 中 NeedsRecovery 的定义。
+    let mut ws_has_needs_recovery = false;
+    for (path, text) in sources(&ws_crate) {
+        if path.starts_with(&ws_src) && text.contains("NeedsRecovery") {
+            ws_has_needs_recovery = true;
+            break;
+        }
+    }
+
+    // 收集 capability crate 中 NeedsRecovery 的定义。
+    let mut cap_has_needs_recovery = false;
+    for (_path, text) in sources(&cap_crate) {
+        if text.contains("NeedsRecovery") {
+            cap_has_needs_recovery = true;
+            break;
+        }
+    }
+
+    // 两者都必须有 NeedsRecovery，但它们必须是不同类型。
+    assert!(
+        ws_has_needs_recovery && cap_has_needs_recovery,
+        "workspace 和 capability 都应定义各自的 NeedsRecovery 状态"
+    );
+
+    // 验证 workspace 的 NeedsRecovery 不是从 capability 导入的。
+    for (path, text) in sources(&ws_crate) {
+        if !path.starts_with(&ws_src) {
+            continue;
+        }
+        let rel = path.strip_prefix(&ws_src).unwrap_or(&path);
+        let rel_str = rel.to_string_lossy();
+        assert!(
+            !text.contains("use modlattice_capability") || !text.contains("NeedsRecovery"),
+            "{} 不得从 modlattice_capability 导入 NeedsRecovery（两者是独立类型）",
+            rel_str
+        );
+    }
+}
+
+/// 禁令 10（P5）：prototype 和 generation 也不得依赖基础设施。
+#[test]
+fn phase4_domain_crates_do_not_depend_on_infrastructure() {
+    for crate_name in ["modlattice-prototype", "modlattice-generation"] {
+        let deps = deps_of(crate_name);
+        for forbidden in INFRA {
+            assert!(
+                !deps.contains(forbidden),
+                "{crate_name} 属领域层（阶段 4），不得依赖基础设施 {forbidden}，实际: {deps:?}"
+            );
+        }
+    }
 }

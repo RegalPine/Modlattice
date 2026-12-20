@@ -21,14 +21,17 @@
 pub mod backup_store;
 pub mod content;
 pub mod execution_store;
+pub mod journal_store;
 pub mod migrations;
 pub mod model_store;
 pub mod pragma;
+pub mod project_store;
 pub mod registry_store;
 pub mod schema_store;
 pub mod store;
 pub mod trace_store;
 pub mod version_store;
+pub mod workspace_store;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-storage-sqlite";

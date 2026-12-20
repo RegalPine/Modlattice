@@ -141,6 +141,14 @@ pub enum AssetKind {
     Capability,
     /// Prototype 资产登记（阶段 4，ARCH-008 §6）。
     Prototype,
+    /// 工程项目（阶段 5，ARCH-010 §4）。
+    Project,
+    /// Workspace（阶段 5，ARCH-010 §5）。
+    Workspace,
+    /// Artifact 资产登记（阶段 5，ARCH-010 §6）。
+    Artifact,
+    /// Journal 条目（阶段 5，ARCH-010 §12）。
+    Journal,
 }
 
 impl AssetKind {
@@ -160,14 +168,18 @@ impl AssetKind {
             AssetKind::Backup => "Backup",
             AssetKind::Capability => "Capability",
             AssetKind::Prototype => "Prototype",
+            AssetKind::Project => "Project",
+            AssetKind::Workspace => "Workspace",
+            AssetKind::Artifact => "Artifact",
+            AssetKind::Journal => "Journal",
         }
     }
 
     /// 词表规模（供测试锁死「未增删」）。
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 17;
 
     /// 词表，供测试断言未增删。
-    pub const ALL: [AssetKind; 13] = [
+    pub const ALL: [AssetKind; 17] = [
         AssetKind::Model,
         AssetKind::Revision,
         AssetKind::Version,
@@ -181,6 +193,10 @@ impl AssetKind {
         AssetKind::Backup,
         AssetKind::Capability,
         AssetKind::Prototype,
+        AssetKind::Project,
+        AssetKind::Workspace,
+        AssetKind::Artifact,
+        AssetKind::Journal,
     ];
 }
 

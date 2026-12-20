@@ -59,11 +59,18 @@ pub fn checksum(sql: &str) -> String {
 /// 阶段 1 的全部迁移，按 `version` 升序。
 ///
 /// 新增迁移只能**追加**：修改已发布脚本会被 [`apply`] 的摘要比对拦下。
-pub static MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub static MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_workspace",
+        sql: include_str!("../migrations/0002_workspace.sql"),
+    },
+];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。
 const LEDGER_DDL: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
