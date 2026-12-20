@@ -1,0 +1,118 @@
+# TaskFlow Prototype Manifest (BASE-04 §8.2)
+# Prototype: taskflow-react-rust-sqlite
+# 技术栈: React+TypeScript 前端 / Rust+axum 后端 / SQLite 数据库
+manifestVersion: "1.0"
+
+prototype:
+  id: "taskflow-react-rust-sqlite"
+  name: "TaskFlow React+Rust+SQLite"
+  version: "1.0.0"
+  category: "FULL_STACK_WEB"
+  architectureType: "CLIENT_SERVER"
+  maturityLevel: "STABLE"
+
+publisher:
+  name: "Modlattice Golden Project"
+  organization: "Modlattice"
+  email: "golden-project@modlattice.dev"
+  url: "https://modlattice.dev"
+
+metadata:
+  description: "TaskFlow 轻量级任务管理系统的参考 Prototype，采用 React+TypeScript 前端、Rust+axum 后端、SQLite 数据库。"
+  tags:
+    - "taskflow"
+    - "react"
+    - "rust"
+    - "sqlite"
+    - "web"
+  documentationUrl: "https://modlattice.dev/docs/prototypes/taskflow"
+
+technology:
+  languages:
+    - name: "TypeScript"
+      version: "5.x"
+    - name: "Rust"
+      version: "1.82+"
+  frameworks:
+    - name: "React"
+      version: "18.x"
+    - name: "axum"
+      version: "0.8"
+  buildTools:
+    - name: "Vite"
+      version: "6.x"
+    - name: "Cargo"
+      version: "1.82+"
+  databases:
+    - name: "SQLite"
+      version: "3.x"
+  testFrameworks:
+    - name: "Vitest"
+      version: "2.x"
+
+compatibility:
+  modelTypes:
+    - "taskflow.project"
+    - "taskflow.task"
+  schemaRequirements:
+    - schemaId: "taskflow.project.schema"
+      versionConstraint: ">=1.0.0"
+    - schemaId: "taskflow.task.schema"
+      versionConstraint: ">=1.0.0"
+  result: "COMPATIBLE"
+
+dependencies: []
+
+assets:
+  templates:
+    - path: "templates/Cargo.toml.j2"
+      type: "BUILD_CONFIG"
+      description: "后端 Cargo 配置"
+    - path: "templates/src/main.rs.j2"
+      type: "SOURCE_FILE"
+      description: "后端入口（axum 路由 + SQLite 初始化）"
+    - path: "templates/src/domain/project.rs.j2"
+      type: "SOURCE_FILE"
+      description: "Project 领域对象"
+    - path: "templates/src/domain/task.rs.j2"
+      type: "SOURCE_FILE"
+      description: "Task 领域对象（含状态机）"
+    - path: "templates/src/db/schema.sql.j2"
+      type: "SOURCE_FILE"
+      description: "SQLite 建表语句"
+    - path: "templates/README.md.j2"
+      type: "DOCUMENTATION"
+      description: "项目说明文档"
+    - path: "templates/tests/functional_test.rs.j2"
+      type: "SOURCE_FILE"
+      description: "GT-001~GT-012 功能测试骨架"
+    - path: "templates/package.json.j2"
+      type: "BUILD_CONFIG"
+      description: "前端最小配置"
+  structures:
+    - path: "structures/project_structure.yaml"
+      type: "CONFIGURATION"
+      description: "项目目录结构声明"
+
+generation:
+  strategy: "FULL_PROJECT"
+  supportsIncremental: true
+  supportsDryRun: true
+  conflictResolution: "REPORT_AND_PAUSE"
+
+validation:
+  validators:
+    - name: "manifest-structure"
+      type: "STRUCTURAL"
+      description: "Manifest 结构完整性验证"
+    - name: "template-syntax"
+      type: "SYNTACTIC"
+      description: "MiniJinja 模板语法验证"
+  scope: "ALL_ASSETS"
+
+lifecycle:
+  status: "ACTIVE"
+  createdAt: "2026-12-20T00:00:00Z"
+  updatedAt: "2026-12-20T00:00:00Z"
+
+extensions: {}

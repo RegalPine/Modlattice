@@ -271,7 +271,12 @@ mod tests {
 
     #[test]
     fn risk_levels() {
-        let levels = vec![RiskLevel::Low, RiskLevel::Medium, RiskLevel::High, RiskLevel::Critical];
+        let levels = [
+            RiskLevel::Low,
+            RiskLevel::Medium,
+            RiskLevel::High,
+            RiskLevel::Critical,
+        ];
         assert_eq!(levels.len(), 4);
     }
 }

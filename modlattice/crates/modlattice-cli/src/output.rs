@@ -38,8 +38,11 @@ impl OutputFormat {
 /// 将可序列化值按指定格式渲染到字符串。
 pub fn render<T: Serialize>(value: &T, format: OutputFormat) -> String {
     match format {
-        OutputFormat::Json => serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_string()),
-        OutputFormat::Human => serde_json::to_string_pretty(value).unwrap_or_else(|_| "(serialization failed)".to_string()),
+        OutputFormat::Json => {
+            serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_string())
+        }
+        OutputFormat::Human => serde_json::to_string_pretty(value)
+            .unwrap_or_else(|_| "(serialization failed)".to_string()),
         OutputFormat::Markdown => render_markdown(value),
     }
 }
@@ -54,10 +57,8 @@ fn render_markdown<T: Serialize>(value: &T) -> String {
 pub fn render_message(message: &str, format: OutputFormat) -> String {
     match format {
         OutputFormat::Human => message.to_string(),
-        OutputFormat::Json => {
-            serde_json::to_string(&serde_json::json!({"message": message}))
-                .unwrap_or_else(|_| format!("{{\"message\":\"{message}\"}}"))
-        }
+        OutputFormat::Json => serde_json::to_string(&serde_json::json!({"message": message}))
+            .unwrap_or_else(|_| format!("{{\"message\":\"{message}\"}}")),
         OutputFormat::Markdown => message.to_string(),
     }
 }
@@ -70,7 +71,11 @@ mod tests {
 
     #[test]
     fn output_format_parse_round_trip() {
-        for fmt in [OutputFormat::Human, OutputFormat::Json, OutputFormat::Markdown] {
+        for fmt in [
+            OutputFormat::Human,
+            OutputFormat::Json,
+            OutputFormat::Markdown,
+        ] {
             assert_eq!(OutputFormat::parse(fmt.as_str()), Some(fmt));
         }
         assert_eq!(OutputFormat::parse("md"), Some(OutputFormat::Markdown));

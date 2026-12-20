@@ -20,6 +20,10 @@ path = "src/lib.rs"
 name = "taskflow-golden-project"
 path = "src/main.rs"
 
+[[bin]]
+name = "taskflow-golden-project-e2e"
+path = "src/bin/taskflow-golden-project-e2e.rs"
+
 [dependencies]
 # IMPL-08 §12 末段：示例工程依赖 Modlattice Core，业务类型不得反向混入核心 crate。
 # 该方向由 scripts/deps-check.py 的「核心 crate 不得依赖 taskflow」断言守住。
@@ -31,6 +35,13 @@ modlattice-storage-sqlite = { path = "../../crates/modlattice-storage-sqlite" }
 modlattice-capability = { path = "../../crates/modlattice-capability" }
 modlattice-application = { path = "../../crates/modlattice-application" }
 modlattice-runtime = { path = "../../crates/modlattice-runtime" }
+# 阶段 8 E2E 验收：需求/原型/生成/工作空间/追踪/安全
+modlattice-requirement = { path = "../../crates/modlattice-requirement" }
+modlattice-prototype = { path = "../../crates/modlattice-prototype" }
+modlattice-generation = { path = "../../crates/modlattice-generation" }
+modlattice-workspace = { path = "../../crates/modlattice-workspace" }
+modlattice-traceability = { path = "../../crates/modlattice-traceability" }
+modlattice-security = { path = "../../crates/modlattice-security" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -39,10 +50,4 @@ thiserror = { workspace = true }
 # GP MCP 验证测试：通过 MCP ToolRegistry 证明 TaskFlow 能力可被外部 Agent 发现与调用
 # （ARCH-007 §14.1）。仅测试依赖，不影响生产二进制。
 modlattice-mcp = { path = "../../crates/modlattice-mcp" }
-# Golden Workspace 测试：ARCH-010 §16 的 15 项验收
-modlattice-workspace = { path = "../../crates/modlattice-workspace" }
-modlattice-generation = { path = "../../crates/modlattice-generation" }
-modlattice-prototype = { path = "../../crates/modlattice-prototype" }
-# 阶段 6 Golden Project 断言：ARCH-011 §17 / ARCH-012 §17
-modlattice-security = { path = "../../crates/modlattice-security" }
-modlattice-traceability = { path = "../../crates/modlattice-traceability" }
+tempfile = "3"

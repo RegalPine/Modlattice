@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn navigation_hasTenTopLevelItems() {
+    fn navigation_has_ten_top_level_items() {
         let nav = build_navigation();
         assert_eq!(nav.len(), 10);
     }
@@ -186,9 +186,17 @@ mod tests {
     fn all_items_have_paths() {
         let nav = build_navigation();
         for item in &nav {
-            assert!(!item.path.is_empty(), "Nav item '{}' has empty path", item.label);
+            assert!(
+                !item.path.is_empty(),
+                "Nav item '{}' has empty path",
+                item.label
+            );
             for child in &item.children {
-                assert!(!child.path.is_empty(), "Child '{}' has empty path", child.label);
+                assert!(
+                    !child.path.is_empty(),
+                    "Child '{}' has empty path",
+                    child.label
+                );
             }
         }
     }
@@ -197,7 +205,11 @@ mod tests {
     fn all_items_have_icons() {
         let nav = build_navigation();
         for item in &nav {
-            assert!(!item.icon.is_empty(), "Nav item '{}' has empty icon", item.label);
+            assert!(
+                !item.icon.is_empty(),
+                "Nav item '{}' has empty icon",
+                item.label
+            );
         }
     }
 

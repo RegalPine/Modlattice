@@ -60,7 +60,10 @@ impl ErrorResponse {
 
     /// 从 `DomainError` 构造统一错误响应。
     pub fn from_domain_error(error: &modlattice_kernel::DomainError) -> Self {
-        let context = error.path.as_ref().map_or_else(Vec::new, |p| vec![p.clone()]);
+        let context = error
+            .path
+            .as_ref()
+            .map_or_else(Vec::new, |p| vec![p.clone()]);
         Self {
             error_code: error.code.to_string(),
             message: error.message.clone(),

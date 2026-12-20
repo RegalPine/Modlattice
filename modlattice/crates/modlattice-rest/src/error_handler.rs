@@ -3,10 +3,10 @@
 //! 将 `CapabilityError` / `DomainError` 转换为 axum HTTP 响应，
 //! 使用 `modlattice-adapter-common::error_mapping` 的 17 码→HTTP 状态码映射。
 
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
-use modlattice_adapter_common::error_mapping::{to_http_status, HttpStatus};
+use modlattice_adapter_common::error_mapping::{HttpStatus, to_http_status};
 use modlattice_adapter_common::error_response::ErrorResponse;
 use modlattice_capability::CapabilityError;
 use modlattice_kernel::error::DomainError;
@@ -56,7 +56,7 @@ impl RestError {
     }
 
     /// 将错误转换为 HTTP 状态码 + `ErrorResponse` JSON。
-    fn into_response_parts(&self) -> (StatusCode, ErrorResponse) {
+    fn to_response_parts(&self) -> (StatusCode, ErrorResponse) {
         match self {
             Self::Capability(err) => {
                 let status = code_to_status(err.code());
@@ -98,7 +98,7 @@ impl RestError {
 
 impl IntoResponse for RestError {
     fn into_response(self) -> Response {
-        let (status, body) = self.into_response_parts();
+        let (status, body) = self.to_response_parts();
         (status, Json(body)).into_response()
     }
 }
@@ -179,15 +179,18 @@ mod tests {
     #[test]
     fn bad_request_maps_to_400() {
         let err = RestError::bad_request("invalid input");
-        let (status, body) = err.into_response_parts();
+        let (status, body) = err.to_response_parts();
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(body.error_code, modlattice_kernel::error::code::INVALID_ARGUMENT);
+        assert_eq!(
+            body.error_code,
+            modlattice_kernel::error::code::INVALID_ARGUMENT
+        );
     }
 
     #[test]
     fn internal_maps_to_500() {
         let err = RestError::internal("something broke");
-        let (status, body) = err.into_response_parts();
+        let (status, body) = err.to_response_parts();
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body.message, "Internal server error");
     }
@@ -199,7 +202,7 @@ mod tests {
             "bad field",
         );
         let err = RestError::from_capability(cap_err);
-        let (status, _body) = err.into_response_parts();
+        let (status, _body) = err.to_response_parts();
         // InvalidInput → INVALID_ARGUMENT → 400
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
@@ -212,7 +215,7 @@ mod tests {
             "model not found".to_string(),
         );
         let err = RestError::from_domain(dom_err);
-        let (status, _body) = err.into_response_parts();
+        let (status, _body) = err.to_response_parts();
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

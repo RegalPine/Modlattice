@@ -186,7 +186,9 @@ pub fn to_exit_code(error_code: &str) -> ExitCode {
         code::RESOURCE_LIMIT_EXCEEDED => ExitCode::GeneralError,
 
         // 依赖/资源类
-        code::RESOURCE_UNAVAILABLE | code::DEPENDENCY_NOT_SATISFIED => ExitCode::ResourceUnavailable,
+        code::RESOURCE_UNAVAILABLE | code::DEPENDENCY_NOT_SATISFIED => {
+            ExitCode::ResourceUnavailable
+        }
 
         // 执行类
         code::EXECUTION_FAILED => ExitCode::ExecutionFailed,
@@ -276,7 +278,10 @@ mod tests {
 
     #[test]
     fn validation_errors_map_to_4xx() {
-        assert_eq!(to_http_status(code::INVALID_ARGUMENT), HttpStatus::BadRequest);
+        assert_eq!(
+            to_http_status(code::INVALID_ARGUMENT),
+            HttpStatus::BadRequest
+        );
         assert_eq!(
             to_http_status(code::SCHEMA_VALIDATION_FAILED),
             HttpStatus::UnprocessableEntity
@@ -297,18 +302,27 @@ mod tests {
             to_http_status(code::AUTHORIZATION_DENIED),
             HttpStatus::Forbidden
         );
-        assert_eq!(to_http_status(code::APPROVAL_REQUIRED), HttpStatus::Forbidden);
+        assert_eq!(
+            to_http_status(code::APPROVAL_REQUIRED),
+            HttpStatus::Forbidden
+        );
     }
 
     #[test]
     fn not_found_maps_to_404() {
-        assert_eq!(to_http_status(code::RESOURCE_NOT_FOUND), HttpStatus::NotFound);
+        assert_eq!(
+            to_http_status(code::RESOURCE_NOT_FOUND),
+            HttpStatus::NotFound
+        );
     }
 
     #[test]
     fn conflict_codes_map_to_409() {
         assert_eq!(to_http_status(code::VERSION_CONFLICT), HttpStatus::Conflict);
-        assert_eq!(to_http_status(code::REVISION_CONFLICT), HttpStatus::Conflict);
+        assert_eq!(
+            to_http_status(code::REVISION_CONFLICT),
+            HttpStatus::Conflict
+        );
     }
 
     #[test]
@@ -323,8 +337,14 @@ mod tests {
     #[test]
     fn mcp_error_code_is_identity_mapping() {
         // MCP 直接复用稳定码，不另造词表。
-        assert_eq!(to_mcp_error_code(code::INVALID_ARGUMENT), code::INVALID_ARGUMENT);
-        assert_eq!(to_mcp_error_code(code::RESOURCE_NOT_FOUND), code::RESOURCE_NOT_FOUND);
+        assert_eq!(
+            to_mcp_error_code(code::INVALID_ARGUMENT),
+            code::INVALID_ARGUMENT
+        );
+        assert_eq!(
+            to_mcp_error_code(code::RESOURCE_NOT_FOUND),
+            code::RESOURCE_NOT_FOUND
+        );
     }
 
     #[test]

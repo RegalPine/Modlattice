@@ -30,11 +30,14 @@ impl GenerationGuardResult {
     pub fn all_pass() -> Self {
         Self {
             all_passed: true,
-            guards: default_guards().into_iter().map(|name| GuardCheck {
-                name: name.to_string(),
-                passed: true,
-                message: "Passed".to_string(),
-            }).collect(),
+            guards: default_guards()
+                .into_iter()
+                .map(|name| GuardCheck {
+                    name: name.to_string(),
+                    passed: true,
+                    message: "Passed".to_string(),
+                })
+                .collect(),
         }
     }
 }
@@ -42,15 +45,15 @@ impl GenerationGuardResult {
 /// 9 项前置条件名称（ARCH-014 §6.7）。
 fn default_guards() -> Vec<&'static str> {
     vec![
-        "project_exists",            // 1. 项目存在且可访问
-        "model_validated",           // 2. 模型已通过验证
-        "schema_consistent",         // 3. Schema 一致性检查通过
-        "prototype_selected",        // 4. 已选择目标 Prototype
-        "prototype_validated",       // 5. Prototype 已通过验证
-        "no_pending_changes",        // 6. 无未提交的变更冲突
-        "permissions_sufficient",    // 7. 用户权限充足
-        "resource_limits_ok",        // 8. 资源限额未超出
-        "no_active_generation",      // 9. 无正在进行的生成任务
+        "project_exists",         // 1. 项目存在且可访问
+        "model_validated",        // 2. 模型已通过验证
+        "schema_consistent",      // 3. Schema 一致性检查通过
+        "prototype_selected",     // 4. 已选择目标 Prototype
+        "prototype_validated",    // 5. Prototype 已通过验证
+        "no_pending_changes",     // 6. 无未提交的变更冲突
+        "permissions_sufficient", // 7. 用户权限充足
+        "resource_limits_ok",     // 8. 资源限额未超出
+        "no_active_generation",   // 9. 无正在进行的生成任务
     ]
 }
 

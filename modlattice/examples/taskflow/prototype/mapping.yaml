@@ -1,0 +1,136 @@
+# TaskFlow Prototype Mapping (BASE-04 §8.3)
+# 模型元素 → 工程目标映射规则
+mappingId: "taskflow-mapping-v1"
+prototypeId: "taskflow-react-rust-sqlite"
+version: "1.0.0"
+
+rules:
+  - ruleId: "MAP-001"
+    name: "Project 领域对象 → Rust 源文件"
+    input:
+      type: "ModelType"
+      modelType: "taskflow.project"
+    targetType: "SourceFile"
+    targetPattern: "src/domain/project.rs"
+    transformation:
+      type: "Template"
+      templateId: "domain_project"
+    templateRef: "domain_project"
+    priority: 10
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-002"
+    name: "Task 领域对象 → Rust 源文件"
+    input:
+      type: "ModelType"
+      modelType: "taskflow.task"
+    targetType: "SourceFile"
+    targetPattern: "src/domain/task.rs"
+    transformation:
+      type: "Template"
+      templateId: "domain_task"
+    templateRef: "domain_task"
+    priority: 20
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-003"
+    name: "数据库 Schema → SQL 文件"
+    input:
+      type: "ModelLayer"
+      layer: "implementation"
+    targetType: "SourceFile"
+    targetPattern: "src/db/schema.sql"
+    transformation:
+      type: "Template"
+      templateId: "schema_sql"
+    templateRef: "schema_sql"
+    priority: 30
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-004"
+    name: "后端入口 → Rust 主文件"
+    input:
+      type: "ModelLayer"
+      layer: "implementation"
+    targetType: "SourceFile"
+    targetPattern: "src/main.rs"
+    transformation:
+      type: "Template"
+      templateId: "main_rs"
+    templateRef: "main_rs"
+    priority: 40
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-005"
+    name: "项目配置 → Cargo.toml"
+    input:
+      type: "ModelLayer"
+      layer: "implementation"
+    targetType: "BuildConfig"
+    targetPattern: "Cargo.toml"
+    transformation:
+      type: "Template"
+      templateId: "cargo_toml"
+    templateRef: "cargo_toml"
+    priority: 50
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-006"
+    name: "项目文档 → README.md"
+    input:
+      type: "ModelLayer"
+      layer: "implementation"
+    targetType: "Documentation"
+    targetPattern: "README.md"
+    transformation:
+      type: "Template"
+      templateId: "readme_md"
+    templateRef: "readme_md"
+    priority: 60
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-007"
+    name: "功能测试 → 集成测试文件"
+    input:
+      type: "ModelLayer"
+      layer: "implementation"
+    targetType: "SourceFile"
+    targetPattern: "tests/functional.rs"
+    transformation:
+      type: "Template"
+      templateId: "functional_test"
+    templateRef: "functional_test"
+    priority: 70
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-008"
+    name: "前端配置 → package.json"
+    input:
+      type: "ModelLayer"
+      layer: "software"
+    targetType: "BuildConfig"
+    targetPattern: "frontend/package.json"
+    transformation:
+      type: "Template"
+      templateId: "package_json"
+    templateRef: "package_json"
+    priority: 80
+    optional: true
+    condition: null
+
+templateRefs:
+  domain_project: "templates/src/domain/project.rs.j2"
+  domain_task: "templates/src/domain/task.rs.j2"
+  schema_sql: "templates/src/db/schema.sql.j2"
+  main_rs: "templates/src/main.rs.j2"
+  cargo_toml: "templates/Cargo.toml.j2"
+  readme_md: "templates/README.md.j2"
+  functional_test: "templates/tests/functional_test.rs.j2"
+  package_json: "templates/package.json.j2"

@@ -2,8 +2,8 @@
 //!
 //! 提供项目的查询与同步接口。
 
-use axum::extract::{Path, Query, State};
 use axum::Json;
+use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
@@ -60,11 +60,13 @@ pub async fn get_project(
     Path(_project_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<ProjectDetail>>, RestError> {
-    Err(RestError::Domain(modlattice_kernel::error::DomainError::new(
-        modlattice_kernel::error::ErrorCategory::NotFound,
-        modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-        "Project not found (endpoint skeleton)".to_string(),
-    )))
+    Err(RestError::Domain(
+        modlattice_kernel::error::DomainError::new(
+            modlattice_kernel::error::ErrorCategory::NotFound,
+            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
+            "Project not found (endpoint skeleton)".to_string(),
+        ),
+    ))
 }
 
 /// `POST /api/v1/projects/:id/sync` — 同步项目状态。

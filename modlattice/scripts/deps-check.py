@@ -29,7 +29,7 @@ ALL = CORE + ["modlattice-storage-sqlite", "modlattice-runtime", "modlattice-mcp
 # Golden Project 示例工程（MLT-IMPL-08）：它是依赖图的叶子，不得被任何核心 crate 引用。
 TASKFLOW = "taskflow"
 # 示例工程允许出现的第三方依赖（序列化与错误派生，不含任何基础设施）。
-TASKFLOW_ALLOWED_THIRDPARTY = {"serde", "serde_json", "thiserror"}
+TASKFLOW_ALLOWED_THIRDPARTY = {"serde", "serde_json", "thiserror", "tempfile"}
 
 # 六条禁令（MLT-IMPL-02 §5.3），逐条给出不允许出现的被依赖方。
 FORBIDDEN_EDGES = {

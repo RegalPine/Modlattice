@@ -133,9 +133,18 @@ fn default_primitives() -> PrimitiveTokens {
     radii.insert("radius-full".to_string(), "9999px".to_string());
 
     let mut shadows = BTreeMap::new();
-    shadows.insert("shadow-sm".to_string(), "0 1px 2px rgba(0,0,0,0.05)".to_string());
-    shadows.insert("shadow-md".to_string(), "0 4px 6px rgba(0,0,0,0.1)".to_string());
-    shadows.insert("shadow-lg".to_string(), "0 10px 15px rgba(0,0,0,0.1)".to_string());
+    shadows.insert(
+        "shadow-sm".to_string(),
+        "0 1px 2px rgba(0,0,0,0.05)".to_string(),
+    );
+    shadows.insert(
+        "shadow-md".to_string(),
+        "0 4px 6px rgba(0,0,0,0.1)".to_string(),
+    );
+    shadows.insert(
+        "shadow-lg".to_string(),
+        "0 10px 15px rgba(0,0,0,0.1)".to_string(),
+    );
 
     let mut durations = BTreeMap::new();
     durations.insert("duration-fast".to_string(), "100ms".to_string());
@@ -333,13 +342,19 @@ mod tests {
     #[test]
     fn contrast_ratio_black_on_white() {
         let ratio = contrast_ratio("#000000", "#FFFFFF");
-        assert!(ratio > 20.0, "Black on white should have very high contrast, got {ratio}");
+        assert!(
+            ratio > 20.0,
+            "Black on white should have very high contrast, got {ratio}"
+        );
     }
 
     #[test]
     fn contrast_ratio_same_color() {
         let ratio = contrast_ratio("#808080", "#808080");
-        assert!((ratio - 1.0).abs() < 0.01, "Same color should have ratio ~1.0, got {ratio}");
+        assert!(
+            (ratio - 1.0).abs() < 0.01,
+            "Same color should have ratio ~1.0, got {ratio}"
+        );
     }
 
     #[test]

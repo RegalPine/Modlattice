@@ -2,8 +2,8 @@
 //!
 //! 提供 Schema Catalog 的查询与验证接口。
 
-use axum::extract::{Path, Query, State};
 use axum::Json;
+use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
@@ -62,11 +62,13 @@ pub async fn get_schema(
     Path(_schema_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<SchemaDetail>>, RestError> {
-    Err(RestError::Domain(modlattice_kernel::error::DomainError::new(
-        modlattice_kernel::error::ErrorCategory::NotFound,
-        modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-        "Schema not found (endpoint skeleton)".to_string(),
-    )))
+    Err(RestError::Domain(
+        modlattice_kernel::error::DomainError::new(
+            modlattice_kernel::error::ErrorCategory::NotFound,
+            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
+            "Schema not found (endpoint skeleton)".to_string(),
+        ),
+    ))
 }
 
 /// Schema 验证请求体。

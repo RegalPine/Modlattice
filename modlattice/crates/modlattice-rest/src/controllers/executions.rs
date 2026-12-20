@@ -3,9 +3,9 @@
 //! 提供执行记录的查询、检查、日志、取消接口。
 //! 长操作使用 202 Accepted + 轮询模式（ARCH-014 §4.5）。
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
@@ -72,11 +72,13 @@ pub async fn get_execution(
     Path(_execution_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<ExecutionDetail>>, RestError> {
-    Err(RestError::Domain(modlattice_kernel::error::DomainError::new(
-        modlattice_kernel::error::ErrorCategory::NotFound,
-        modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-        "Execution not found (endpoint skeleton)".to_string(),
-    )))
+    Err(RestError::Domain(
+        modlattice_kernel::error::DomainError::new(
+            modlattice_kernel::error::ErrorCategory::NotFound,
+            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
+            "Execution not found (endpoint skeleton)".to_string(),
+        ),
+    ))
 }
 
 /// 执行调用请求体（通用能力调用入口）。

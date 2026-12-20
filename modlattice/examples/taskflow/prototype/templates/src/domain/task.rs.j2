@@ -1,0 +1,105 @@
+//! Task 领域对象（BASE-04 §5 Domain Model）。
+
+use serde::{Deserialize, Serialize};
+
+/// 任务状态（BASE-04 §3.1：待处理、进行中、已完成）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskStatus {
+    Todo,
+    InProgress,
+    Done,
+}
+
+impl TaskStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Todo => "TODO",
+            Self::InProgress => "IN_PROGRESS",
+            Self::Done => "DONE",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "TODO" => Ok(Self::Todo),
+            "IN_PROGRESS" => Ok(Self::InProgress),
+            "DONE" => Ok(Self::Done),
+            _ => Err(format!("无效状态: {s}，允许值: TODO, IN_PROGRESS, DONE")),
+        }
+    }
+}
+
+/// 任务优先级。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskPriority {
+    Low,
+    Medium,
+    High,
+}
+
+impl TaskPriority {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Low => "LOW",
+            Self::Medium => "MEDIUM",
+            Self::High => "HIGH",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "LOW" => Ok(Self::Low),
+            "MEDIUM" => Ok(Self::Medium),
+            "HIGH" => Ok(Self::High),
+            _ => Err(format!("无效优先级: {s}，允许值: LOW, MEDIUM, HIGH")),
+        }
+    }
+}
+
+/// 任务（BASE-04 §3.1：每个任务具有标题、描述、负责人、优先级、截止日期和状态）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    pub task_id: String,
+    pub project_id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: String,
+    pub priority: String,
+    pub completed_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Task {
+    /// 创建新任务（BR-002：任务标题不能为空）。
+    pub fn new(task_id: String, project_id: String, title: String, description: Option<String>, priority: &str) -> Result<Self, String> {
+        if title.trim().is_empty() {
+            return Err("任务标题不能为空".into());
+        }
+        let _p = TaskPriority::parse(priority)?;
+        let now = super::project::chrono_now();
+        Ok(Self {
+            task_id,
+            project_id,
+            title,
+            description,
+            status: TaskStatus::Todo.as_str().to_string(),
+            priority: priority.to_string(),
+            completed_at: None,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }
+
+    /// 更新任务状态（BR-005：任务完成后应记录完成时间）。
+    pub fn transition_status(&mut self, new_status: &str) -> Result<(), String> {
+        let status = TaskStatus::parse(new_status)?;
+        self.status = status.as_str().to_string();
+        self.updated_at = super::project::chrono_now();
+        // BR-005：完成时记录时间
+        if status == TaskStatus::Done && self.completed_at.is_none() {
+            self.completed_at = Some(self.updated_at.clone());
+        }
+        Ok(())
+    }
+}

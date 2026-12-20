@@ -1,0 +1,51 @@
+# {{ project_name }}
+
+TaskFlow 轻量级任务管理系统 — 由 Modlattice Generation Engine 生成。
+
+## 技术栈
+
+- **后端**: Rust + axum + SQLite
+- **前端**: React + TypeScript + Vite（最小配置）
+
+## 快速开始
+
+### 后端
+
+```bash
+cargo build
+cargo run
+```
+
+服务器将在 `http://127.0.0.1:3000` 启动。
+
+### 前端
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### 测试
+
+```bash
+cargo test
+```
+
+## API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | /api/v1/projects | 创建项目 |
+| GET | /api/v1/projects/:id | 查询项目 |
+| DELETE | /api/v1/projects/:id | 删除项目 |
+| POST | /api/v1/projects/:id/tasks | 创建任务 |
+| GET | /api/v1/projects/:id/tasks | 查询任务列表 |
+| GET | /api/v1/tasks/:id | 查询任务 |
+| PATCH | /api/v1/tasks/:id | 更新任务 |
+| DELETE | /api/v1/tasks/:id | 删除任务 |
+
+## 生成信息
+
+- **Prototype**: {{ prototype_id }} v{{ prototype_version }}
+- **生成时间**: {{ generation_timestamp }}

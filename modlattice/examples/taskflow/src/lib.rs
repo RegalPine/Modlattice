@@ -31,6 +31,7 @@
 pub mod application;
 pub mod capabilities;
 pub mod domain;
+pub mod e2e;
 pub mod error;
 pub mod schemas;
 pub mod support;

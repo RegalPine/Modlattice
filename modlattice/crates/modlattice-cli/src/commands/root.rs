@@ -340,8 +340,17 @@ mod tests {
         let subcommand_names: Vec<&str> = cmd.get_subcommands().map(|c| c.get_name()).collect();
         // P0 命令组必须存在。
         for expected in [
-            "version", "doctor", "init", "config", "model", "schema", "prototype", "generate",
-            "project", "execution", "verify",
+            "version",
+            "doctor",
+            "init",
+            "config",
+            "model",
+            "schema",
+            "prototype",
+            "generate",
+            "project",
+            "execution",
+            "verify",
         ] {
             assert!(
                 subcommand_names.contains(&expected),

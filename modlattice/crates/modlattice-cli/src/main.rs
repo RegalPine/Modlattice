@@ -49,31 +49,52 @@ fn run(cli: Cli) -> Result<(), u8> {
         }
         Commands::Model(_args) => {
             // 领域命令需经 Capability Executor 执行（后续实现）。
-            println!("{}", render_message("模型操作（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("模型操作（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
         Commands::Schema(_args) => {
-            println!("{}", render_message("Schema 操作（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("Schema 操作（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
         Commands::Prototype(_args) => {
-            println!("{}", render_message("Prototype 操作（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("Prototype 操作（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
         Commands::Generate(_args) => {
-            println!("{}", render_message("工程生成（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("工程生成（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
         Commands::Project(_args) => {
-            println!("{}", render_message("项目操作（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("项目操作（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
         Commands::Execution(_args) => {
-            println!("{}", render_message("执行记录查询（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("执行记录查询（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
         Commands::Verify(_args) => {
-            println!("{}", render_message("工程验证（待接入 Capability Executor）", format));
+            println!(
+                "{}",
+                render_message("工程验证（待接入 Capability Executor）", format)
+            );
             Ok(())
         }
     }

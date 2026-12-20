@@ -2,8 +2,8 @@
 //!
 //! 提供 Prototype 的查询与检查接口。
 
-use axum::extract::{Path, Query, State};
 use axum::Json;
+use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
@@ -62,11 +62,13 @@ pub async fn get_prototype(
     Path(_prototype_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<PrototypeDetail>>, RestError> {
-    Err(RestError::Domain(modlattice_kernel::error::DomainError::new(
-        modlattice_kernel::error::ErrorCategory::NotFound,
-        modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-        "Prototype not found (endpoint skeleton)".to_string(),
-    )))
+    Err(RestError::Domain(
+        modlattice_kernel::error::DomainError::new(
+            modlattice_kernel::error::ErrorCategory::NotFound,
+            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
+            "Prototype not found (endpoint skeleton)".to_string(),
+        ),
+    ))
 }
 
 /// `POST /api/v1/prototypes/:id/validate` — 验证 Prototype。

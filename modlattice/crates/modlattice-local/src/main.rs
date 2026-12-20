@@ -91,7 +91,10 @@ fn run_init() -> Result<(), Box<dyn std::error::Error>> {
 
     let data_dir = DataDirectory::new(".modlattice");
     data_dir.ensure_structure()?;
-    println!("Initialized Modlattice data directory at: {}", data_dir.root().display());
+    println!(
+        "Initialized Modlattice data directory at: {}",
+        data_dir.root().display()
+    );
     Ok(())
 }
 
@@ -129,9 +132,7 @@ fn run_serve() -> Result<(), Box<dyn std::error::Error>> {
     listener.set_nonblocking(true)?;
     let listener = tokio::net::TcpListener::from_std(listener)?;
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async {
-        axum::serve(listener, router).await
-    })?;
+    rt.block_on(async { axum::serve(listener, router).await })?;
 
     Ok(())
 }

@@ -160,7 +160,10 @@ mod tests {
     #[test]
     fn loading_has_spinner() {
         let states = all_page_states();
-        let loading = states.iter().find(|s| s.state == PageState::Loading).unwrap();
+        let loading = states
+            .iter()
+            .find(|s| s.state == PageState::Loading)
+            .unwrap();
         assert!(loading.show_spinner);
         assert!(!loading.interactive);
     }

@@ -3,9 +3,9 @@
 //! 提供模型的查询、检查、验证等 REST 接口。
 //! Controller 仅做 HTTP↔能力 映射，领域逻辑由 Capability Executor 处理。
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
@@ -70,11 +70,13 @@ pub async fn get_model(
 ) -> Result<Json<ApiResponse<ModelDetail>>, RestError> {
     // 骨架：待接入 Repository Port。
     let _ = model_id;
-    Err(RestError::Domain(modlattice_kernel::error::DomainError::new(
-        modlattice_kernel::error::ErrorCategory::NotFound,
-        modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-        "Model not found (endpoint skeleton)".to_string(),
-    )))
+    Err(RestError::Domain(
+        modlattice_kernel::error::DomainError::new(
+            modlattice_kernel::error::ErrorCategory::NotFound,
+            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
+            "Model not found (endpoint skeleton)".to_string(),
+        ),
+    ))
 }
 
 /// 模型验证请求体。
@@ -129,9 +131,11 @@ pub async fn get_baseline(
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, RestError> {
     // 骨架：待接入 Repository Port。
-    Err(RestError::Domain(modlattice_kernel::error::DomainError::new(
-        modlattice_kernel::error::ErrorCategory::NotFound,
-        modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-        "Baseline not found (endpoint skeleton)".to_string(),
-    )))
+    Err(RestError::Domain(
+        modlattice_kernel::error::DomainError::new(
+            modlattice_kernel::error::ErrorCategory::NotFound,
+            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
+            "Baseline not found (endpoint skeleton)".to_string(),
+        ),
+    ))
 }

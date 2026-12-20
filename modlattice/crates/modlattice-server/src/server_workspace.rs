@@ -29,9 +29,7 @@ impl ServerWorkspace {
     /// 获取此 Workspace 的隔离路径。
     #[must_use]
     pub fn isolated_path(&self) -> PathBuf {
-        self.root
-            .join(&self.tenant_id)
-            .join(&self.project_id)
+        self.root.join(&self.tenant_id).join(&self.project_id)
     }
 
     /// 验证给定路径是否在此 Workspace 范围内。
@@ -61,8 +59,15 @@ mod tests {
 
     #[test]
     fn isolated_path_structure() {
-        let ws = ServerWorkspace::new("/data/workspaces", "tenant-1".to_string(), "proj-a".to_string());
-        assert_eq!(ws.isolated_path(), PathBuf::from("/data/workspaces/tenant-1/proj-a"));
+        let ws = ServerWorkspace::new(
+            "/data/workspaces",
+            "tenant-1".to_string(),
+            "proj-a".to_string(),
+        );
+        assert_eq!(
+            ws.isolated_path(),
+            PathBuf::from("/data/workspaces/tenant-1/proj-a")
+        );
     }
 
     #[test]

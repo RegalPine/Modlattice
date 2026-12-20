@@ -114,8 +114,12 @@ impl IdentityContextBuilder {
     /// 生成的 context 中 `execution_id` 和 `trace_context` 由内核自动生成，
     /// 不受协议层控制。
     pub fn build(self) -> ExecutionContext {
-        let mut ctx =
-            ExecutionContext::start(self.actor_id, self.actor_type, self.workspace_id, self.correlation_id);
+        let mut ctx = ExecutionContext::start(
+            self.actor_id,
+            self.actor_type,
+            self.workspace_id,
+            self.correlation_id,
+        );
         if let Some(project_id) = self.project_id {
             ctx = ctx.with_project(project_id);
         }
@@ -190,10 +194,10 @@ mod tests {
         let workspace = WorkspaceId::new(EntityId::now_v7());
         let correlation = CorrelationId::new(EntityId::now_v7());
 
-        let ctx1 = IdentityContextBuilder::new(actor, ActorType::System, workspace, correlation)
-            .build();
-        let ctx2 = IdentityContextBuilder::new(actor, ActorType::System, workspace, correlation)
-            .build();
+        let ctx1 =
+            IdentityContextBuilder::new(actor, ActorType::System, workspace, correlation).build();
+        let ctx2 =
+            IdentityContextBuilder::new(actor, ActorType::System, workspace, correlation).build();
         assert_ne!(
             ctx1.execution_id(),
             ctx2.execution_id(),

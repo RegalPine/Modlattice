@@ -1,0 +1,10 @@
+//! 领域对象模块。
+
+pub mod project;
+pub mod task;
+
+/// 任务状态受控词表（BASE-04 §3.1）。
+pub const VALID_STATUSES: &[&str] = &["TODO", "IN_PROGRESS", "DONE"];
+
+/// 任务优先级受控词表。
+pub const VALID_PRIORITIES: &[&str] = &["LOW", "MEDIUM", "HIGH"];

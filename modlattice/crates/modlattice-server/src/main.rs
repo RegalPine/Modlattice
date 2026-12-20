@@ -55,9 +55,7 @@ fn run_serve() -> Result<(), Box<dyn std::error::Error>> {
     listener.set_nonblocking(true)?;
     let listener = tokio::net::TcpListener::from_std(listener)?;
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async {
-        axum::serve(listener, router).await
-    })?;
+    rt.block_on(async { axum::serve(listener, router).await })?;
 
     Ok(())
 }

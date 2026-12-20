@@ -70,15 +70,13 @@ pub fn all_page_types() -> Vec<PageDefinition> {
             page_type: PageType::Editor,
             title: "Editor".to_string(),
             path: "/editor".to_string(),
-            description: "Model editor with Tree View + Property View + JSON View."
-                .to_string(),
+            description: "Model editor with Tree View + Property View + JSON View.".to_string(),
         },
         PageDefinition {
             page_type: PageType::Review,
             title: "Review".to_string(),
             path: "/review".to_string(),
-            description: "Side-by-side diff view for model/schema review and approval."
-                .to_string(),
+            description: "Side-by-side diff view for model/schema review and approval.".to_string(),
         },
         PageDefinition {
             page_type: PageType::Execution,
@@ -105,8 +103,7 @@ pub fn all_page_types() -> Vec<PageDefinition> {
             page_type: PageType::Settings,
             title: "Settings".to_string(),
             path: "/settings".to_string(),
-            description: "Application configuration and user preferences."
-                .to_string(),
+            description: "Application configuration and user preferences.".to_string(),
         },
     ]
 }

@@ -100,7 +100,7 @@ impl PaginationMeta {
         let total_pages = if total_count == 0 {
             0
         } else {
-            ((total_count as u64) + (page_size as u64) - 1) / (page_size as u64)
+            total_count.div_ceil(page_size as u64)
         } as u32;
         Self {
             page,

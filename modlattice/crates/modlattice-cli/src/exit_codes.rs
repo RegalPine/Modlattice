@@ -77,7 +77,10 @@ mod tests {
     #[test]
     fn from_error_code_maps_known_codes() {
         use modlattice_kernel::error::code as kc;
-        assert_eq!(from_error_code(kc::INVALID_ARGUMENT), code::INVALID_ARGUMENT);
+        assert_eq!(
+            from_error_code(kc::INVALID_ARGUMENT),
+            code::INVALID_ARGUMENT
+        );
         assert_eq!(from_error_code(kc::RESOURCE_NOT_FOUND), code::NOT_FOUND);
         assert_eq!(from_error_code(kc::INTERNAL_ERROR), code::INTERNAL_ERROR);
     }

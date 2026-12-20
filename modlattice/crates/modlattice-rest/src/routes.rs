@@ -2,15 +2,13 @@
 //!
 //! 组装所有 P0 API 域控制器到统一路由树，并配置安全头与 CORS。
 
-use axum::routing::{get, post};
 use axum::Router;
+use axum::routing::{get, post};
 use tower_http::cors::CorsLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::controllers::{
-    executions, generations, models, projects, prototypes, schemas,
-};
+use crate::controllers::{executions, generations, models, projects, prototypes, schemas};
 
 /// 应用共享状态（供 Local/Server Edition 装配时注入依赖）。
 ///

@@ -95,7 +95,10 @@ impl DataDirectory {
             missing.push(format!("Root directory: {}", self.root.display()));
         }
         if !self.content_dir().exists() {
-            missing.push(format!("Content directory: {}", self.content_dir().display()));
+            missing.push(format!(
+                "Content directory: {}",
+                self.content_dir().display()
+            ));
         }
         if !self.prototypes_dir().exists() {
             missing.push(format!(
@@ -127,7 +130,10 @@ mod tests {
     fn data_directory_paths() {
         let dir = DataDirectory::new("/tmp/test-modlattice");
         assert_eq!(dir.db_path(), PathBuf::from("/tmp/test-modlattice/repo.db"));
-        assert_eq!(dir.content_dir(), PathBuf::from("/tmp/test-modlattice/content"));
+        assert_eq!(
+            dir.content_dir(),
+            PathBuf::from("/tmp/test-modlattice/content")
+        );
         assert_eq!(
             dir.prototypes_dir(),
             PathBuf::from("/tmp/test-modlattice/prototypes")
@@ -148,7 +154,10 @@ mod tests {
         dir.ensure_structure().unwrap();
 
         let missing = dir.validate_structure();
-        assert!(missing.is_empty(), "Expected no missing items, got: {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "Expected no missing items, got: {missing:?}"
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

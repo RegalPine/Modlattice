@@ -39,10 +39,7 @@ impl UnifiedResult {
     }
 
     /// 新建异步受理结果。
-    pub fn accepted(
-        execution_id: impl Into<String>,
-        capability_id: impl Into<String>,
-    ) -> Self {
+    pub fn accepted(execution_id: impl Into<String>, capability_id: impl Into<String>) -> Self {
         Self {
             execution_id: execution_id.into(),
             status: "ACCEPTED".to_string(),

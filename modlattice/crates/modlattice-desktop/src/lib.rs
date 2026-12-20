@@ -15,9 +15,9 @@
 //! 本 crate 定义设计系统的 Rust 类型与 Token 值，可序列化为 JSON 供前端框架消费。
 //! 实际的 Tauri + WebView 集成需在前端工程（TypeScript/CSS）中完成。
 
+pub mod agent_panel;
 pub mod design_tokens;
 pub mod model_editor;
-pub mod agent_panel;
 pub mod navigation;
 pub mod page_state;
 pub mod page_type;
