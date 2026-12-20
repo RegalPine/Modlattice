@@ -10,13 +10,27 @@
 //!
 //! ## 状态
 //!
-//! B02 提供同步、验证 TLS 的真实有界连接池；完整 Repository／租户 RLS
-//! 实现与 PostgreSQL 17 conformance 尚待 B10，不将连接池作为完整存储交付。
+//! B02 提供同步、验证 TLS 的真实有界连接池。B10 已交付真实 PostgreSQL 17
+//! 结构迁移（内嵌 + SHA-256 校验 + advisory lock 并发互斥 + 事务回滚）、
+//! 行级租户隔离（RLS + 非超级用户应用角色 + 事务内 `set_config` 作用域）
+//! 与池预算的 conformance，并已实现**身份/安全端口组**（`store::PgRepositories` 的
+//! Tenant／Credential／Principal／RoleAssignment 四端口，真库往返/冲突/外键/分页验证）。
+//! 完整 23 个 Repository Port 的业务端口（Model／Execution 等）与双租户 Server 装配
+//! 仍在推进，不把本层作为完整存储交付。
 
 mod pool;
+pub mod store;
 pub mod tenant;
 
 pub use pool::{PostgresLease, PostgresPool};
+pub mod migrations;
+pub mod scoped;
+
+pub use migrations::{
+    LedgerRow, MIGRATIONS, Migration, MigrationReport, apply, checksum, current_version, ledger,
+};
+pub use scoped::{PgStore, with_tenant};
+pub use store::PgRepositories;
 
 /// PostgreSQL 连接配置。
 #[derive(Clone)]

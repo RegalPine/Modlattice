@@ -22,6 +22,7 @@ pub mod error_mapping;
 pub mod error_response;
 pub mod execution_bridge;
 pub mod identity_context;
+pub mod ports;
 pub mod request;
 pub mod result;
 

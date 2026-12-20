@@ -153,7 +153,11 @@ impl AdmissionDecision {
 /// 租户在飞 → 队列深度。控制请求只受「载荷（恒为 0，跳过）」与「保留容量」约束，
 /// 不受业务／租户／排队额度限制，确保过载时仍能取消。
 #[must_use]
-pub fn admit(limits: &BudgetLimits, usage: &BudgetUsage, request: &AdmissionRequest) -> AdmissionDecision {
+pub fn admit(
+    limits: &BudgetLimits,
+    usage: &BudgetUsage,
+    request: &AdmissionRequest,
+) -> AdmissionDecision {
     // 载荷预算：对执行请求生效；控制请求 payload_bytes 恒 0。
     if request.payload_bytes > limits.max_payload_bytes {
         return AdmissionDecision::Rejected(Rejection {
@@ -227,11 +231,118 @@ impl Receipt {
     pub const ACCEPTED_STATUS: &'static str = "ACCEPTED";
 }
 
+/// 协议层递给可信受理入口的最小命令（B08 §1／§6）。
+///
+/// 字段均来自**已认证的调用上下文**（主体／工作区／租户由协议层从身份入口填入），
+/// 本层不生成身份、不做授权——那是宿主侧可信入口的职责。`execution_id` 不在这里：
+/// 由受理实现（runtime 的 `Dispatcher`）统一分配并**复用**到后续生命周期（B08 §1）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmissionCommand {
+    /// 目标能力。
+    pub capability_id: String,
+    /// 能力契约版本。
+    pub capability_version: String,
+    /// 租户（预算分桶与按租户保护）。
+    pub tenant: String,
+    /// 已认证主体（受控 UUID 文本）。
+    pub actor_id: String,
+    /// 所属工作区（受控 UUID 文本）。
+    pub workspace_id: String,
+    /// 关联链（受控 UUID 文本）。
+    pub correlation_id: String,
+    /// 幂等键（可空）。
+    pub idempotency_key: Option<String>,
+    /// 原始任务输入（受理实现写入受控内容存储，不进 executions／日志）。
+    pub input: serde_json::Value,
+}
+
+/// 受理／查询／取消失败的可移植原因（协议层据此映射 HTTP 状态／CLI 退出码／JSON-RPC）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdmissionErrorKind {
+    /// 四类预算任一越界（可重试）——HTTP 429／503。
+    Overloaded,
+    /// 目标执行不存在——HTTP 404。
+    NotFound,
+    /// 身份字符串非法（非受控 UUID／租户形状）——HTTP 400。
+    InvalidIdentity,
+    /// 输入形状非法（不可 canonical 序列化）——HTTP 400。
+    InvalidInput,
+    /// 当前状态不允许该操作（如取消已终结执行）——HTTP 409。
+    RejectedState,
+    /// 存储／持久层故障——HTTP 500。
+    Storage,
+}
+
+/// 携带可读信息的受理失败。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmissionError {
+    /// 失败类别。
+    pub kind: AdmissionErrorKind,
+    /// 人读诊断（协议层原样投影到 `message`）。
+    pub message: String,
+}
+
+impl AdmissionError {
+    /// 构造一个失败。
+    #[must_use]
+    pub fn new(kind: AdmissionErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+/// 执行状态的可跨协议一致快照（B08 §5：三协议回读同一事实的公共形态）。
+///
+/// 全部字段是稳定的中性文本／摘要串，不绑定任何领域类型，使 REST／CLI／MCP 能对
+/// 同一条执行产生**逐字段一致**的投影。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdmissionStatus {
+    /// 执行身份。
+    pub execution_id: String,
+    /// 状态字符串（11 态之一）。
+    pub status: String,
+    /// 能力 ID。
+    pub capability_id: String,
+    /// 能力契约版本。
+    pub capability_version: String,
+    /// 关联链标识。
+    pub correlation_id: String,
+    /// 父执行（可空）。
+    pub parent_execution_id: Option<String>,
+    /// 输入摘要（产物引用）。
+    pub input_digest: Option<String>,
+    /// 输出摘要（成功时非空）。
+    pub output_digest: Option<String>,
+    /// 稳定错误码（失败／拒绝类终态非空）。
+    pub error_code: Option<String>,
+}
+
+/// 有界受理的可信入口（B08 验收「三协议完成相同操作并回读同一事实」）。
+///
+/// 三种协议适配器共享**同一个实现**（runtime 的 `DispatcherAdmission`），本层只定义契约：
+/// - [`accept`](ExecutionAdmission::accept) 有界受理一条异步任务，合格返回 [`Receipt`]（→ 202）；
+///   过载／非法即拒，绝不创建虚假 ACCEPTED。
+/// - [`status`](ExecutionAdmission::status) 回读真实执行状态投影。
+/// - [`cancel`](ExecutionAdmission::cancel) 按合法迁移取消并回读新状态。
+pub trait ExecutionAdmission: Send + Sync {
+    /// 有界受理一条异步执行。
+    fn accept(&self, command: &AdmissionCommand) -> Result<Receipt, AdmissionError>;
+
+    /// 回读一条执行的真实状态投影（§5）。
+    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError>;
+
+    /// 取消一条执行并回读取消后的状态（§4）。
+    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError>;
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+    use std::sync::Arc;
 
     fn limits() -> BudgetLimits {
         BudgetLimits {
@@ -245,13 +356,21 @@ mod tests {
 
     #[test]
     fn idle_admits_execution() {
-        let decision = admit(&limits(), &BudgetUsage::default(), &AdmissionRequest::execution("t1", 512));
+        let decision = admit(
+            &limits(),
+            &BudgetUsage::default(),
+            &AdmissionRequest::execution("t1", 512),
+        );
         assert_eq!(decision, AdmissionDecision::Admitted);
     }
 
     #[test]
     fn oversize_payload_rejected_before_any_other_budget() {
-        let decision = admit(&limits(), &BudgetUsage::default(), &AdmissionRequest::execution("t1", 2048));
+        let decision = admit(
+            &limits(),
+            &BudgetUsage::default(),
+            &AdmissionRequest::execution("t1", 2048),
+        );
         assert_eq!(
             decision,
             AdmissionDecision::Rejected(Rejection {
@@ -360,5 +479,49 @@ mod tests {
             ..limits()
         };
         assert!(!bad.is_well_formed());
+    }
+
+    #[test]
+    fn admission_port_is_object_safe() {
+        // 锁死 ExecutionAdmission 可作为 `Arc<dyn ExecutionAdmission>` 被三协议共享。
+        struct Probe;
+        impl ExecutionAdmission for Probe {
+            fn accept(&self, _command: &AdmissionCommand) -> Result<Receipt, AdmissionError> {
+                Err(AdmissionError::new(
+                    AdmissionErrorKind::Overloaded,
+                    "saturated",
+                ))
+            }
+            fn status(&self, _execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+                Err(AdmissionError::new(AdmissionErrorKind::NotFound, "absent"))
+            }
+            fn cancel(&self, _execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+                Err(AdmissionError::new(
+                    AdmissionErrorKind::RejectedState,
+                    "settled",
+                ))
+            }
+        }
+        let port: Arc<dyn ExecutionAdmission> = Arc::new(Probe);
+        let command = AdmissionCommand {
+            capability_id: "generation.run".into(),
+            capability_version: "1.0.0".into(),
+            tenant: "acme".into(),
+            actor_id: "a".into(),
+            workspace_id: "w".into(),
+            correlation_id: "c".into(),
+            idempotency_key: None,
+            input: serde_json::json!({"n": 1}),
+        };
+        let err = port.accept(&command).expect_err("Probe 恒拒");
+        assert_eq!(err.kind, AdmissionErrorKind::Overloaded);
+        assert_eq!(
+            port.status("missing").unwrap_err().kind,
+            AdmissionErrorKind::NotFound
+        );
+        assert_eq!(
+            port.cancel("settled").unwrap_err().kind,
+            AdmissionErrorKind::RejectedState
+        );
     }
 }

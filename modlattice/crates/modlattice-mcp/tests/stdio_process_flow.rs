@@ -1,0 +1,241 @@
+//! B08 §7：真实 MCP 子进程经 stdio 完成 initialize／tools／call，与 REST／CLI 回读同一事实。
+//!
+//! 本测试以「spawn-self」方式启动自身为子进程：子进程在真实 stdin/stdout 管道上
+//! 运行 [`modlattice_mcp::protocol::transport::run_stdio`]（rmcp 承载的 stdio 服务，
+//! 非手写 JSON-RPC），父进程充当 MCP 客户端按行发送换行分隔的 JSON-RPC，回读并断言：
+//! - initialize 完成握手；
+//! - tools/list 列出宿主注入的异步受理元工具（execution.accept／status／cancel）；
+//! - tools/call execution.accept 返回 202 语义的 ACCEPTED 回执；
+//! - tools/call execution.status 回读同一条执行的真实状态。
+//!
+//! 异步受理入口是与 REST／CLI **共享的中立契约** [`ExecutionAdmission`]；此处以进程内
+//! 桩实现注入（MCP 适配器不得依赖 runtime，见架构禁令），验证的是传输与协议接线本身。
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use modlattice_adapter_common::execution_bridge::{
+    AdmissionCommand, AdmissionError, AdmissionErrorKind, AdmissionStatus, ExecutionAdmission,
+    Receipt,
+};
+use modlattice_capability::{
+    CapabilityExecutionRequest, CapabilityExecutionResult, CapabilityExecutor, CapabilityResult,
+};
+use modlattice_kernel::ExecutionContext;
+use modlattice_mcp::protocol::transport::run_stdio;
+use modlattice_mcp::{McpGateway, McpIdentityResolver, ToolRegistry};
+
+/// 子进程识别变量：置位后本测试二进制充当 stdio MCP 服务器。
+const CHILD_ENV: &str = "MLT_MCP_STDIO_CHILD";
+/// 子进程需被 libtest 精确选中的测试名。
+const CHILD_TEST: &str = "stdio_child_server_entry";
+
+/// 进程内桩受理入口：保存执行状态，验证 accept→ACCEPTED、status 回读、cancel 迁移。
+#[derive(Default)]
+struct StubAdmission {
+    store: Mutex<HashMap<String, String>>,
+}
+
+impl StubAdmission {
+    fn snapshot(id: &str, status: &str, error_code: Option<&str>) -> AdmissionStatus {
+        AdmissionStatus {
+            execution_id: id.to_string(),
+            status: status.to_string(),
+            capability_id: "generation.run".to_string(),
+            capability_version: "1.0.0".to_string(),
+            correlation_id: "corr-test".to_string(),
+            parent_execution_id: None,
+            input_digest: Some("sha256:input".to_string()),
+            output_digest: None,
+            error_code: error_code.map(str::to_string),
+        }
+    }
+}
+
+impl ExecutionAdmission for StubAdmission {
+    fn accept(&self, command: &AdmissionCommand) -> Result<Receipt, AdmissionError> {
+        let mut store = self.store.lock().unwrap();
+        let id = format!("exec-{}", store.len() + 1);
+        store.insert(id.clone(), "ACCEPTED".to_string());
+        Ok(Receipt {
+            execution_id: id.clone(),
+            status: "ACCEPTED".to_string(),
+            capability_id: command.capability_id.clone(),
+            tenant: command.tenant.clone(),
+            input_ref: format!("mem://{id}"),
+            input_digest: "sha256:input".to_string(),
+        })
+    }
+
+    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+        let store = self.store.lock().unwrap();
+        let status = store
+            .get(execution_id)
+            .ok_or_else(|| AdmissionError::new(AdmissionErrorKind::NotFound, "absent"))?;
+        Ok(Self::snapshot(execution_id, status, None))
+    }
+
+    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+        let mut store = self.store.lock().unwrap();
+        let entry = store
+            .get_mut(execution_id)
+            .ok_or_else(|| AdmissionError::new(AdmissionErrorKind::NotFound, "absent"))?;
+        *entry = "REJECTED".to_string();
+        Ok(Self::snapshot(
+            execution_id,
+            "REJECTED",
+            Some("EXECUTION_CANCELLED_BEFORE_START"),
+        ))
+    }
+}
+
+/// 未启动传输不应被调用的执行器占位。
+struct NoopExecutor;
+
+impl CapabilityExecutor for NoopExecutor {
+    fn execute(
+        &self,
+        _context: &ExecutionContext,
+        _request: &CapabilityExecutionRequest,
+    ) -> CapabilityResult<CapabilityExecutionResult> {
+        panic!("stdio 传输测试不应触发同步业务执行")
+    }
+}
+
+fn build_gateway() -> McpGateway {
+    McpGateway::new(
+        Arc::new(ToolRegistry::from_descriptors(vec![])),
+        Arc::new(modlattice_application::CapabilityExecutionService::new(
+            Arc::new(NoopExecutor),
+        )),
+        McpIdentityResolver::new(),
+    )
+    .with_admission(Arc::new(StubAdmission::default()))
+}
+
+/// 子进程入口：作为 libtest 选中的测试运行；仅当环境标记存在时才真正服务。
+///
+/// 正常测试套件运行时环境未置位，本函数直接返回（no-op），不产生副作用。
+#[test]
+fn stdio_child_server_entry() {
+    if std::env::var(CHILD_ENV).is_err() {
+        return;
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    // 真实 stdio 服务：绑定进程 stdin/stdout，直到 EOF 关闭。
+    let _ = runtime.block_on(run_stdio(build_gateway()));
+}
+
+/// 从子进程 stdout 读取下一行 JSON-RPC（跳过 libtest 横幅等非 JSON 噪声）。
+fn read_json_line(reader: &mut BufReader<std::process::ChildStdout>) -> serde_json::Value {
+    loop {
+        let mut line = String::new();
+        let read = reader.read_line(&mut line).unwrap();
+        assert_ne!(read, 0, "子进程在返回预期响应前提前关闭了 stdout");
+        let trimmed = line.trim();
+        if trimmed.is_empty() || !trimmed.starts_with('{') {
+            continue;
+        }
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            return value;
+        }
+    }
+}
+
+#[test]
+fn stdio_subprocess_initialize_tools_and_call_share_admission() {
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new(&exe)
+        .arg("--exact")
+        .arg(CHILD_TEST)
+        .env(CHILD_ENV, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("应能 spawn MCP stdio 子进程");
+
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut writer = stdin;
+    let mut reader = BufReader::new(stdout);
+
+    let mut send = |payload: &str| {
+        writer.write_all(payload.as_bytes()).unwrap();
+        writer.write_all(b"\n").unwrap();
+        writer.flush().unwrap();
+    };
+
+    // 1. initialize
+    send(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}"#,
+    );
+    let init = read_json_line(&mut reader);
+    assert_eq!(init["id"], 1, "initialize 应回显请求 id");
+    assert!(
+        init["result"]["protocolVersion"].is_string(),
+        "initialize 应协商协议版本: {init}"
+    );
+
+    // 2. initialized 通知
+    send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+
+    // 3. tools/list — 应含异步受理元工具
+    send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
+    let tools = read_json_line(&mut reader);
+    assert_eq!(tools["id"], 2);
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"execution.accept"),
+        "tools/list 缺 execution.accept: {names:?}"
+    );
+    assert!(
+        names.contains(&"execution.status"),
+        "tools/list 缺 execution.status"
+    );
+    assert!(
+        names.contains(&"execution.cancel"),
+        "tools/list 缺 execution.cancel"
+    );
+
+    // 4. tools/call execution.accept → ACCEPTED 回执
+    send(
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execution.accept","arguments":{"capability_id":"generation.run","capability_version":"1.0.0","input":{"n":1}}}}"#,
+    );
+    let accepted = read_json_line(&mut reader);
+    assert_eq!(accepted["id"], 3);
+    let sc = &accepted["result"]["structuredContent"];
+    assert_eq!(
+        sc["status"], "ACCEPTED",
+        "accept 应返回 ACCEPTED: {accepted}"
+    );
+    let execution_id = sc["execution_id"].as_str().unwrap().to_string();
+    assert!(!execution_id.is_empty());
+
+    // 5. tools/call execution.status → 回读同一事实
+    let status_call = format!(
+        r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"execution.status","arguments":{{"execution_id":"{execution_id}"}}}}}}"#
+    );
+    send(&status_call);
+    let status = read_json_line(&mut reader);
+    assert_eq!(status["id"], 4);
+    let status_sc = &status["result"]["structuredContent"];
+    assert_eq!(status_sc["execution_id"], execution_id.as_str());
+    assert_eq!(
+        status_sc["status"], "ACCEPTED",
+        "status 应回读同一执行: {status}"
+    );
+
+    // 关闭 stdin → 子进程 EOF 正常退出。
+    drop(writer);
+    let _ = child.wait();
+}

@@ -18,6 +18,13 @@ pub struct Cli {
     #[arg(long, short = 'q', global = true)]
     pub quiet: bool,
 
+    /// 宿主 REST 服务基址（B08 §6：CLI 作为真实 HTTP 客户端调用平台服务）。
+    ///
+    /// 未提供（也未设 `MODLATTICE_URL`）时，业务命令因无可达宿主按错误模型
+    /// 返回 `RESOURCE_UNAVAILABLE`（退出码 10），绝不伪造成功。
+    #[arg(long, env = "MODLATTICE_URL", global = true)]
+    pub base_url: Option<String>,
+
     /// 子命令。
     #[command(subcommand)]
     pub command: Commands,
@@ -255,6 +262,21 @@ pub struct ExecutionArgs {
 pub enum ExecutionAction {
     /// 列出执行记录。
     List,
+    /// 提交能力执行（B08 §6：经共享可信入口异步受理，返回 202 回执）。
+    Run {
+        /// 能力 ID。
+        #[arg(long)]
+        capability: String,
+        /// 能力版本（非法版本不得成功退出，B08 §6）。
+        #[arg(long, default_value = "1.0.0")]
+        version: String,
+        /// JSON 输入载荷（内联字符串，默认 `{}`）。
+        #[arg(long, default_value = "{}")]
+        input: String,
+        /// 幂等键（可选，缺失时由服务端生成）。
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
     /// 检查执行详情。
     Inspect {
         /// 执行 ID。

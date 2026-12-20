@@ -227,6 +227,32 @@ impl DispatchRepository for SqliteStore {
             .map_err(map_sql)?;
         Ok(changed)
     }
+
+    fn cancel(&self, execution_id: ExecutionId) -> RepositoryResult<bool> {
+        let guard = self.conn()?;
+        // 只退休尚未领取的 QUEUED；已被领取（CLAIMED）的行不能在这里取消——
+        // 那属执行状态机职责（B08 §4：RUNNING 取消走 CANCEL_REQUESTED）。
+        let changed = guard
+            .execute(
+                "UPDATE dispatch_queue SET state = 'CANCELLED' \
+                 WHERE execution_id = ?1 AND state = 'QUEUED'",
+                params![execution_id.to_text()],
+            )
+            .map_err(map_sql)?;
+        if changed == 1 {
+            return Ok(true);
+        }
+        // 未命中 QUEUED：区分「记录不存在」与「已被领取/已终结（无需再退休）」。
+        match fetch_task(&guard, execution_id)? {
+            None => Err(RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "取消时派发记录不存在",
+            )),
+            // 已领取、已完成或已取消 → 幂等返回 false（本次未退休任何排队行）。
+            Some(_) => Ok(false),
+        }
+    }
 }
 
 // B08 §2：受控内容存储保存派发任务的重启所需正文。`SqliteStore` 委托其内联的
@@ -390,6 +416,37 @@ mod tests {
         let reclaimed = store.claim_next().unwrap().expect("恢复后应能重新领取");
         assert_eq!(reclaimed.state, DispatchState::Claimed);
 
+        let _ = std::fs::remove_dir_all(store.database_path().parent().unwrap());
+    }
+
+    #[test]
+    fn cancel_retires_queued_but_not_claimed() {
+        let store = temp_store();
+        // 两条：to_claim 入队更早（会被先领取停在 CLAIMED），queued 更晚（保持 QUEUED）。
+        let mut to_claim = task("acme");
+        to_claim.enqueued_at = Timestamp::from_unix_nanos(1_700_000_000_000_000_000).unwrap();
+        let mut queued = task("acme");
+        queued.enqueued_at = Timestamp::from_unix_nanos(1_800_000_000_000_000_000).unwrap();
+        store.enqueue(&to_claim).unwrap();
+        store.enqueue(&queued).unwrap();
+        // 领取最早的一条 → 停在 CLAIMED。
+        let claimed = store.claim_next().unwrap().unwrap();
+        assert_eq!(claimed.execution_id, to_claim.execution_id);
+
+        // 取消尚未领取的 queued → 退休成功。
+        assert!(store.cancel(queued.execution_id).unwrap());
+        // 再取消同一条（已 CANCELLED）→ 幂等返回 false。
+        assert!(!store.cancel(queued.execution_id).unwrap());
+        // 取消已被领取的一条 → false（派发已接手，须走执行状态机）。
+        assert!(!store.cancel(to_claim.execution_id).unwrap());
+        // 取消不存在的记录 → NotFound。
+        let err = store
+            .cancel(ExecutionId::generate())
+            .expect_err("不存在应报 NotFound");
+        assert_eq!(err.as_str(), "NotFound");
+
+        // CANCELLED 行不会被恢复回队（只回队 CLAIMED）。
+        assert_eq!(store.requeue_claimed().unwrap(), 1);
         let _ = std::fs::remove_dir_all(store.database_path().parent().unwrap());
     }
 }

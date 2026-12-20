@@ -14,10 +14,18 @@ workspace = true
 modlattice-kernel = { path = "../modlattice-kernel" }
 modlattice-capability = { path = "../modlattice-capability" }
 modlattice-application = { path = "../modlattice-application" }
+# B08 §6／§8：与 REST／CLI 共享同一中立可信受理入口契约（宿主注入 runtime 实现）。
+modlattice-adapter-common = { path = "../modlattice-adapter-common" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # MCP 协议 SDK：仅本 crate 允许引用（ADR-016「async 仅在协议边界」+ 架构测试禁令 7）。
 # default-features = false：POC-05 实测 default 带入 17 个多余节点（chrono/base64/skill-digest）。
 rmcp = { workspace = true, features = ["server", "client", "macros", "transport-io", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
 schemars = { workspace = true }
-tokio = { workspace = true }
+# B08 §8：Remote MCP 以 rmcp StreamableHttpService（tower Service）经 axum 挂载。
+axum = { workspace = true }
+tower = { workspace = true }
+tokio = { workspace = true, features = ["net", "time", "io-util", "rt", "rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }

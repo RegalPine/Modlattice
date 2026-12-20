@@ -24,6 +24,8 @@ pub mod capability;
 pub mod config;
 pub mod dispatch;
 pub mod security_integration;
+// B09：受控进程执行与整棵进程树回收（command policy + command-group 进程组 + Local/Linux 隔离）。
+pub mod worker;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-runtime";
@@ -34,4 +36,7 @@ pub use config::{CONTENT_DIR_NAME, DB_FILE_NAME, RuntimeConfig};
 // 共享装配入口（计划 B03 §1）：宿主统一经 `CoreRuntime` 驱动 Local／Server 装配。
 pub use assembly::{CoreRuntime, RepositorySet, security_authorizer};
 // B08 §1／§4：有界受理与持久派发入口（Dispatcher 复用 execution_id 走异步生命周期）。
-pub use dispatch::{AcceptCommand, DispatchError, DispatchedTask, Dispatcher};
+pub use dispatch::{
+    AcceptCommand, CANCEL_BEFORE_EXECUTION_CODE, DispatchError, DispatchedTask, Dispatcher,
+    DispatcherAdmission, ExecutionSnapshot,
+};

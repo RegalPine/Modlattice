@@ -17,10 +17,22 @@ modlattice-runtime = { path = "../modlattice-runtime" }
 modlattice-storage-sqlite = { path = "../modlattice-storage-sqlite" }
 modlattice-capability = { path = "../modlattice-capability" }
 modlattice-application = { path = "../modlattice-application" }
+# B08 §291：宿主实现中立端口，转调真实 traceability／security（HOSTS 层可依赖二者）。
+modlattice-repository = { path = "../modlattice-repository" }
+modlattice-traceability = { path = "../modlattice-traceability" }
+modlattice-security = { path = "../modlattice-security" }
 modlattice-adapter-common = { path = "../modlattice-adapter-common" }
 modlattice-rest = { path = "../modlattice-rest" }
 modlattice-cli = { path = "../modlattice-cli" }
+# B08 §8／§9：宿主挂载 Remote MCP Streamable HTTP 与 stdio 子命令，复用同一可信入口。
+modlattice-mcp = { path = "../modlattice-mcp" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["net", "time"] }
 axum = { workspace = true }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "blocking"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# 测试构造合法 Requirement 规格 JSON（HOSTS 层可依赖 DOMAIN）。
+modlattice-requirement = { path = "../modlattice-requirement" }

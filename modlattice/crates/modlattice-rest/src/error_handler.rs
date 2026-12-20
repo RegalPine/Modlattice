@@ -124,6 +124,23 @@ impl From<DomainError> for RestError {
     }
 }
 
+impl From<modlattice_adapter_common::execution_bridge::AdmissionError> for RestError {
+    /// 把中立受理错误映射为带稳定码的 HTTP 错误（复用 17 码→状态码表）。
+    fn from(err: modlattice_adapter_common::execution_bridge::AdmissionError) -> Self {
+        use modlattice_adapter_common::execution_bridge::AdmissionErrorKind as K;
+        use modlattice_capability::CapabilityErrorKind as C;
+        let kind = match err.kind {
+            // 过载可重试：归依赖不可用（503），与未装配同状态码但携真实原因。
+            K::Overloaded => C::DependencyUnavailable,
+            K::NotFound => C::CapabilityNotFound,
+            K::InvalidIdentity | K::InvalidInput => C::InvalidInput,
+            K::RejectedState => C::RevisionConflict,
+            K::Storage => C::InternalError,
+        };
+        Self::Capability(CapabilityError::new(kind, err.message))
+    }
+}
+
 impl From<axum::extract::rejection::JsonRejection> for RestError {
     fn from(rejection: axum::extract::rejection::JsonRejection) -> Self {
         Self::BadRequest(rejection.body_text())

@@ -35,6 +35,8 @@ pub enum DispatchState {
     Claimed,
     /// 对应执行已进入终态，队列位终结。
     Completed,
+    /// 派发前被取消（B08 §4）：尚未领取的 QUEUED 位退休，Dispatcher 不会再把它推进。
+    Cancelled,
 }
 
 impl DispatchState {
@@ -45,6 +47,7 @@ impl DispatchState {
             Self::Queued => "QUEUED",
             Self::Claimed => "CLAIMED",
             Self::Completed => "COMPLETED",
+            Self::Cancelled => "CANCELLED",
         }
     }
 
@@ -54,18 +57,26 @@ impl DispatchState {
             "QUEUED" => Some(Self::Queued),
             "CLAIMED" => Some(Self::Claimed),
             "COMPLETED" => Some(Self::Completed),
+            "CANCELLED" => Some(Self::Cancelled),
             _ => None,
         }
     }
 
     /// 是否为「尚未完成」的队列位（QUEUED / CLAIMED）——恢复与在飞统计共用。
+    ///
+    /// 取消（CANCELLED）与完成（COMPLETED）都不再占用在飞预算，也不参与领取/回队。
     #[must_use]
     pub fn is_outstanding(self) -> bool {
         matches!(self, Self::Queued | Self::Claimed)
     }
 
     /// 词表，供测试锁死未增删。
-    pub const ALL: [DispatchState; 3] = [Self::Queued, Self::Claimed, Self::Completed];
+    pub const ALL: [DispatchState; 4] = [
+        Self::Queued,
+        Self::Claimed,
+        Self::Completed,
+        Self::Cancelled,
+    ];
 }
 
 /// 一条持久受理任务（异步入口在身份／载荷／admission 合格后写入）。
@@ -119,6 +130,13 @@ pub trait DispatchRepository: Send + Sync {
 
     /// 恢复动作：把所有 CLAIMED 重新置为 QUEUED，返回回队条数（供重启后重新领取）。
     fn requeue_claimed(&self) -> RepositoryResult<usize>;
+
+    /// 派发前取消（B08 §4）：把尚未领取的 QUEUED 位置为 CANCELLED，返回是否真正退休了一行。
+    ///
+    /// 只有 QUEUED→CANCELLED 才返回 `true`；若该行已被 Dispatcher 领取（CLAIMED）或已
+    /// 完成/取消，返回 `false`——调用方据此知道「任务已进入执行，取消须走执行状态机」。
+    /// 记录不存在返回 `NotFound`。取消是终局动作，绝不重新回队（与恢复区分）。
+    fn cancel(&self, execution_id: ExecutionId) -> RepositoryResult<bool>;
 }
 
 #[cfg(test)]
@@ -167,6 +185,9 @@ mod tests {
             }
             fn requeue_claimed(&self) -> RepositoryResult<usize> {
                 Ok(0)
+            }
+            fn cancel(&self, _id: ExecutionId) -> RepositoryResult<bool> {
+                Ok(false)
             }
         }
         let repo: &dyn DispatchRepository = &Probe;

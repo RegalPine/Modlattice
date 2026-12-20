@@ -1,0 +1,187 @@
+//! B08 §308：真实 CLI 子进程与 REST 请求经**同一宿主可信入口**完成相同操作并回读同一事实。
+//!
+//! 与 `rest_genuine_flow.rs`（REST 侧自证）互补，本测试证明 CLI 已按 §6／§300
+//! 接入真实应用服务：
+//! - `modlattice execution run` 子进程 POST `/executions` 得 **202 回执**（真实受理），
+//!   随后**直接 REST** `GET /executions/{id}` 回读到同一 `execution_id`／能力／关联链；
+//! - 再经 `modlattice execution inspect` 子进程回读同一事实（三协议同一入口，§5）；
+//! - `modlattice execution cancel` 子进程落「执行前取消」（§4），REST 回读为 `REJECTED`；
+//! - 未接线的业务端点（如 `model inspect`）经真实宿主仍回 503 → CLI 非零退出（§300）。
+//!
+//! 服务器运行在**独立线程 + 专用 runtime** 上，测试主体用阻塞式 `reqwest` 与
+//! `std::process` 驱动，避免单线程 tokio 被阻塞导致服务停摆。
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::net::SocketAddr;
+use std::process::Command;
+
+use modlattice_local::assembly::{LocalAssemblyConfig, LocalInstance};
+use modlattice_rest::routes::build_router_with_state;
+
+/// 唯一临时目录（进程内序号 + PID 防冲突）。
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::SeqCst);
+    let path = std::env::temp_dir().join(format!(
+        "modlattice-local-cli-parity-{tag}-{n}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+/// 在独立线程 + 专用 runtime 上起真实 axum 服务，返回监听地址。
+fn spawn_server(instance: &LocalInstance) -> SocketAddr {
+    let std_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    std_listener.set_nonblocking(true).unwrap();
+    let addr = std_listener.local_addr().unwrap();
+    let router = build_router_with_state(instance.rest_app_state());
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(std_listener).unwrap();
+            axum::serve(listener, router).await.unwrap();
+        });
+    });
+    addr
+}
+
+/// 解析同工作区构建出的 `modlattice` CLI 二进制路径。
+///
+/// `CARGO_BIN_EXE_<name>` 仅对**本包自带** bin 测试可见，跨包不可用；
+/// 故从当前测试可执行文件反推 `target/<profile>/modlattice`（门禁以
+/// `cargo test --workspace` 先构建全部 bin）。
+fn cli_binary() -> std::path::PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let profile_dir = exe
+        .ancestors()
+        .nth(2)
+        .expect("deps 上层 target/<profile> 目录");
+    let unix = profile_dir.join("modlattice");
+    if unix.exists() {
+        return unix;
+    }
+    profile_dir.join("modlattice.exe")
+}
+
+/// 运行 CLI 子进程，返回 (退出码, stdout JSON, stderr JSON)。
+fn run_cli(
+    base: &SocketAddr,
+    args: &[&str],
+) -> (Option<i32>, serde_json::Value, serde_json::Value) {
+    let output = Command::new(cli_binary())
+        .args(["--output", "json", "--base-url", &format!("http://{base}")])
+        .args(args)
+        .output()
+        .unwrap();
+    let parse = |bytes: &[u8]| -> serde_json::Value {
+        if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(bytes).unwrap_or(serde_json::Value::Null)
+        }
+    };
+    (
+        output.status.code(),
+        parse(&output.stdout),
+        parse(&output.stderr),
+    )
+}
+
+#[test]
+fn cli_and_rest_observe_the_same_execution() {
+    let dir = temp_dir("execution");
+    let config = LocalAssemblyConfig {
+        data_dir: dir.clone(),
+        rest_listen_addr: Some("127.0.0.1".to_string()),
+        rest_port: Some(0),
+    };
+    let instance = LocalInstance::assemble(&config).unwrap();
+    let addr = spawn_server(&instance);
+    let client = reqwest::blocking::Client::new();
+
+    // 1. CLI 子进程提交执行 → 真实 202 受理回执（同 REST execute_capability）。
+    let (code, stdout, stderr) = run_cli(
+        &addr,
+        &[
+            "execution",
+            "run",
+            "--capability",
+            "generation.run",
+            "--version",
+            "1.0.0",
+            "--input",
+            "{\"target\":\"app\"}",
+        ],
+    );
+    assert_eq!(code, Some(0), "真实受理应成功退出，stderr={stderr}");
+    let execution_id = stdout["execution_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("CLI 应回显真实 execution_id，stdout={stdout}"))
+        .to_string();
+    assert!(!execution_id.is_empty());
+    assert_eq!(stdout["status"], "ACCEPTED");
+
+    // 2. 直接 REST 回读同一事实（跨协议同一持久记录）。
+    let rest: serde_json::Value = client
+        .get(format!("http://{addr}/api/v1/executions/{execution_id}"))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    assert_eq!(
+        rest["data"]["execution_id"], execution_id,
+        "REST 应回读同一执行"
+    );
+    assert_eq!(rest["data"]["capability_id"], "generation.run");
+    assert_eq!(rest["data"]["status"], "ACCEPTED");
+
+    // 3. CLI inspect 回读同一 execution_id（§5：三协议状态/身份一致）。
+    let (code, inspect, _) = run_cli(&addr, &["execution", "inspect", &execution_id]);
+    assert_eq!(code, Some(0));
+    assert_eq!(inspect["execution_id"], execution_id);
+    assert_eq!(inspect["capability_id"], "generation.run");
+
+    // 4. CLI 取消 → 派发前按合法迁移落 REJECTED（§4），REST 回读一致。
+    let (code, cancelled, _) = run_cli(&addr, &["execution", "cancel", &execution_id]);
+    assert_eq!(code, Some(0), "取消应成功，code={code:?}");
+    assert_eq!(cancelled["status"], "REJECTED");
+    let rest: serde_json::Value = client
+        .get(format!("http://{addr}/api/v1/executions/{execution_id}"))
+        .send()
+        .unwrap()
+        .json()
+        .unwrap();
+    assert_eq!(
+        rest["data"]["status"], "REJECTED",
+        "REST 回读取消后状态一致"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_business_command_against_unwired_service_is_not_success() {
+    let dir = temp_dir("unwired");
+    let config = LocalAssemblyConfig {
+        data_dir: dir.clone(),
+        rest_listen_addr: Some("127.0.0.1".to_string()),
+        rest_port: Some(0),
+    };
+    let instance = LocalInstance::assemble(&config).unwrap();
+    let addr = spawn_server(&instance);
+
+    // model 读侧尚未接真实仓储（B10/B11）→ 真实宿主回 503，CLI 非零且不打印成功负载。
+    let (code, stdout, stderr) = run_cli(&addr, &["model", "inspect", "m-1"]);
+    assert_eq!(code, Some(10), "未接线端点不得成功退出");
+    assert!(stdout.is_null(), "失败时 stdout 应为空：{stdout}");
+    assert_eq!(stderr["error_code"], "RESOURCE_UNAVAILABLE");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

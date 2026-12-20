@@ -16,5 +16,8 @@ poc/**/target/
 # 阶段0 PoC 运行输出（保留 results 作为证据，忽略临时产物）
 poc/**/tmp/
 *.db-journal
+
+# 本地验收环境（PG17 pgserver 便携二进制 + venv + 数据目录），非交付产物
+.localtest/
 *.sqlite-wal
 *.sqlite-shm

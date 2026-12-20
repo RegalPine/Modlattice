@@ -4,26 +4,119 @@
 
 use axum::Router;
 use axum::routing::{get, post};
+use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
-use crate::controllers::{executions, generations, models, projects, prototypes, schemas};
+use modlattice_adapter_common::execution_bridge::ExecutionAdmission;
+use modlattice_adapter_common::ports::{ApprovalPort, AuthPort, TracePort};
+use modlattice_application::{CapabilityExecutionService, RequirementStore};
+
+use crate::controllers::{
+    approvals, auth, baselines, executions, generations, models, projects, prototypes,
+    requirements, schemas, traces,
+};
 
 /// 应用共享状态（供 Local/Server Edition 装配时注入依赖）。
 ///
-/// 骨架阶段仅包含占位字段；后续接入 `CapabilityExecutionService` 等。
+/// B08 §6：`AppState` 持有**真实应用服务**与三协议共享的可信入口，
+/// 而非在各适配器里复制业务规则：
+/// - [`ExecutionAdmission`]：有界受理与持久派发（异步执行主链路）。
+/// - [`CapabilityExecutionService`]：同步能力执行（requirement/baseline 等资源写入）。
+/// - [`TracePort`]／[`ApprovalPort`]／[`AuthPort`]：由宿主注入、转调真实
+///   traceability／security 服务的中立查询端口。
+///
+/// 骨架（未注入）时对应端点一律回 503 而非伪成功。
 #[derive(Clone, Default)]
 pub struct AppState {
-    /// 保留字段：未来注入 `Arc<dyn CapabilityExecutor>`。
-    _placeholder: (),
+    /// 有界受理与持久派发的共享可信入口（None 表示尚未装配）。
+    admission: Option<Arc<dyn ExecutionAdmission>>,
+    /// 同步能力执行入口（None 表示尚未装配）。
+    execution: Option<Arc<CapabilityExecutionService>>,
+    /// 需求资产仓储读用例（供 GET 真实回读落库产物；None 表示尚未装配）。
+    requirement_store: Option<Arc<RequirementStore>>,
+    /// 追溯查询端口（None 表示尚未装配）。
+    traces: Option<Arc<dyn TracePort>>,
+    /// 审批端口（None 表示尚未装配）。
+    approvals: Option<Arc<dyn ApprovalPort>>,
+    /// 认证端口（None 表示尚未装配）。
+    auth: Option<Arc<dyn AuthPort>>,
 }
 
 impl AppState {
-    /// 构造默认状态。
+    /// 构造未装配状态（所有业务端点回 503）。
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 注入真实受理入口（Local/Server 宿主装配时使用）。
+    #[must_use]
+    pub fn with_admission(admission: Arc<dyn ExecutionAdmission>) -> Self {
+        Self {
+            admission: Some(admission),
+            ..Self::default()
+        }
+    }
+
+    /// 注入真实同步能力执行入口与需求仓储读用例（供 Local/Server 宿主装配时使用）。
+    #[must_use]
+    pub fn with_execution(
+        mut self,
+        execution: Arc<CapabilityExecutionService>,
+        requirement_store: Arc<RequirementStore>,
+    ) -> Self {
+        self.execution = Some(execution);
+        self.requirement_store = Some(requirement_store);
+        self
+    }
+
+    /// 注入中立查询／认证端口（宿主转调真实服务）。
+    ///
+    /// 审批端口 [`ApprovalPort`] 暂不注入（Local 无跨进程审批来源），
+    /// 对应端点诚实回 503（§291／§304）。
+    #[must_use]
+    pub fn with_governance(mut self, traces: Arc<dyn TracePort>, auth: Arc<dyn AuthPort>) -> Self {
+        self.traces = Some(traces);
+        self.auth = Some(auth);
+        self
+    }
+
+    /// 取受理入口；未装配即 `None`（handler 据此回 503）。
+    #[must_use]
+    pub fn admission(&self) -> Option<&Arc<dyn ExecutionAdmission>> {
+        self.admission.as_ref()
+    }
+
+    /// 取同步能力执行入口。
+    #[must_use]
+    pub fn execution(&self) -> Option<&Arc<CapabilityExecutionService>> {
+        self.execution.as_ref()
+    }
+
+    /// 取需求资产仓储读用例（GET 真实回读）。
+    #[must_use]
+    pub fn requirement_store(&self) -> Option<&Arc<RequirementStore>> {
+        self.requirement_store.as_ref()
+    }
+
+    /// 取追溯查询端口。
+    #[must_use]
+    pub fn traces(&self) -> Option<&Arc<dyn TracePort>> {
+        self.traces.as_ref()
+    }
+
+    /// 取审批端口。
+    #[must_use]
+    pub fn approvals(&self) -> Option<&Arc<dyn ApprovalPort>> {
+        self.approvals.as_ref()
+    }
+
+    /// 取认证端口。
+    #[must_use]
+    pub fn auth(&self) -> Option<&Arc<dyn AuthPort>> {
+        self.auth.as_ref()
     }
 }
 
@@ -71,7 +164,33 @@ pub fn build_router_with_state(state: AppState) -> Router {
         // ── 项目域 ──
         .route("/projects", get(projects::list_projects))
         .route("/projects/{id}", get(projects::get_project))
-        .route("/projects/{id}/sync", post(projects::sync_project));
+        .route("/projects/{id}/sync", post(projects::sync_project))
+        // ── 需求域（B08 §291：经共享能力执行入口驱动真实 P0 工作流）──
+        .route(
+            "/requirements/models",
+            post(requirements::create_requirement),
+        )
+        .route(
+            "/requirements/models/{id}",
+            get(requirements::read_requirement),
+        )
+        .route("/requirements/sources", post(requirements::import_source))
+        // ── 基线域 ──
+        .route("/baselines/model", post(baselines::create_model_baseline))
+        .route(
+            "/baselines/requirement",
+            post(baselines::freeze_requirement_baseline),
+        )
+        // ── 追溯域（经中立端口转调 traceability）──
+        .route("/traces/{id}", get(traces::trace_requirement_to_artifact))
+        .route("/traces/coverage", get(traces::coverage))
+        // ── 审批域 ──
+        .route("/approvals", get(approvals::list_approvals))
+        .route("/approvals/{id}/decision", post(approvals::decide))
+        // ── 认证域 ──
+        .route("/auth/sessions", post(auth::create_session))
+        .route("/auth/verify", get(auth::verify))
+        .route("/auth/sessions/{id}", axum::routing::delete(auth::revoke));
 
     // 版本前缀 /api/v1
     let app = Router::new().nest("/api/v1", api_v1);

@@ -16,6 +16,7 @@
 //! 不实现领域业务规则（经 `CapabilityExecutor` 统一执行，ARCH-014 §2.2）；
 //! Controller 不包含领域逻辑（ARCH-014 §4.2）；async 仅限本 crate（ADR-016）。
 
+pub mod capability_bridge;
 pub mod controllers;
 pub mod error_handler;
 pub mod pagination;

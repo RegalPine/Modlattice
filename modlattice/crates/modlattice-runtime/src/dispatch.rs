@@ -23,9 +23,10 @@
 use std::sync::Arc;
 
 use modlattice_adapter_common::execution_bridge::{
-    AdmissionDecision, AdmissionRequest, BudgetLimits, BudgetUsage, Receipt, Rejection, admit,
+    AdmissionCommand, AdmissionDecision, AdmissionError, AdmissionErrorKind, AdmissionRequest,
+    AdmissionStatus, BudgetLimits, BudgetUsage, ExecutionAdmission, Receipt, Rejection, admit,
 };
-use modlattice_capability::ExecutionStatus;
+use modlattice_capability::{ExecutionFinalization, ExecutionStatus};
 use modlattice_kernel::{
     ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, TenantId, Timestamp,
     WorkspaceId,
@@ -129,6 +130,10 @@ pub struct Dispatcher {
     dispatch: Arc<dyn DispatchRepository>,
     content: Arc<dyn ContentStore>,
     limits: BudgetLimits,
+    /// B09 §4：在飞进程登记表。持有后 `cancel` 对 RUNNING 执行不只是推进状态，还会向真正
+    /// 跑着的进程组发取消信号（`run_approved` 轮询到即 SIGKILL 整组并 `wait` 回收）。
+    /// 缺省 `None`（纯状态机派发），保持 B08 既有装配不变。
+    running: Option<Arc<crate::worker::RunningProcesses>>,
 }
 
 impl Dispatcher {
@@ -145,7 +150,18 @@ impl Dispatcher {
             dispatch,
             content,
             limits,
+            running: None,
         }
+    }
+
+    /// 绑定在飞进程登记表：让 [`Self::cancel`] 对 RUNNING 执行真正打断进程组（B09 §4）。
+    #[must_use]
+    pub fn with_running_processes(
+        mut self,
+        registry: Arc<crate::worker::RunningProcesses>,
+    ) -> Self {
+        self.running = Some(registry);
+        self
     }
 
     /// 当前预算配置（协议层展示与自检）。
@@ -178,9 +194,10 @@ impl Dispatcher {
             return Err(DispatchError::NotWellFormed);
         }
         // 载荷预算：以 canonical 序列化后的真实字节数计量（表达差异不影响计数）。
-        let body = modlattice_kernel::canonical::serialize(&command.input)
-            .map_err(|error| DispatchError::Repository(RepositoryError::serialization(error.message)))?;
-        let payload_bytes = body.as_bytes().len();
+        let body = modlattice_kernel::canonical::serialize(&command.input).map_err(|error| {
+            DispatchError::Repository(RepositoryError::serialization(error.message))
+        })?;
+        let payload_bytes = body.len();
 
         let usage = self.usage_snapshot(&command.tenant_id)?;
         let request = AdmissionRequest::execution(command.tenant_id.as_str(), payload_bytes);
@@ -270,10 +287,16 @@ impl Dispatcher {
         })?;
 
         // 复用受理身份逐步 CAS；任一步非法迁移都会由仓储层返回 Conflict。
-        self.executions
-            .advance_status(task.execution_id, ExecutionStatus::Accepted, ExecutionStatus::Pending)?;
-        self.executions
-            .advance_status(task.execution_id, ExecutionStatus::Pending, ExecutionStatus::Authorized)?;
+        self.executions.advance_status(
+            task.execution_id,
+            ExecutionStatus::Accepted,
+            ExecutionStatus::Pending,
+        )?;
+        self.executions.advance_status(
+            task.execution_id,
+            ExecutionStatus::Pending,
+            ExecutionStatus::Authorized,
+        )?;
         self.executions.advance_status(
             task.execution_id,
             ExecutionStatus::Authorized,
@@ -298,6 +321,380 @@ impl Dispatcher {
     /// 列出尚未完成派发的受理任务（重启回读入口）。
     pub fn pending(&self) -> RepositoryResult<Vec<DispatchTask>> {
         self.dispatch.list_queued()
+    }
+
+    /// 查询一条执行的真实状态投影（B08 §5）：从权威 `executions` 回读，
+    /// 返回与 REST／CLI／MCP 一致的状态、关联链、父子与产物引用（摘要）。
+    pub fn status(&self, execution_id: ExecutionId) -> Result<ExecutionSnapshot, RepositoryError> {
+        let record = self.executions.get(execution_id)?.ok_or_else(|| {
+            RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "执行记录不存在，无法回读状态",
+            )
+        })?;
+        Ok(ExecutionSnapshot::from_record(&record))
+    }
+
+    /// 取消一条受理／执行中的任务（B08 §4）：按合法迁移映射，绝不强行覆盖终态，
+    /// 竞争由 CAS 决定。
+    ///
+    /// - **派发前取消**（ACCEPTED／PENDING／AUTHORIZED）：先退休尚未领取的 QUEUED 队列位，
+    ///   再按合法迁移落到 REJECTED（记录「执行前取消」）——ARCH-014 §8.1 无
+    ///   `PENDING→CANCELLED` 边，故不得伪造 CANCELLED。
+    /// - **运行中取消**（RUNNING）：进入 CANCEL_REQUESTED；只有 B09 确认进程树结束才 CANCELLED。
+    /// - 已在取消流程或已被拒绝／已取消 → 幂等返回当前态。
+    /// - 其余终态（SUCCEEDED／FAILED／TIMED_OUT／NEEDS_RECOVERY）不可取消 → 由状态机裁决返回冲突。
+    pub fn cancel(&self, execution_id: ExecutionId) -> Result<ExecutionStatus, DispatchError> {
+        let record = self.executions.get(execution_id)?.ok_or_else(|| {
+            DispatchError::Repository(RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "取消目标执行不存在",
+            ))
+        })?;
+        match record.status {
+            // 派发前：先退休队列位（若尚未领取），再推进到非终态 PENDING，最后以原子终态提交 REJECTED。
+            ExecutionStatus::Accepted => {
+                let _retired = self.dispatch.cancel(execution_id)?;
+                self.executions.advance_status(
+                    execution_id,
+                    ExecutionStatus::Accepted,
+                    ExecutionStatus::Pending,
+                )?;
+                self.finalize_cancelled(execution_id, ExecutionStatus::Pending)
+            }
+            ExecutionStatus::Pending => {
+                let _retired = self.dispatch.cancel(execution_id)?;
+                self.finalize_cancelled(execution_id, ExecutionStatus::Pending)
+            }
+            ExecutionStatus::Authorized => {
+                self.finalize_cancelled(execution_id, ExecutionStatus::Authorized)
+            }
+            // 运行中：只进 CANCEL_REQUESTED，真正的 CANCELLED 由 B09 确认。
+            ExecutionStatus::Running => {
+                self.executions.advance_status(
+                    execution_id,
+                    ExecutionStatus::Running,
+                    ExecutionStatus::CancelRequested,
+                )?;
+                // B09 §4：若装配了在飞进程登记表，向真正跑着的进程组发取消信号；
+                // 运行线程回收整组后由上层调 `confirm_cancelled` 落 CANCELLED。此处不谎称已取消。
+                if let Some(registry) = &self.running
+                    && let Some(handle) = registry.signal(&execution_id.to_text())
+                {
+                    handle.cancel();
+                }
+                Ok(ExecutionStatus::CancelRequested)
+            }
+            // 幂等：已处于取消链路的非终态或已取消／已拒绝。
+            ExecutionStatus::CancelRequested => Ok(ExecutionStatus::CancelRequested),
+            ExecutionStatus::Rejected => Ok(ExecutionStatus::Rejected),
+            ExecutionStatus::Cancelled => Ok(ExecutionStatus::Cancelled),
+            // 其余终态不可取消：交给状态机，非法迁移自然返回冲突（不强行覆盖）。
+            other => {
+                self.executions.advance_status(
+                    execution_id,
+                    other,
+                    ExecutionStatus::CancelRequested,
+                )?;
+                Ok(other)
+            }
+        }
+    }
+
+    /// 以原子终态提交一次「执行前取消」（REJECTED + 稳定错误码）。
+    fn finalize_cancelled(
+        &self,
+        execution_id: ExecutionId,
+        expected_from: ExecutionStatus,
+    ) -> Result<ExecutionStatus, DispatchError> {
+        let finalization = ExecutionFinalization {
+            execution_id,
+            expected_from,
+            status: ExecutionStatus::Rejected,
+            completed_at: Some(Timestamp::now_utc()),
+            error_code: Some(CANCEL_BEFORE_EXECUTION_CODE.to_string()),
+            output_digest: None,
+            handler_id: None,
+        };
+        self.executions
+            .commit_finalization(&finalization, None, &[])?;
+        Ok(ExecutionStatus::Rejected)
+    }
+
+    /// B09 §4：进程树已确认终止（Worker 对进程组发 SIGKILL 并 `wait` 回收后）时，把
+    /// `CANCEL_REQUESTED` 落终态 `CANCELLED`。
+    ///
+    /// B08 的 [`Self::cancel`] 对运行中执行只推进到 `CANCEL_REQUESTED` 并**不谎称取消完成**；
+    /// 真正的 `CANCELLED` 必须由本方法在拿到「整棵进程组已消失」的证据后提交。CAS 以
+    /// `expected_from = CANCEL_REQUESTED` 守护：非取消链路的执行无法被确认（返回冲突），
+    /// 已 `CANCELLED` 幂等返回。计划 §4「再持久化最终状态」即此。
+    pub fn confirm_cancelled(
+        &self,
+        execution_id: ExecutionId,
+    ) -> Result<ExecutionStatus, DispatchError> {
+        let record = self.executions.get(execution_id)?.ok_or_else(|| {
+            DispatchError::Repository(RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "确认取消目标执行不存在",
+            ))
+        })?;
+        if record.status == ExecutionStatus::Cancelled {
+            return Ok(ExecutionStatus::Cancelled);
+        }
+        let finalization = ExecutionFinalization {
+            execution_id,
+            expected_from: ExecutionStatus::CancelRequested,
+            status: ExecutionStatus::Cancelled,
+            completed_at: Some(Timestamp::now_utc()),
+            error_code: Some(CANCELLED_WHILE_RUNNING_CODE.to_string()),
+            output_digest: None,
+            handler_id: None,
+        };
+        self.executions
+            .commit_finalization(&finalization, None, &[])?;
+        Ok(ExecutionStatus::Cancelled)
+    }
+
+    /// B09 §4／R-007：宿主异常／Worker 进程消失导致 `RUNNING` 执行无法确认终态时，落**非终态**
+    /// `NEEDS_RECOVERY`（区别于 `CANCELLED`），供后续恢复重放（→ RUNNING）或判 `FAILED`。
+    ///
+    /// 这是 B08 遗留「`Execution NEEDS_RECOVERY` 的进程树侧确认属 B09」的落地：只有真正拉起过
+    /// 外部进程、又在回收前失去进程树证据的执行才进入该态；迁移合法性由状态机（`RUNNING→
+    /// NEEDS_RECOVERY` 允许）与 CAS 共同保证。
+    pub fn mark_needs_recovery(
+        &self,
+        execution_id: ExecutionId,
+    ) -> Result<ExecutionStatus, DispatchError> {
+        self.executions.advance_status(
+            execution_id,
+            ExecutionStatus::Running,
+            ExecutionStatus::NeedsRecovery,
+        )?;
+        Ok(ExecutionStatus::NeedsRecovery)
+    }
+}
+
+/// 派发前取消的稳定错误码（供三协议一致回读「执行前取消」）。
+pub const CANCEL_BEFORE_EXECUTION_CODE: &str = "EXECUTION_CANCELLED_BEFORE_START";
+
+/// 运行中取消、经进程树确认后落 `CANCELLED` 的稳定错误码（B09 §4，三协议一致回读）。
+pub const CANCELLED_WHILE_RUNNING_CODE: &str = "EXECUTION_CANCELLED";
+
+/// 执行状态的可跨协议一致快照（B08 §5：执行记录、关联链、父子执行、状态及错误三协议一致）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutionSnapshot {
+    /// 执行身份。
+    pub execution_id: String,
+    /// 状态字符串（11 态之一）。
+    pub status: String,
+    /// 能力 ID。
+    pub capability_id: String,
+    /// 能力契约版本。
+    pub capability_version: String,
+    /// 关联链标识。
+    pub correlation_id: String,
+    /// 父执行（可空）。
+    pub parent_execution_id: Option<String>,
+    /// 输入摘要（指向受控内容存储的产物引用）。
+    pub input_digest: Option<String>,
+    /// 输出摘要（成功时非空）。
+    pub output_digest: Option<String>,
+    /// 稳定错误码（失败／拒绝类终态非空）。
+    pub error_code: Option<String>,
+}
+
+impl ExecutionSnapshot {
+    fn from_record(record: &ExecutionRecord) -> Self {
+        Self {
+            execution_id: record.execution_id.to_text(),
+            status: record.status.as_str().to_string(),
+            capability_id: record.capability_id.clone(),
+            capability_version: record.capability_version.clone(),
+            correlation_id: record.correlation_id.to_text(),
+            parent_execution_id: record.parent_execution_id.map(|id| id.to_text()),
+            input_digest: record.input_digest.map(|d| d.to_hex()),
+            output_digest: record.output_digest.map(|d| d.to_hex()),
+            error_code: record.error_code.clone(),
+        }
+    }
+}
+
+// 领域快照逐字段投影为中立快照（与 adapter-common::AdmissionStatus 同形），
+// 使三协议对同一条执行产生一致的对外文本。
+impl From<ExecutionSnapshot> for AdmissionStatus {
+    fn from(snapshot: ExecutionSnapshot) -> Self {
+        Self {
+            execution_id: snapshot.execution_id,
+            status: snapshot.status,
+            capability_id: snapshot.capability_id,
+            capability_version: snapshot.capability_version,
+            correlation_id: snapshot.correlation_id,
+            parent_execution_id: snapshot.parent_execution_id,
+            input_digest: snapshot.input_digest,
+            output_digest: snapshot.output_digest,
+            error_code: snapshot.error_code,
+        }
+    }
+}
+
+/// 仓储错误 → 中立受理错误（保留可移植的失败类别，供协议层映射状态码）。
+fn map_repo_error(error: RepositoryError) -> AdmissionError {
+    let kind = match &error {
+        RepositoryError::NotFound { .. } => AdmissionErrorKind::NotFound,
+        RepositoryError::Conflict { .. } | RepositoryError::AlreadyExists { .. } => {
+            AdmissionErrorKind::RejectedState
+        }
+        RepositoryError::SerializationFailure { .. } => AdmissionErrorKind::InvalidInput,
+        _ => AdmissionErrorKind::Storage,
+    };
+    AdmissionError::new(kind, error.to_string())
+}
+
+/// 派发错误 → 中立受理错误。
+fn map_dispatch_error(error: DispatchError) -> AdmissionError {
+    match error {
+        DispatchError::Rejected(rejection) => AdmissionError::new(
+            AdmissionErrorKind::Overloaded,
+            format!(
+                "{} 预算拒绝（上界 {}，当前/请求 {}）",
+                rejection.kind.as_str(),
+                rejection.limit,
+                rejection.requested
+            ),
+        ),
+        DispatchError::NotWellFormed => {
+            AdmissionError::new(AdmissionErrorKind::Storage, "预算配置不自洽")
+        }
+        DispatchError::Repository(error) => map_repo_error(error),
+    }
+}
+
+/// 把 [`Dispatcher`] 适配为三协议共享的可信受理入口 [`ExecutionAdmission`]（B08 §1／§6）。
+///
+/// 职责：把协议层传来的中性 [`AdmissionCommand`] 解析为领域身份（非法即
+/// [`AdmissionErrorKind::InvalidIdentity`]），统一分配 `execution_id`，再交给
+/// [`Dispatcher`] 做有界受理与持久派发。三协议共用同一实例 → 同一事实（B08 验收）。
+pub struct DispatcherAdmission {
+    dispatcher: Arc<Dispatcher>,
+    resolve_type: Box<dyn Fn(&str) -> ExecutionType + Send + Sync>,
+}
+
+impl DispatcherAdmission {
+    /// 以默认执行类型解析器（恒 Generation）包装（独占 Dispatcher）。
+    #[must_use]
+    pub fn new(dispatcher: Dispatcher) -> Self {
+        Self::shared(Arc::new(dispatcher))
+    }
+
+    /// 以**共享** Dispatcher 包装（宿主需在受理入口之外复用同一派发器做
+    /// 启动恢复／后台 `dispatch_next` 循环时使用，B08 §6／§9）。
+    #[must_use]
+    pub fn shared(dispatcher: Arc<Dispatcher>) -> Self {
+        Self {
+            dispatcher,
+            resolve_type: Box::new(|_| ExecutionType::Generation),
+        }
+    }
+
+    /// 自定义能力→执行类型解析（宿主按注册表派生时使用）。
+    #[must_use]
+    pub fn with_resolver(
+        dispatcher: Dispatcher,
+        resolve_type: impl Fn(&str) -> ExecutionType + Send + Sync + 'static,
+    ) -> Self {
+        Self::shared_with_resolver(Arc::new(dispatcher), resolve_type)
+    }
+
+    /// 共享 Dispatcher + 自定义解析器。
+    #[must_use]
+    pub fn shared_with_resolver(
+        dispatcher: Arc<Dispatcher>,
+        resolve_type: impl Fn(&str) -> ExecutionType + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            dispatcher,
+            resolve_type: Box::new(resolve_type),
+        }
+    }
+
+    /// 内部派发器（宿主取用做后台 `dispatch_next`／`recover`）。
+    #[must_use]
+    pub fn dispatcher(&self) -> &Arc<Dispatcher> {
+        &self.dispatcher
+    }
+
+    /// 将中性命令解析为领域受理命令（身份均严格校验）。
+    fn to_accept_command(
+        &self,
+        command: &AdmissionCommand,
+    ) -> Result<AcceptCommand, AdmissionError> {
+        let invalid = AdmissionErrorKind::InvalidIdentity;
+        let tenant_id = TenantId::parse(&command.tenant).ok_or_else(|| {
+            AdmissionError::new(invalid, format!("租户标识非法：{}", command.tenant))
+        })?;
+        let actor_id = ActorId::parse(&command.actor_id).map_err(|error| {
+            AdmissionError::new(invalid, format!("主体身份非法：{}", error.message))
+        })?;
+        let workspace_id = WorkspaceId::parse(&command.workspace_id).map_err(|error| {
+            AdmissionError::new(invalid, format!("工作区身份非法：{}", error.message))
+        })?;
+        let correlation_id = CorrelationId::parse(&command.correlation_id).map_err(|error| {
+            AdmissionError::new(invalid, format!("关联链非法：{}", error.message))
+        })?;
+        Ok(AcceptCommand {
+            // 受理即分配统一身份，后续 Dispatcher 必须复用（B08 §1）。
+            execution_id: ExecutionId::generate(),
+            capability_id: command.capability_id.clone(),
+            capability_version: command.capability_version.clone(),
+            tenant_id,
+            actor_id,
+            actor_type: ActorType::System,
+            workspace_id,
+            project_id: None,
+            correlation_id,
+            execution_type: (self.resolve_type)(&command.capability_id),
+            parent_execution_id: None,
+            idempotency_key: command.idempotency_key.clone(),
+            input: command.input.clone(),
+        })
+    }
+}
+
+impl ExecutionAdmission for DispatcherAdmission {
+    fn accept(&self, command: &AdmissionCommand) -> Result<Receipt, AdmissionError> {
+        let accept = self.to_accept_command(command)?;
+        self.dispatcher.accept(&accept).map_err(map_dispatch_error)
+    }
+
+    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+        let id = ExecutionId::parse(execution_id).map_err(|error| {
+            AdmissionError::new(
+                AdmissionErrorKind::InvalidIdentity,
+                format!("执行身份非法：{}", error.message),
+            )
+        })?;
+        self.dispatcher
+            .status(id)
+            .map(AdmissionStatus::from)
+            .map_err(map_repo_error)
+    }
+
+    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+        let id = ExecutionId::parse(execution_id).map_err(|error| {
+            AdmissionError::new(
+                AdmissionErrorKind::InvalidIdentity,
+                format!("执行身份非法：{}", error.message),
+            )
+        })?;
+        // 取消成功后回读新状态（§4／§5：三协议看到一致的回读事实）。
+        self.dispatcher.cancel(id).map_err(map_dispatch_error)?;
+        self.dispatcher
+            .status(id)
+            .map(AdmissionStatus::from)
+            .map_err(map_repo_error)
     }
 }
 
@@ -381,7 +778,10 @@ mod tests {
             .unwrap()
             .expect("受理记录必须在");
         assert_eq!(record.status, ExecutionStatus::Running);
-        assert_eq!(record.input_digest.map(|d| d.to_hex()), Some(receipt.input_digest));
+        assert_eq!(
+            record.input_digest.map(|d| d.to_hex()),
+            Some(receipt.input_digest)
+        );
         // 队列已收尾。
         assert_eq!(store.count_queued().unwrap(), 0);
         let _ = std::fs::remove_dir_all(&_dir);
@@ -398,6 +798,187 @@ mod tests {
         assert!(err.is_overload_rejection(), "{err:?}");
         // 拒绝不得留下任何 ACCEPTED / 队列记录。
         assert_eq!(store.count_queued().unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&_dir);
+    }
+
+    #[test]
+    fn pre_dispatch_cancel_rejects_and_retires_queue() {
+        let (_dir, store) = temp_store();
+        let dispatcher = dispatcher(Arc::clone(&store), limits(10, 10, 100));
+        let cmd = command("acme");
+        let receipt = dispatcher.accept(&cmd).unwrap();
+        assert_eq!(receipt.status, "ACCEPTED");
+
+        // 尚未派发就取消 → 按合法迁移落 REJECTED（执行前取消）。
+        let reached = dispatcher.cancel(cmd.execution_id).unwrap();
+        assert_eq!(reached, ExecutionStatus::Rejected);
+
+        // 状态回读：REJECTED + 稳定的「执行前取消」错误码（B08 §5 投影）。
+        let snapshot = dispatcher.status(cmd.execution_id).unwrap();
+        assert_eq!(snapshot.status, "REJECTED");
+        assert_eq!(
+            snapshot.error_code.as_deref(),
+            Some(CANCEL_BEFORE_EXECUTION_CODE)
+        );
+        // 队列位已退休 → 不会再被派发。
+        assert_eq!(store.count_queued().unwrap(), 0);
+        assert!(
+            dispatcher.dispatch_next().unwrap().is_none(),
+            "已取消的任务不得再被领取推进"
+        );
+        // 幂等：重复取消已 REJECTED → 返回当前态，不再改写。
+        assert_eq!(
+            dispatcher.cancel(cmd.execution_id).unwrap(),
+            ExecutionStatus::Rejected
+        );
+        let _ = std::fs::remove_dir_all(&_dir);
+    }
+
+    #[test]
+    fn running_cancel_requests_but_does_not_finalize() {
+        let (_dir, store) = temp_store();
+        let dispatcher = dispatcher(Arc::clone(&store), limits(10, 10, 100));
+        let cmd = command("acme");
+        dispatcher.accept(&cmd).unwrap();
+        // 先派发到 RUNNING。
+        dispatcher.dispatch_next().unwrap().unwrap();
+        assert_eq!(
+            dispatcher.status(cmd.execution_id).unwrap().status,
+            "RUNNING"
+        );
+
+        // RUNNING 取消 → 只进 CANCEL_REQUESTED，真正的 CANCELLED 属 B09。
+        let reached = dispatcher.cancel(cmd.execution_id).unwrap();
+        assert_eq!(reached, ExecutionStatus::CancelRequested);
+        assert_eq!(
+            dispatcher.status(cmd.execution_id).unwrap().status,
+            "CANCEL_REQUESTED"
+        );
+        // 取消是幂等的：已在取消链路再取消不强行覆盖终态。
+        assert_eq!(
+            dispatcher.cancel(cmd.execution_id).unwrap(),
+            ExecutionStatus::CancelRequested
+        );
+        let _ = std::fs::remove_dir_all(&_dir);
+    }
+
+    #[test]
+    fn confirm_cancelled_finalizes_only_after_process_tree_gone() {
+        let (_dir, store) = temp_store();
+        let dispatcher = dispatcher(Arc::clone(&store), limits(10, 10, 100));
+        let cmd = command("acme");
+        dispatcher.accept(&cmd).unwrap();
+        // 派发到 RUNNING，再请求取消停在 CANCEL_REQUESTED（B08 不谎称取消完成）。
+        dispatcher.dispatch_next().unwrap().unwrap();
+        assert_eq!(
+            dispatcher.cancel(cmd.execution_id).unwrap(),
+            ExecutionStatus::CancelRequested
+        );
+
+        // B09 §4：拿到「整棵进程组已消失」的证据后，确认落终态 CANCELLED。
+        assert_eq!(
+            dispatcher.confirm_cancelled(cmd.execution_id).unwrap(),
+            ExecutionStatus::Cancelled
+        );
+        let snapshot = dispatcher.status(cmd.execution_id).unwrap();
+        assert_eq!(snapshot.status, "CANCELLED");
+        assert_eq!(
+            snapshot.error_code.as_deref(),
+            Some(CANCELLED_WHILE_RUNNING_CODE)
+        );
+        // 幂等：已 CANCELLED 再确认返回当前态，不再改写。
+        assert_eq!(
+            dispatcher.confirm_cancelled(cmd.execution_id).unwrap(),
+            ExecutionStatus::Cancelled
+        );
+        let _ = std::fs::remove_dir_all(&_dir);
+    }
+
+    #[test]
+    fn confirm_cancelled_rejects_non_cancel_chain() {
+        let (_dir, store) = temp_store();
+        let dispatcher = dispatcher(Arc::clone(&store), limits(10, 10, 100));
+        let cmd = command("acme");
+        dispatcher.accept(&cmd).unwrap();
+        // 仍处 ACCEPTED（未派发），不在取消链路上：确认取消必须被 CAS 拒绝。
+        dispatcher
+            .confirm_cancelled(cmd.execution_id)
+            .expect_err("非 CANCEL_REQUESTED 的执行不得被确认为 CANCELLED");
+        // 原始 ACCEPTED 记录未被篡改。
+        assert_eq!(
+            dispatcher.status(cmd.execution_id).unwrap().status,
+            "ACCEPTED"
+        );
+        let _ = std::fs::remove_dir_all(&_dir);
+    }
+
+    #[test]
+    fn running_execution_marks_needs_recovery_as_non_terminal() {
+        let (_dir, store) = temp_store();
+        let dispatcher = dispatcher(Arc::clone(&store), limits(10, 10, 100));
+        let cmd = command("acme");
+        dispatcher.accept(&cmd).unwrap();
+        dispatcher.dispatch_next().unwrap().unwrap();
+        assert_eq!(
+            dispatcher.status(cmd.execution_id).unwrap().status,
+            "RUNNING"
+        );
+
+        // B09 §4／R-007：宿主失去进程树证据 → 落非终态 NEEDS_RECOVERY（区别于 CANCELLED）。
+        assert_eq!(
+            dispatcher.mark_needs_recovery(cmd.execution_id).unwrap(),
+            ExecutionStatus::NeedsRecovery
+        );
+        let record = ExecutionRepository::get(&*store, cmd.execution_id)
+            .unwrap()
+            .expect("执行记录必须在");
+        assert_eq!(record.status, ExecutionStatus::NeedsRecovery);
+        // 非终态：completed_at 不应被写入（仍可恢复重放或判 FAILED）。
+        assert!(record.completed_at.is_none(), "NEEDS_RECOVERY 必须是非终态");
+        let _ = std::fs::remove_dir_all(&_dir);
+    }
+
+    #[test]
+    fn running_cancel_signals_live_process_group() {
+        // B09 §4：绑定登记表后，对 RUNNING 执行的 cancel 必须真正打断正在跑的进程组。
+        let (_dir, store) = temp_store();
+        let registry = Arc::new(crate::worker::RunningProcesses::new());
+        let dispatcher = dispatcher(Arc::clone(&store), limits(10, 10, 100))
+            .with_running_processes(Arc::clone(&registry));
+        let cmd = command("acme");
+        dispatcher.accept(&cmd).unwrap();
+        dispatcher.dispatch_next().unwrap().unwrap(); // → RUNNING
+        let exec_id = cmd.execution_id.to_text();
+
+        // 先登记令牌再拉起一个长 sleep；后台线程用 run_approved 真实执行。
+        let token = registry.register(&exec_id);
+        let runner = std::thread::spawn(move || {
+            let inv = crate::worker::SanitizedInvocation {
+                program: crate::worker::ProgramId::new("sleep").expect("sleep 合法裸名"),
+                args: vec!["30".to_string()],
+                cwd: std::env::temp_dir(),
+                env: vec![(
+                    "PATH".to_string(),
+                    std::env::var("PATH").unwrap_or_default(),
+                )],
+            };
+            let limits = crate::worker::ResourceLimits {
+                timeout: std::time::Duration::from_secs(30),
+                max_stdout_bytes: 1024,
+                max_stderr_bytes: 1024,
+            };
+            crate::worker::process::run_approved(&inv, &limits, &token)
+        });
+        // 让进程真正跑起来。
+        std::thread::sleep(std::time::Duration::from_millis(150));
+
+        assert_eq!(
+            dispatcher.cancel(cmd.execution_id).unwrap(),
+            ExecutionStatus::CancelRequested
+        );
+        let outcome = runner.join().unwrap().expect("sleep 应可执行");
+        assert!(outcome.cancelled, "运行中取消应真正打断进程组");
+        registry.complete(&exec_id);
         let _ = std::fs::remove_dir_all(&_dir);
     }
 }

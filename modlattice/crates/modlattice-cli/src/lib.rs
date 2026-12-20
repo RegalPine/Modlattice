@@ -17,6 +17,7 @@
 pub mod commands;
 pub mod exit_codes;
 pub mod output;
+pub mod rest_client;
 
 /// 稳定 crate 标识。
 pub const CRATE_NAME: &str = "modlattice-cli";

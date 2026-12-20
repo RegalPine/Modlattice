@@ -29,6 +29,8 @@ modlattice-adapter-common = { path = "../modlattice-adapter-common" }
 modlattice-prototype = { path = "../modlattice-prototype" }
 modlattice-generation = { path = "../modlattice-generation" }
 serde = { workspace = true }
+# B09 §1／§4：受控进程执行用同步 std::process + command-group 安全封装回收进程组／Job（见 workspace 说明）。
+command-group = { workspace = true }
 # `ContractValidator` 端口的签名用 `serde_json::Value`（capability 的公开 API 即如此），
 # 装配层要实现它就绕不开该类型；不是「顺手多引一个依赖」。
 serde_json = { workspace = true }
@@ -37,3 +39,5 @@ serde_json = { workspace = true }
 modlattice-workspace = { path = "../modlattice-workspace" }
 modlattice-security = { path = "../modlattice-security" }
 modlattice-traceability = { path = "../modlattice-traceability" }
+# B09 worker 内联测试需要临时目录承载受控工作区。
+tempfile = "3"

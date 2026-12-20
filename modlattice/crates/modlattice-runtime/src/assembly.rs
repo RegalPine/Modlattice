@@ -31,8 +31,8 @@ use modlattice_application::{
 use modlattice_capability::{
     CapabilityDefinition, CapabilityError, CapabilityExecutionRequest, CapabilityExecutor,
     CapabilityHandler, CapabilityId, CapabilityInput, CapabilityOutput, CapabilityRegistry,
-    CapabilityResult, CapabilityVersion, EvidenceLedger, ExecutionJournal, HandlerResolver,
-    PermissionCheckPort, PolicyGate,
+    CapabilityResult, CapabilityStatus, CapabilityVersion, EvidenceLedger, ExecutionJournal,
+    HandlerResolver, PermissionCheckPort, PolicyGate,
 };
 use modlattice_repository::{
     BaselineRepository, CapabilityRegistryRepository, ContentStore, DispatchRepository,
@@ -45,8 +45,10 @@ use modlattice_storage_sqlite::SqliteStore;
 
 use crate::capability::taskflow_scene::CoreHandlerInvoker;
 use crate::capability::{
-    ExecutionCoordinator, SchemaContractValidator, SqliteEvidenceLedger, SqliteExecutionJournal,
-    StaticHandlerResolver, persistent_registry,
+    EngineeringCapabilityHandler, ExecutionCoordinator, ModelMappingHandler,
+    PrototypeCapabilityHandler, RequirementModelingHandler, SchemaContractValidator,
+    SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver, engineering_catalogue,
+    model_catalogue, persistent_registry, prototype_catalogue, requirement_catalogue,
 };
 use crate::security_integration::{PrincipalResolver, SecurityAuthorizationPort};
 
@@ -369,6 +371,133 @@ impl CoreRuntime {
         handler: Arc<dyn CapabilityHandler>,
     ) -> CapabilityResult<modlattice_capability::Registration> {
         self.coordinator.publish(definition, handler)
+    }
+
+    /// 装配平台核心能力：把 requirement / model / prototype / engineering 四条
+    /// 目录登记、绑定 Handler 并推进到 `Active`（完整 P0 收口 B08 §6／§10）。
+    ///
+    /// 为什么由 runtime 而不是宿主承担：能力 Handler 与仓储用例都在平台核心内
+    /// （[`RepositorySet`]），宿主只提供部署形态与授权端口；把这段登记收口成
+    /// 单一入口，CLI／REST／MCP／Desktop 才能在**同一实例**上调用同一批真实能力，
+    /// 从而「三种协议完成相同操作并回读同一事实」（B08 验收）。
+    ///
+    /// 幂等：重启后持久注册表已有同名契约，`ensure_active` 只在缺失或未到
+    /// `Active` 时推进状态，不重复登记、不把已产生执行记录的终态改回草稿。
+    pub fn install_platform_capabilities(&self) -> CapabilityResult<()> {
+        for spec in requirement_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(RequirementModelingHandler::with_store(
+                spec,
+                Arc::clone(self.repositories.requirement_store()),
+                Arc::clone(self.repositories.requirement_baselines()),
+            )) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        for spec in model_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(ModelMappingHandler::with_baselines(
+                spec,
+                Arc::clone(self.repositories.baselines()),
+            )) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        for spec in prototype_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(PrototypeCapabilityHandler::with_registry(
+                spec,
+                self.prototypes(),
+            )) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        for spec in engineering_catalogue() {
+            let definition = spec.definition()?;
+            let handler =
+                Arc::new(EngineeringCapabilityHandler::new(spec)) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        Ok(())
+    }
+
+    /// 绑定 Handler 并把契约推进到 `Active`。
+    ///
+    /// 区分两种入口：全新契约走 [`ExecutionCoordinator::publish`]（绑定 Handler + 以
+    /// Draft 登记）再逐级推进；重启场景持久注册表已有同名契约，`publish` 会在登记
+    /// 侧冲突，故只重绑进程内 Handler（`StaticHandlerResolver` 每进程都是新的），
+    /// 再把状态推进到 `Active`；已是 `Active` 则幂等返回。非法终态不重新上线。
+    fn ensure_active(
+        &self,
+        definition: &CapabilityDefinition,
+        handler: Arc<dyn CapabilityHandler>,
+    ) -> CapabilityResult<()> {
+        let id = definition.capability_id().clone();
+        let version = definition.version();
+        let existing = self
+            .registration()
+            .registration(&id, version)
+            .map_err(|err| CapabilityError::from_domain_error(&err.source))?;
+        match existing {
+            None => {
+                self.coordinator().publish(definition, handler)?;
+                self.advance(
+                    &id,
+                    version,
+                    CapabilityStatus::Draft,
+                    CapabilityStatus::Registered,
+                )?;
+                self.advance(
+                    &id,
+                    version,
+                    CapabilityStatus::Registered,
+                    CapabilityStatus::Active,
+                )
+            }
+            Some(stored) => {
+                // 注册表已有行：重绑进程内 Handler，不重复登记。
+                self.coordinator()
+                    .handlers()
+                    .register(&id, version, handler)?;
+                match stored.definition.status() {
+                    CapabilityStatus::Active => Ok(()),
+                    CapabilityStatus::Registered => self.advance(
+                        &id,
+                        version,
+                        CapabilityStatus::Registered,
+                        CapabilityStatus::Active,
+                    ),
+                    CapabilityStatus::Draft => {
+                        self.advance(
+                            &id,
+                            version,
+                            CapabilityStatus::Draft,
+                            CapabilityStatus::Registered,
+                        )?;
+                        self.advance(
+                            &id,
+                            version,
+                            CapabilityStatus::Registered,
+                            CapabilityStatus::Active,
+                        )
+                    }
+                    other => Err(CapabilityError::conflict(
+                        true,
+                        format!("能力 {id} v{version} 处于 {other:?}，不予重新上线"),
+                    )),
+                }
+            }
+        }
+    }
+
+    fn advance(
+        &self,
+        id: &CapabilityId,
+        version: CapabilityVersion,
+        from: CapabilityStatus,
+        to: CapabilityStatus,
+    ) -> CapabilityResult<()> {
+        self.registration()
+            .transition(id, version, from, to)
+            .map_err(|err| CapabilityError::from_domain_error(&err.source))?;
+        Ok(())
     }
 
     /// 一次能力调用（原样转给执行器；身份只来自传入的 [`CapabilityExecutionRequest`]

@@ -71,6 +71,10 @@ iri-string = "0.7"
 # 用它是为了把「越出 Workspace 根」从词法检查变成内核保证：`Dir` 只接受相对已开句柄
 # 的路径，`..` 与符号链接跳目录都不会泄到根外。无 async、无网络，不属基础设施 SDK。
 cap-std = "3"
+# B09／ARCH-015 §ADR-015：受控进程用同步 std::process，进程组／Windows Job 的进程树回收交给
+# 安全封装 command-group 5（其内部隔离 unsafe，满足 workspace `unsafe_code = forbid`，计划 §316
+# 明令「禁止在项目代码中新增 unsafe 系统调用绕过 lint」）。仅 runtime worker 直接引用。
+command-group = "5.0.1"
 
 # 基础设施与适配器（禁止进入 kernel/model/schema，见依赖矩阵 IMPL-02 §5.2）。
 # jsonschema 关闭 default-features：POC-05 实测默认 feature 带入整套 HTTP+TLS（143 节点 / 38s /

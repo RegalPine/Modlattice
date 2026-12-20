@@ -57,3 +57,39 @@ fn unknown_command_is_not_success() {
         .unwrap();
     assert!(!result.status.success());
 }
+
+/// B08 §6／§300：CLI 以错误模型决定退出码——配置了基址但宿主不可达时，
+/// 业务命令按 `RESOURCE_UNAVAILABLE` 失败，绝不因进程启动成功而返回 0。
+#[test]
+fn unreachable_host_maps_to_resource_unavailable() {
+    // 端口 1 为保留端口，几乎不可能有监听者 → 连接被拒。
+    let result = Command::new(env!("CARGO_BIN_EXE_modlattice"))
+        .args(["--output", "json", "--base-url", "http://127.0.0.1:1"])
+        .args(["execution", "inspect", "e"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(10));
+    assert!(result.stdout.is_empty());
+    let error: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+    assert_eq!(error["error_code"], "RESOURCE_UNAVAILABLE");
+}
+
+/// B08 §6：`execution run` 传入非法 JSON 输入按 `INVALID_ARGUMENT` 退出（本地校验）。
+#[test]
+fn malformed_input_exit_before_network() {
+    let result = Command::new(env!("CARGO_BIN_EXE_modlattice"))
+        .args(["--output", "json", "--base-url", "http://127.0.0.1:1"])
+        .args([
+            "execution",
+            "run",
+            "--capability",
+            "generation.run",
+            "--input",
+            "{not-json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    let error: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+    assert_eq!(error["error_code"], "INVALID_ARGUMENT");
+}

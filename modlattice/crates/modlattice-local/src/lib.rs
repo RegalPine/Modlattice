@@ -17,5 +17,6 @@
 
 pub mod assembly;
 pub mod data_dir;
+pub mod governance;
 pub mod recovery;
 pub mod workspace_boundary;

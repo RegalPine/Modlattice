@@ -19,3 +19,7 @@ modlattice-adapter-common = { path = "../modlattice-adapter-common" }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# B08 §6／§300：CLI 作为宿主 REST 的阻塞式 HTTP 客户端真调用／回读。
+# 依赖纪律：仅 CLI 边缘声明 reqwest（deps-check 禁 CLI 直接依赖 tokio）；
+# blocking 客户端自带内部运行时，CLI 主流程保持同步（ADR-016）。
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
