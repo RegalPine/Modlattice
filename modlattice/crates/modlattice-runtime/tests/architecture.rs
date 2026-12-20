@@ -11,8 +11,34 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 全部成员 crate（阶段 1–5：MLT-IMPL-02 §3 基线 + ADR-018 + P2-1 + ARCH-007 + ARCH-008/009/010）。
-const CRATES: [&str; 15] = [
+/// 完整 P0 的源码扫描范围；宿主也参与依赖方向和环检测。
+const CRATES: [&str; 22] = [
+    "modlattice-kernel",
+    "modlattice-model",
+    "modlattice-schema",
+    "modlattice-requirement",
+    "modlattice-repository",
+    "modlattice-capability",
+    "modlattice-prototype",
+    "modlattice-generation",
+    "modlattice-workspace",
+    "modlattice-application",
+    "modlattice-runtime",
+    "modlattice-security",
+    "modlattice-traceability",
+    "modlattice-storage-sqlite",
+    "modlattice-storage-postgres",
+    "modlattice-adapter-common",
+    "modlattice-cli",
+    "modlattice-rest",
+    "modlattice-mcp",
+    "modlattice-local",
+    "modlattice-server",
+    "modlattice-desktop",
+];
+
+/// 既有公共领域／适配 API 的职责门禁；可执行宿主不被强制伪造 lib.rs API。
+const CURATED_API_CRATES: [&str; 15] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
@@ -32,7 +58,7 @@ const CRATES: [&str; 15] = [
 ];
 
 /// 领域层 crate（不得依赖基础设施实现，MLT-IMPL-02 §5.3 第 2 条）。
-const DOMAIN: [&str; 7] = [
+const DOMAIN: [&str; 9] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
@@ -40,13 +66,33 @@ const DOMAIN: [&str; 7] = [
     "modlattice-prototype",
     "modlattice-generation",
     "modlattice-workspace",
+    "modlattice-security",
+    "modlattice-traceability",
 ];
 
-/// 基础设施 crate。
-const INFRA: [&str; 3] = [
+/// 基础设施与交付入口不能反向进入领域／应用／Port。
+const INFRA: [&str; 10] = [
     "modlattice-storage-sqlite",
+    "modlattice-storage-postgres",
     "modlattice-runtime",
     "modlattice-mcp",
+    "modlattice-adapter-common",
+    "modlattice-cli",
+    "modlattice-rest",
+    "modlattice-local",
+    "modlattice-server",
+    "modlattice-desktop",
+];
+const ADAPTERS: [&str; 4] = [
+    "modlattice-adapter-common",
+    "modlattice-cli",
+    "modlattice-rest",
+    "modlattice-mcp",
+];
+const HOSTS: [&str; 3] = [
+    "modlattice-local",
+    "modlattice-server",
+    "modlattice-desktop",
 ];
 
 fn workspace_root() -> PathBuf {
@@ -103,7 +149,11 @@ fn referenced_crates(text: &str) -> BTreeSet<String> {
 fn deps_of(crate_name: &str) -> BTreeSet<String> {
     let dir = workspace_root().join("crates").join(crate_name);
     let mut acc = BTreeSet::new();
-    for (_path, text) in sources(&dir) {
+    for (path, text) in sources(&dir) {
+        // 架构扫描器中的规则字面量不是 runtime 的业务依赖。
+        if path.ends_with("architecture.rs") {
+            continue;
+        }
         for hit in referenced_crates(&text) {
             if hit != crate_name {
                 acc.insert(hit);
@@ -157,17 +207,22 @@ fn domain_crates_do_not_depend_on_application_or_runtime() {
 #[test]
 fn repository_port_does_not_reference_the_sqlite_adapter() {
     let deps = deps_of("modlattice-repository");
-    assert!(
-        !deps.contains("modlattice-storage-sqlite"),
-        "modlattice-repository 只定义 Port，不得引用具体 Adapter（ADR-004 端口形状纪律）"
-    );
+    for forbidden in INFRA
+        .into_iter()
+        .chain(["modlattice-generation", "modlattice-workspace"])
+    {
+        assert!(
+            !deps.contains(forbidden),
+            "repository Port 不得引用 {forbidden}：{deps:?}"
+        );
+    }
 }
 
 /// 禁令 5：application 不得依赖 runtime，也不得依赖 SQLite adapter（§5.2 + ADR-018）。
 #[test]
 fn application_depends_on_neither_runtime_nor_sqlite() {
     let deps = deps_of("modlattice-application");
-    for forbidden in ["modlattice-runtime", "modlattice-storage-sqlite"] {
+    for forbidden in INFRA {
         assert!(
             !deps.contains(forbidden),
             "modlattice-application 不得依赖 {forbidden}（装配方向为 runtime → application），\
@@ -240,7 +295,7 @@ fn kernel_source_contains_no_infrastructure_identifiers() {
 /// 每个成员 crate 都必须携带实际职责，不得退化为空 `lib.rs` 占位（MLT-IMPL-02 §13）。
 #[test]
 fn every_member_crate_carries_real_responsibility() {
-    for crate_name in CRATES {
+    for crate_name in CURATED_API_CRATES {
         let dir = workspace_root().join("crates").join(crate_name);
         let files = sources(&dir);
         assert!(!files.is_empty(), "{crate_name} 没有任何源码文件");
@@ -328,7 +383,7 @@ fn public_api_is_curated_at_crate_root() {
         "busy_timeout 必须先于 journal_mode 施加（ADR-004 §6）"
     );
 
-    for crate_name in CRATES {
+    for crate_name in CURATED_API_CRATES {
         let lib = workspace_root()
             .join("crates")
             .join(crate_name)
@@ -692,7 +747,7 @@ fn only_mcp_crate_may_reference_rmcp() {
 #[test]
 fn core_crates_do_not_reference_mcp_adapter() {
     for crate_name in CRATES {
-        if crate_name == "modlattice-mcp" {
+        if ADAPTERS.contains(&crate_name) || HOSTS.contains(&crate_name) {
             continue;
         }
         let dir = workspace_root().join("crates").join(crate_name);
@@ -730,6 +785,126 @@ fn mcp_crate_does_not_access_storage_directly() {
             );
         }
     }
+}
+
+/// 完整成员列表必须与 workspace 声明一致，新增 crate 不能躲过源码双锁。
+#[test]
+fn full_workspace_is_covered_by_source_gate() {
+    let manifest = fs::read_to_string(workspace_root().join("Cargo.toml")).unwrap();
+    let declared: BTreeSet<&str> = manifest
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("\"crates/")
+                .and_then(|rest| rest.split('"').next())
+        })
+        .collect();
+    assert_eq!(declared, CRATES.into_iter().collect());
+    for name in CRATES {
+        assert!(
+            !sources(&workspace_root().join("crates").join(name)).is_empty(),
+            "{name} 没有源码，不能仅登记空成员"
+        );
+    }
+}
+
+/// 适配器只能调用 application／中立契约，不得直接持业务仓储或生成引擎。
+#[test]
+fn adapters_cannot_bypass_application() {
+    for name in ADAPTERS {
+        let deps = deps_of(name);
+        for banned in DOMAIN
+            .into_iter()
+            .filter(|name| *name != "modlattice-kernel")
+            .chain([
+                "modlattice-repository",
+                "modlattice-runtime",
+                "modlattice-storage-sqlite",
+                "modlattice-storage-postgres",
+            ])
+            .chain(HOSTS)
+        {
+            assert!(
+                !deps.contains(banned),
+                "{name} 绕过 application 引用了 {banned}"
+            );
+        }
+    }
+    for name in ["modlattice-storage-sqlite", "modlattice-storage-postgres"] {
+        let deps = deps_of(name);
+        for banned in ADAPTERS
+            .into_iter()
+            .chain(HOSTS)
+            .chain(["modlattice-application", "modlattice-runtime"])
+        {
+            assert!(!deps.contains(banned), "{name} 反向引用了 {banned}");
+        }
+    }
+}
+
+fn external_path_reference(text: &str, name: &str) -> bool {
+    let needle = format!("{name}::");
+    text.match_indices(&needle).any(|(index, _)| {
+        text[..index]
+            .chars()
+            .next_back()
+            .is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
+    })
+}
+
+/// SDK 与 async 的直接源码引用只能出现在协议边缘／宿主，传递依赖不在此判定。
+#[test]
+fn direct_protocol_and_driver_references_stay_at_edges() {
+    for name in CRATES {
+        for (path, text) in sources(&workspace_root().join("crates").join(name)) {
+            if path.ends_with("architecture.rs") {
+                continue;
+            }
+            for needle in ["rmcp", "schemars"] {
+                assert!(
+                    name == "modlattice-mcp" || !external_path_reference(&text, needle),
+                    "{}: {needle} 泄漏到 {name}",
+                    path.display()
+                );
+            }
+            assert!(
+                HOSTS.contains(&name)
+                    || ["modlattice-mcp", "modlattice-rest"].contains(&name)
+                    || !external_path_reference(&text, "tokio"),
+                "{}: 直接 Tokio 越界",
+                path.display()
+            );
+            for needle in ["postgres", "r2d2_postgres", "postgres_native_tls"] {
+                assert!(
+                    name == "modlattice-storage-postgres"
+                        || !external_path_reference(&text, needle),
+                    "{}: 同步 PG 驱动越界",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+/// 扫描范围确实能发现新增适配器／PG／宿主引用，而不是只改成员数量。
+#[test]
+fn source_gate_recognizes_complete_delivery_edges() {
+    assert!(!external_path_reference(
+        "modlattice_storage_postgres::Pool",
+        "postgres"
+    ));
+    assert!(external_path_reference("use postgres::Client;", "postgres"));
+    let deps = referenced_crates(
+        "use modlattice_storage_postgres::Pool; modlattice_rest::routes(); modlattice_server::Host;",
+    );
+    assert_eq!(
+        deps,
+        BTreeSet::from([
+            "modlattice-storage-postgres".to_owned(),
+            "modlattice-rest".to_owned(),
+            "modlattice-server".to_owned()
+        ])
+    );
 }
 
 /// P2-3 架构门禁：ClarificationItem 生命周期与 Requirement 七态 / Model 六态 / Execution 十一态

@@ -78,7 +78,7 @@ pub fn build_router_with_state(state: AppState) -> Router {
 
     // 安全头 + CORS + 请求追踪。
     app.layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
+        .layer(CorsLayer::new())
         .layer(SetResponseHeaderLayer::overriding(
             axum::http::header::X_CONTENT_TYPE_OPTIONS,
             axum::http::HeaderValue::from_static("nosniff"),
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn models_endpoint_returns_empty_list() {
+    async fn unassembled_models_endpoint_returns_unavailable() {
         let router = build_router();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -141,14 +141,14 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(resp.status(), 200);
+        assert_eq!(resp.status(), 503);
         let body: serde_json::Value = resp.json().await.unwrap();
-        assert!(body["items"].as_array().unwrap().is_empty());
-        assert_eq!(body["pagination"]["total_count"], 0);
+        assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE");
+        assert!(body["execution_id"].is_null());
     }
 
     #[tokio::test]
-    async fn executions_post_returns_202() {
+    async fn unassembled_executions_post_is_not_accepted() {
         let router = build_router();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -166,7 +166,80 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(resp.status(), 202);
+        assert_eq!(resp.status(), 503);
+        let body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE");
+        assert!(body["execution_id"].is_null());
+    }
+
+    #[tokio::test]
+    async fn every_unassembled_endpoint_fails_without_synthetic_success() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, build_router()).await.unwrap();
+        });
+        let client = reqwest::Client::new();
+        for path in [
+            "models",
+            "models/id",
+            "models/id/baseline",
+            "schemas",
+            "schemas/id",
+            "executions",
+            "executions/id",
+            "executions/id/logs",
+            "prototypes",
+            "prototypes/id",
+            "generations",
+            "generations/id/diff",
+            "projects",
+            "projects/id",
+        ] {
+            let response = client
+                .get(format!("http://{addr}/api/v1/{path}"))
+                .header("Origin", "https://untrusted.invalid")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 503, "{path}");
+            assert!(
+                response
+                    .headers()
+                    .get("access-control-allow-origin")
+                    .is_none()
+            );
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE", "{path}");
+        }
+        for (path, body) in [
+            ("models/id/validate", serde_json::json!({})),
+            ("schemas/id/validate", serde_json::json!({"content": {}})),
+            (
+                "executions",
+                serde_json::json!({"capability_id": "test", "input": {}}),
+            ),
+            ("executions/id/cancel", serde_json::json!({})),
+            ("prototypes/id/validate", serde_json::json!({})),
+            (
+                "generations/plan",
+                serde_json::json!({"project_id": "p", "prototype_id": "t"}),
+            ),
+            ("generations/run", serde_json::json!({"plan_id": "plan"})),
+            ("projects/id/sync", serde_json::json!({})),
+        ] {
+            let response = client
+                .post(format!("http://{addr}/api/v1/{path}"))
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 503, "{path}");
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE", "{path}");
+            assert!(body["execution_id"].is_null());
+        }
+        server.abort();
     }
 
     #[tokio::test]

@@ -35,67 +35,17 @@ fn run(cli: Cli) -> Result<(), u8> {
             println!("{}", render_message(&msg, format));
             Ok(())
         }
-        Commands::Doctor => {
-            println!("{}", render_message("环境检查通过", format));
-            Ok(())
-        }
-        Commands::Init(_args) => {
-            println!("{}", render_message("工作目录已初始化", format));
-            Ok(())
-        }
-        Commands::Config(_args) => {
-            println!("{}", render_message("配置操作完成", format));
-            Ok(())
-        }
-        Commands::Model(_args) => {
-            // 领域命令需经 Capability Executor 执行（后续实现）。
-            println!(
-                "{}",
-                render_message("模型操作（待接入 Capability Executor）", format)
+        _ => {
+            let error = modlattice_capability::CapabilityError::new(
+                modlattice_capability::CapabilityErrorKind::DependencyUnavailable,
+                "CLI 尚未接入真实应用服务，未执行操作",
             );
-            Ok(())
-        }
-        Commands::Schema(_args) => {
-            println!(
-                "{}",
-                render_message("Schema 操作（待接入 Capability Executor）", format)
-            );
-            Ok(())
-        }
-        Commands::Prototype(_args) => {
-            println!(
-                "{}",
-                render_message("Prototype 操作（待接入 Capability Executor）", format)
-            );
-            Ok(())
-        }
-        Commands::Generate(_args) => {
-            println!(
-                "{}",
-                render_message("工程生成（待接入 Capability Executor）", format)
-            );
-            Ok(())
-        }
-        Commands::Project(_args) => {
-            println!(
-                "{}",
-                render_message("项目操作（待接入 Capability Executor）", format)
-            );
-            Ok(())
-        }
-        Commands::Execution(_args) => {
-            println!(
-                "{}",
-                render_message("执行记录查询（待接入 Capability Executor）", format)
-            );
-            Ok(())
-        }
-        Commands::Verify(_args) => {
-            println!(
-                "{}",
-                render_message("工程验证（待接入 Capability Executor）", format)
-            );
-            Ok(())
+            let response =
+                modlattice_adapter_common::error_response::ErrorResponse::from_capability_error(
+                    &error,
+                );
+            eprintln!("{}", modlattice_cli::output::render(&response, format));
+            Err(exit_codes::from_error_code(error.code()))
         }
     }
 }

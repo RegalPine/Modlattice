@@ -11,7 +11,7 @@
 //!   → 授权检查（PermissionCheckPort）
 //!   → PENDING → AUTHORIZED → RUNNING
 //!   → Handler 调用 → 输出契约核对
-//!   → ExecutionRecord 终态落库 → Evidence 关联
+//!   → 输出正文可回读 → 原子提交 ExecutionRecord 终态与全部 Evidence
 //! ```
 //!
 //! ## 三条不可让的语义
@@ -37,7 +37,7 @@ use crate::definition::CapabilityDefinition;
 use crate::error::{CapabilityError, CapabilityErrorKind, CapabilityResult};
 use crate::execution::{
     CapabilityExecutionRequest, CapabilityExecutionResult, EvidenceEntry, EvidenceLedger,
-    ExecutionDraft, ExecutionFinalization, ExecutionJournal,
+    ExecutionDraft, ExecutionFinalization, ExecutionJournal, ExecutionType,
 };
 use crate::handler::{
     CapabilityHandler, CapabilityInput, CapabilityOutput, ContractValidator, HandlerResolver,
@@ -132,7 +132,13 @@ impl CapabilityExecutorService {
         }
 
         // ── 3. 受理落库（同步路径起点为 PENDING）──────────────────────────────
-        let draft = ExecutionDraft::start_synchronously(context, request, input_digest);
+        // 执行类型由能力定义的分类与副作用派生（ARCH-011 §7.2），不再硬编码。
+        let draft = ExecutionDraft::start_synchronously(
+            context,
+            request,
+            input_digest,
+            ExecutionType::for_capability(definition.category(), definition.side_effect()),
+        );
         let execution_id = draft.execution_id;
         self.journal.begin(&draft).map_err(|err| {
             err.with_execution(execution_id)
@@ -152,7 +158,7 @@ impl CapabilityExecutorService {
         };
 
         // ── 5. 授权检查（§8.1：判定依据取自定义，不取自发现结果）───────────────
-        if let Err(reason) = self.authorize(context, definition) {
+        if let Err(reason) = self.authorize(context, definition, input_digest) {
             return self.reject(context, &draft, ExecutionStatus::Pending, reason);
         }
 
@@ -221,12 +227,18 @@ impl CapabilityExecutorService {
         match decide(policy, key, Some(input_digest), prior) {
             IdempotencyDecision::Fresh => Ok(None),
             IdempotencyDecision::Reuse { prior } => {
+                // B03 §5：复用会把**既有执行的详情**（状态/输出摘要/身份）回带给调用方，
+                // 因此必须先过授权——未授权者不得用幂等探针读取他人/他次的执行结果。
+                // 授权是纯判定（不写执行记录）；拒绝即返回，不泄漏任何前次细节。
+                self.authorize(context, definition, input_digest)?;
                 let reused = CapabilityExecutionResult::reused(&prior, request);
                 // 复用结论也必须自洽：§6.3「执行结果必须能关联 Execution Record」。
                 reused.ensure_coherent()?;
                 Ok(Some(reused))
             }
             IdempotencyDecision::Conflict { prior, reason } => {
+                // B03 §5：冲突结论携既有执行身份，同样先授权再在可信范围内返回。
+                self.authorize(context, definition, input_digest)?;
                 Err(CapabilityError::conflict(false, reason)
                     .with_execution(prior.execution_id)
                     .with_correlation(context.correlation_id()))
@@ -352,6 +364,7 @@ impl CapabilityExecutorService {
         &self,
         context: &ExecutionContext,
         definition: &CapabilityDefinition,
+        input_digest: modlattice_kernel::ContentDigest,
     ) -> Result<(), CapabilityError> {
         let version_text = definition.version().to_text();
         let request = AuthorizationRequest {
@@ -368,6 +381,7 @@ impl CapabilityExecutorService {
             now: context.timestamp(),
             correlation_id: Some(context.correlation_id()),
             execution_id: Some(context.execution_id()),
+            input_digest: Some(input_digest),
         };
         match self.authorizer.check(&request) {
             AuthorizationDecision::Granted { .. } => Ok(()),
@@ -388,7 +402,7 @@ impl CapabilityExecutorService {
         let execution_id = draft.execution_id;
         // 受理记录必须已携摘要（`execute` 第 2 步算好后写入 draft）；
         // 为空意味着记账链路断列，不得退化成「无凭据继续」。
-        let input_digest = draft.input_digest.ok_or_else(|| {
+        draft.input_digest.ok_or_else(|| {
             CapabilityError::new(
                 CapabilityErrorKind::InternalError,
                 "受理记录未携带输入摘要，无法完成产物关联",
@@ -423,11 +437,6 @@ impl CapabilityExecutorService {
             output_digest,
             handler_id: Some(stored.handler_id.as_str().to_string()),
         };
-        self.journal.finalize(&finalization).map_err(|err| {
-            err.with_execution(execution_id)
-                .with_detail("stage=finalization")
-        })?;
-
         let result = CapabilityExecutionResult::new(
             execution_id,
             definition.capability_id().clone(),
@@ -440,21 +449,19 @@ impl CapabilityExecutorService {
         .with_output_digest(output_digest);
         result.ensure_coherent()?;
 
-        if status == ExecutionStatus::Succeeded {
-            // 只有成功执行才有可留存的产物证据；失败事实由 ExecutionRecord 承载。
-            if let (Some(ledger), Some(output)) = (self.evidence.as_ref(), output.as_ref()) {
-                let entry = self.execution_evidence(
-                    context,
-                    definition,
-                    execution_id,
-                    output,
-                    input_digest,
-                );
-                ledger
-                    .record(&entry)
-                    .map_err(|err| err.with_detail("stage=evidence_linkage"))?;
+        let evidence = match (self.evidence.as_ref(), output.as_ref(), output_digest) {
+            (Some(_), Some(output), Some(digest)) => {
+                vec![self.execution_evidence(context, definition, execution_id, output, digest)]
             }
-        }
+            _ => Vec::new(),
+        };
+        // 一致性守卫在任何终态写入之前；不能成功后另行补登记证据。
+        self.journal
+            .commit_finalization(&finalization, result.output.as_ref(), &evidence)
+            .map_err(|err| {
+                err.with_execution(execution_id)
+                    .with_detail("stage=finalization")
+            })?;
         Ok(result)
     }
 
@@ -481,9 +488,8 @@ impl CapabilityExecutorService {
         definition: &CapabilityDefinition,
         execution_id: modlattice_kernel::ExecutionId,
         output: &CapabilityOutput,
-        input_digest: modlattice_kernel::ContentDigest,
+        digest: modlattice_kernel::ContentDigest,
     ) -> EvidenceEntry {
-        let digest = output.digest().unwrap_or(input_digest);
         EvidenceEntry {
             // 确定性 ID：同一次执行的证据重复登记时内容一致 → 端口按幂等成功处置。
             evidence_id: format!("{}:capability-execution", execution_id),
@@ -494,10 +500,8 @@ impl CapabilityExecutorService {
                 .map(str::to_string)
                 .unwrap_or_else(|| definition.capability_id().as_str().to_string()),
             subject_revision_id: None,
-            artifact_reference: output
-                .artifact_reference()
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("execution:{execution_id}")),
+            // 本证据证明执行输出正文；不能将 Handler 的其他引用配上输出摘要。
+            artifact_reference: format!("content:{}", digest.to_hex()),
             content_digest: digest,
             created_at: Timestamp::now_utc(),
             created_by: context.actor_id(),
@@ -528,11 +532,7 @@ impl CapabilityExecutorService {
             output_digest: None,
             handler_id: None,
         };
-        // REJECTED 是终态：写不进去就等于没有拒绝记录，此时必须报基础设施错误。
-        self.journal.finalize(&finalization).map_err(|err| {
-            err.with_detail(format!("stage=rejection_bookkeeping;original={code_text}"))
-        })?;
-        Ok(CapabilityExecutionResult::new(
+        let result = CapabilityExecutionResult::new(
             execution_id,
             draft.capability_id.clone(),
             draft.capability_version,
@@ -540,7 +540,14 @@ impl CapabilityExecutorService {
             None,
             Some(reason),
             false,
-        ))
+        );
+        result.ensure_coherent()?;
+        self.journal
+            .commit_finalization(&finalization, None, &[])
+            .map_err(|err| {
+                err.with_detail(format!("stage=rejection_bookkeeping;original={code_text}"))
+            })?;
+        Ok(result)
     }
 }
 
@@ -776,6 +783,7 @@ mod tests {
         begun: Mutex<Vec<ExecutionDraft>>,
         advances: Mutex<Vec<(ExecutionStatus, ExecutionStatus)>>,
         finals: Mutex<Vec<ExecutionFinalization>>,
+        entries: Mutex<Vec<EvidenceEntry>>,
         prior: Mutex<Option<PriorExecution>>,
         break_finalize: AtomicBool,
     }
@@ -805,6 +813,17 @@ mod tests {
                 ));
             }
             self.finals.lock().unwrap().push(update.clone());
+            Ok(())
+        }
+
+        fn commit_finalization(
+            &self,
+            update: &ExecutionFinalization,
+            _output: Option<&serde_json::Value>,
+            evidence: &[EvidenceEntry],
+        ) -> Result<(), CapabilityError> {
+            self.finalize(update)?;
+            self.entries.lock().unwrap().extend_from_slice(evidence);
             Ok(())
         }
 
@@ -1065,12 +1084,19 @@ mod tests {
         assert_eq!(result.output_digest, finalization.output_digest);
 
         // 证据关联（§11.2）：execution_id 是唯一联结键。
-        let entries = harness.ledger.entries.lock().unwrap();
+        let entries = harness.journal.entries.lock().unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].evidence_type, EVIDENCE_TYPE_CAPABILITY_EXECUTION);
         assert_eq!(entries[0].execution_id, result.execution_id);
         assert_eq!(entries[0].subject_id, "model-1");
-        assert_eq!(entries[0].artifact_reference, "artifact://model-1");
+        assert_eq!(
+            entries[0].artifact_reference,
+            format!("content:{}", entries[0].content_digest.to_hex())
+        );
+        assert!(
+            harness.ledger.entries.lock().unwrap().is_empty(),
+            "不能在终态提交后另补写证据"
+        );
         assert_eq!(
             entries[0].evidence_id,
             format!("{}:capability-execution", result.execution_id)

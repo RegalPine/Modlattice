@@ -43,6 +43,15 @@ impl RestError {
         Self::Domain(err)
     }
 
+    /// 未装配真实应用服务；沿用依赖不可用的稳定码和 503 映射。
+    #[must_use]
+    pub fn unavailable() -> Self {
+        Self::Capability(CapabilityError::new(
+            modlattice_capability::CapabilityErrorKind::DependencyUnavailable,
+            "应用服务尚未接线，未受理或执行操作",
+        ))
+    }
+
     /// 400 Bad Request。
     #[must_use]
     pub fn bad_request(msg: impl Into<String>) -> Self {
@@ -185,6 +194,17 @@ mod tests {
             body.error_code,
             modlattice_kernel::error::code::INVALID_ARGUMENT
         );
+    }
+
+    #[test]
+    fn unavailable_maps_to_503_without_execution_identity() {
+        let (status, body) = RestError::unavailable().to_response_parts();
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body.error_code,
+            modlattice_kernel::error::code::RESOURCE_UNAVAILABLE
+        );
+        assert!(body.execution_id.is_none());
     }
 
     #[test]

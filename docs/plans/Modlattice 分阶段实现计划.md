@@ -2,6 +2,14 @@
 
 > 工作执行计划文档（非冻结规范）。本文件用于编排 Modlattice 从工程实现到完整端到端验收的实施顺序、里程碑、任务分解与验收锚点。业务与技术语义以 `docs/specs/` 下的 MLT 规范、MLT-ARCH 架构细化、MLT-IMPL 工程实现为准，本计划不新增或改写规范定义，冲突时以规范为准。
 
+## 现行完整 P0 收口进度（追加，不回写历史）
+
+本轮保留完整 Local／Linux Server／同步 PostgreSQL／Web／Tauri 2／CLI／REST／Embedded 与 Remote MCP、真实生成／增量／恢复／M8 范围。原历史阶段表不作为当前产品完成证据。B01 已完成假成功止血与安全写盘负例，临时拒绝入口仍须由后续批次替换。B02 进行中：ADR 双目录唯一编号、历史分级与当前实施证据分离、完整成员依赖双锁、同步 PG 真实池及预检入口已落地；PG 17／Node 22／Linux 环境和原生窗口尚未获得完整运行证据。
+
+后续顺序：B03 共享装配／可信授权／原子执行 → B04 Requirement／Revision／Baseline 与 B05 能力映射／类型全集 → B06 持久化资产与安全生成 → B07 增量／追踪／恢复 → B08 有界受理及三协议 → B09 受控 Worker → B10 全 PG Port／双租户 → B11 Web／Tauri／TaskFlow 前端 → B12 全 GT／GP-E01～18／跨平台／M8。各批必须有正反测试和回读，当前均未完成。
+
+当前证据见 `modlattice/docs/implementation/B02-evidence.md`、`docs/adr/RISK-LEDGER.md` §六。无 remote 不宣称外部 CI 已运行；编译、静态模板、测试数量与环境缺失不能替代最终验收。缓存中的交付 Spec 不作编辑。
+
 ## 1. 概述与使用方式
 
 ### 1.1 定位

@@ -9,13 +9,16 @@
 //! （runtime 启动时把 `REQUIREMENT_SCHEMA_TEXT` 通过 `SchemaRepository` 落库并拿到
 //! 稳定 `SchemaId` 后，才能建 `Model + Revision`）。
 //!
-//! 因此本模块**只承担用例层的纯领域动作**（结构反序列化、CAS 期望比对、元素增删改的
-//! 语义收敛），把「拼装 Model 对象 → 走 insert / prepare/write_content/commit」的装配
-//! 步骤留给 runtime（`modlattice-runtime::capability::requirement_handlers`）注入的
-//! `RequirementPersistence` 端口实现，与本模块解耦。这一分层与 ADR-005「Handler 只做
-//! 契约转换」+ MLT-IMPL-07 §12「用例逻辑不得写进 Handler」双向一致：用例的领域部分
-//! 在本模块，仓储部分在 runtime。
+//! 因此本模块分两层：本文件的 [`RequirementModelingService`] 承担**纯领域动作**
+//! （结构反序列化、CAS 期望比对、元素增删改的语义收敛），[`store`] 子模块承担同一条
+//! 用例的**仓储注入完整形状**——Schema 注册／版本固定 → Model 创建 → Revision
+//! prepare／write_content／commit → 回读，全部经 [`crate::ModelAssetService`] 收口。
 //!
+//! > 更正（完整 P0 收口 B04 §1）：本节此前声称仓储步骤「留给 runtime 注入的
+//! > `RequirementPersistence` 端口」，而全仓并不存在该端口，导致需求资产**从未落库**。
+//! > 跨段不变式属应用逻辑而非装配逻辑（ADR-005 / MLT-IMPL-07 §12），因此收口在本 crate；
+//! > runtime 只提供端口实现（adapter），不再持有业务序列。
+
 //! ## 五个用例
 //!
 //! | # | 方法 | 对应 Capability | 领域动作 |
@@ -28,6 +31,8 @@
 
 // 内部编排模块：variant/method 语义已由模块头表格与各方法 doc 覆盖，此处放宽 crate-level `missing_docs`。
 #![allow(missing_docs)]
+
+pub mod store;
 
 use modlattice_kernel::{DomainError, DomainResult, ErrorCategory, ModelId, RevisionId, code};
 

@@ -9,11 +9,12 @@
 2. 每份 ADR 记录符合 template.md 字段与 ARCH-015 §4.2 状态词表，Validation Evidence 路径可解析，
    证据里的 commit 哈希真实存在。
 3. index.md 台账 ↔ ADR 记录 ↔ POC-RESULTS.md ↔ reports/README.md 四处状态一致。
-4. 分级纪律：POC-04~06 关联 ADR 严禁 ACCEPTED；ACCEPTED 的 ADR 必须有报告路径。
+4. 分级纪律：历史 POC-04~06 仍不得充当 ACCEPTED 的依据；后续实施证据独立关联。
 
 只读检查，不改任何文件。用法：python3 poc/scripts/xref-check.py
 """
 
+import argparse
 import glob
 import os
 import re
@@ -21,11 +22,15 @@ import shutil
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # poc/
-REPO = os.path.dirname(ROOT)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--repo", help="待校验仓库根；默认使用脚本所在仓库")
+args = parser.parse_args()
+REPO = os.path.abspath(args.repo) if args.repo else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.join(REPO, "poc")
 SPEC_DIR = os.path.join(REPO, "docs/specs/17-ARCH-架构细化")
 REPORTS = os.path.join(ROOT, "reports")
 ADR_DIR = os.path.join(REPO, "docs/adr")
+IMPLEMENTATION_ADR_DIR = os.path.join(REPO, "modlattice/docs/adr")
 
 STATUSES = {"PROPOSED", "ACCEPTED", "REJECTED", "DEFERRED", "SUPERSEDED"}
 TEMPLATE_SECTIONS = [
@@ -43,6 +48,7 @@ TEMPLATE_SECTIONS = [
 
 problems = []
 notes = []
+supplements = []
 checked_files = 0
 
 
@@ -115,7 +121,51 @@ def adrs_in(text):
 
 
 def load(path):
-    return open(path, encoding="utf-8").read()
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.read()
+    except (OSError, UnicodeError) as error:
+        problems.append(f"{os.path.relpath(path, REPO)}: 无法读取 → {error}")
+        return ""
+
+
+def section(text, title, whence, required=True):
+    """章节必须存在且唯一，截断于下一同级标题，不能用 split 下标掩盖坏记录。"""
+    matches = list(re.finditer(r"^## " + re.escape(title) + r"\s*$", text, re.M))
+    if len(matches) != 1:
+        if required or matches:
+            problems.append(f"{whence}: 章节 {title} 缺失或重复（{len(matches)}）")
+        return ""
+    start = matches[0].end()
+    following = re.search(r"^## ", text[start:], re.M)
+    return text[start:start + following.start()] if following else text[start:]
+
+
+def history_status(aid):
+    status, filename = adr_status[aid]
+    text = load(os.path.join(REPO, filename))
+    historical = re.search(r"\|\s*历史 PoC 状态\s*\|\s*(PROPOSED|DEFERRED|ACCEPTED|REJECTED|SUPERSEDED)\s*\|", text)
+    return historical.group(1) if historical else status
+
+
+def adr_files():
+    """根台账登记两目录主记录；实施补充不能成为第二份同编号主记录。"""
+    files = []
+    for directory in (ADR_DIR, IMPLEMENTATION_ADR_DIR):
+        for path in sorted(glob.glob(os.path.join(directory, "MLT-ADR-*.md"))):
+            text = load(path)
+            if re.search(r"\|\s*登记角色\s*\|\s*IMPLEMENTATION_SUPPLEMENT\s*\|", text):
+                parent = re.search(r"\|\s*所属 ADR\s*\|\s*(MLT-ADR-\d{3})\s*\|", text)
+                if not parent or not glob.glob(os.path.join(ADR_DIR, parent.group(1) + "-*.md")):
+                    problems.append(f"{os.path.relpath(path, REPO)}: 实施补充缺有效主记录")
+                else:
+                    supplements.append((os.path.relpath(path, REPO), parent.group(1)))
+                continue
+            files.append(os.path.relpath(path, REPO))
+    return files
+
+
+ADR_FILES = adr_files()
 
 
 # 规范文件名 → 正文；ARCH-NNN → 该文件的小节号集合
@@ -143,14 +193,15 @@ def check_spec_ref(ref, whence):
 # ---------------------------------------------------------------- 1. 报告
 report_adr = {}  # poc 序号 → (结论状态, [ADR], 报告文件名)
 adr_status = {}  # 先扫一轮 ADR，供报告侧引用校验
-for fn in sorted(os.listdir(ADR_DIR)):
-    if not fn.startswith("MLT-ADR-"):
-        continue
-    head = load(os.path.join(ADR_DIR, fn))
+for fn in ADR_FILES:
+    head = load(os.path.join(REPO, fn))
     aid = re.search(r"\|\s*ADR ID\s*\|\s*(MLT-ADR-\d{3})\s*\|", head)
     st = re.search(r"\|\s*Status\s*\|\s*(\w+)", head)
     if aid and st and st.group(1) in STATUSES:
-        adr_status[aid.group(1)] = (st.group(1), fn)
+        if aid.group(1) in adr_status:
+            problems.append(f"{fn}: 重复 ADR 编号 {aid.group(1)}，已有 {adr_status[aid.group(1)][1]}")
+        else:
+            adr_status[aid.group(1)] = (st.group(1), fn)
 for fn in sorted(os.listdir(REPORTS)):
     if not (fn.startswith("poc0") and fn.endswith(".md")):
         continue
@@ -160,7 +211,7 @@ for fn in sorted(os.listdir(REPORTS)):
     if not fm:
         problems.append(f"reports/{fn}: 缺 front-matter")
         continue
-    fields = dict(re.findall(r"^([^:\n]+):\s*(.*)$", fm.group(1), re.M))
+    fields = dict(re.findall(r"^([^:\n]+):[ \t]*(.*)$", fm.group(1), re.M))
     for key in ("poc", "结论状态", "关联规范", "关联 ADR", "crate", "测试", "commit"):
         if key not in fields:
             problems.append(f"reports/{fn}: front-matter 缺字段「{key}」")
@@ -171,7 +222,7 @@ for fn in sorted(os.listdir(REPORTS)):
         if not any(exists(x) for x in expand(c)):
             problems.append(f"reports/{fn}: crate 路径不存在 → {c}")
     for d in tdirst:
-        if not expand(d):
+        if not any(exists(x) for x in expand(d)):
             problems.append(f"reports/{fn}: 测试目录不存在 → {d}")
 
     for ref in re.findall(r"MLT-ARCH-\d{3}\s*§\s*[\d.]+", fields.get("关联规范", "")):
@@ -207,9 +258,9 @@ for fn in sorted(os.listdir(REPORTS)):
     adrs = [f"MLT-ADR-{x}" for x in re.findall(r"MLT-ADR-(\d{3})", raw_adr_field)]
     # 若写了 `MLT-ADR-NNN（STATUS）`，该状态必须与 ADR 记录/台账一致
     for aid, claim in re.findall(r"(MLT-ADR-\d{3})\s*[（(]\s*(PROPOSED|ACCEPTED\*?|DEFERRED|REJECTED|SUPERSEDED)", raw_adr_field):
-        if aid in adr_status and adr_status[aid][0] != claim.rstrip("*"):
+        if aid in adr_status and history_status(aid) != claim.rstrip("*"):
             problems.append(
-                f"reports/{fn}: front-matter 标 {aid}（{claim}）但记录为 {adr_status[aid][0]}"
+                f"reports/{fn}: front-matter 标 {aid}（{claim}）但历史状态为 {history_status(aid)}"
             )
     report_adr[n] = (st, adrs, fn)
     # 分级纪律
@@ -234,27 +285,22 @@ for fn in sorted(os.listdir(REPORTS)):
         problems.append(f"reports/README.md: 未索引 {fn}")
 
 # ---------------------------------------------------------------- 2. ADR 记录
-for fn in sorted(os.listdir(ADR_DIR)):
-    if not fn.startswith("MLT-ADR-"):
-        continue
+for fn in ADR_FILES:
     checked_files += 1
-    text = load(os.path.join(ADR_DIR, fn))
+    text = load(os.path.join(REPO, fn))
     aid = re.search(r"\|\s*ADR ID\s*\|\s*(MLT-ADR-\d{3})\s*\|", text)
     if not aid:
         problems.append(f"adr/{fn}: 缺 ADR ID 字段")
         continue
-    if not fn.startswith(aid.group(1)):
+    if not os.path.basename(fn).startswith(aid.group(1)):
         problems.append(f"adr/{fn}: ADR ID {aid.group(1)} 与文件名不一致")
     st = re.search(r"\|\s*Status\s*\|\s*(\w+)", text)
     if not st or st.group(1) not in STATUSES:
         problems.append(f"adr/{fn}: Status 不在 §4.2 五态词表")
         continue
     status = st.group(1)
-    adr_status[aid.group(1)] = (status, fn)
-
     for sec in TEMPLATE_SECTIONS:
-        if sec not in text:
-            problems.append(f"adr/{fn}: 缺 template 段「{sec}」")
+        section(text, sec.removeprefix("## "), fn)
     rev = next((l for l in text.splitlines() if "可逆性**：" in l), None)
     segment = ""
     if rev:
@@ -262,8 +308,8 @@ for fn in sorted(os.listdir(ADR_DIR)):
     if not any(w in segment for w in ("半可逆", "难逆", "可逆")):
         problems.append(f"adr/{fn}: Consequences 未用§2.4 词表标注可逆性（可逆/半可逆/难逆）")
 
-    ev = text.split("## Validation Evidence")[1].split("## Related Documents")[0]
-    for p in sorted(set(re.findall(r"`((?:poc|docs)/[^`|]+)`", ev))):
+    ev = section(text, "Validation Evidence", fn)
+    for p in sorted(set(re.findall(r"`((?:poc|docs|modlattice)/[^`|]+)`", ev))):
         p = p.split("（")[0].split(" ")[0].rstrip("/.,")
         if "::" in p:  # 形如 file.rs::test_name
             p = p.split("::")[0]
@@ -272,7 +318,7 @@ for fn in sorted(os.listdir(ADR_DIR)):
         if not any(exists(x) for x in expand(p)):
             problems.append(f"adr/{fn}: Validation Evidence 路径不可解析 → {p}")
     if status == "ACCEPTED":
-        if not re.search(r"poc/reports/[a-z0-9_-]+\.md", ev):
+        if not re.search(r"(?:poc/reports|modlattice/docs/implementation)/[A-Za-z0-9_-]+\.md", ev):
             problems.append(f"adr/{fn}: ACCEPTED 但证据未指向验证报告")
         if "待提交后回填" in ev:
             notes.append(f"adr/{fn}: ACCEPTED 但 commit_id 待提交后回填（阶段 0 产物未入库）")
@@ -282,25 +328,39 @@ for fn in sorted(os.listdir(ADR_DIR)):
         for h in re.findall(r"\b[0-9a-f]{7,40}\b", line):
             if COMMITS and h not in COMMITS:
                 problems.append(f"adr/{fn}: commit_id {h} 在 git 历史中不存在")
-    if status not in ("ACCEPTED",) and "POC-0" not in text:
-        problems.append(f"adr/{fn}: 未标注关联 POC")
+    if status != "ACCEPTED" and "POC-0" not in text and "关联实施批次" not in text:
+        problems.append(f"{fn}: 未标注关联 POC 或实施批次")
+    historical = re.search(r"\|\s*历史 PoC 状态\s*\|", text)
+    if historical and status == "ACCEPTED" and history_status(aid.group(1)) != "ACCEPTED":
+        implementation = section(text, "Implementation Evidence", fn)
+        if not re.search(r"modlattice/docs/implementation/[A-Za-z0-9_-]+\.md", implementation):
+            problems.append(f"{fn}: 后续 ACCEPTED 缺独立实施报告，不能复用历史预研结论")
+        for path in re.findall(r"modlattice/docs/implementation/[A-Za-z0-9_-]+\.md", implementation):
+            if not exists(path):
+                problems.append(f"{fn}: Implementation Evidence 路径不可解析 → {path}")
+            elif not load(os.path.join(REPO, path)).strip():
+                problems.append(f"{fn}: Implementation Evidence 报告为空 → {path}")
 
 for n, (st, adrs, rfn) in sorted(report_adr.items()):
     for a in adrs:
         if a not in adr_status:
             problems.append(f"reports/{rfn}: 关联 {a} 但未建档（§4.4 编号须有记录文件）")
-        elif n >= 4 and adr_status[a][0] == "ACCEPTED":
+        elif n >= 4 and history_status(a) == "ACCEPTED":
             problems.append(f"adr/{adr_status[a][1]}: 预研 POC-{n} 关联 ADR 严禁 ACCEPTED")
 
 # ---------------------------------------------------------------- 3. 四处一致
 idx = load(os.path.join(ADR_DIR, "index.md"))
-idx_rows = dict(
-    (m.group(1), m.group(2))
-    for m in re.finditer(r"^\|\s*(MLT-ADR-\d{3})\s*\|[^|]*\|\s*([A-Z*]+)\s*\|", idx, re.M)
-)
+idx_rows = {}
+for match in re.finditer(r"^\|\s*(MLT-ADR-\d{3})\s*\|[^|]*\|\s*([A-Z*]+)\s*\|", idx, re.M):
+    aid, status = match.group(1), match.group(2)
+    if aid in idx_rows:
+        problems.append(f"index.md: 重复登记 {aid}")
+    idx_rows[aid] = status
+for aid in sorted(set(adr_status) - set(idx_rows)):
+    problems.append(f"index.md: 未登记主记录 {aid}")
 # 台账行数期望不写死：从 ARCH-015 §4.4（ADR 编号目录）实抽，确保“新增编号必须先回写 §4.4”这条
 # 治理规则（docs/adr/README.md 编号规则 / IMPL-01 §9.3）被自动拦截——只改 index.md 而不回写规范会直接失败。
-def adr_catalog_count():
+def adr_catalog_ids():
     hits = sorted(glob.glob(os.path.join(SPEC_DIR, "MLT-ARCH-015*.md")))
     if not hits:
         return None
@@ -308,21 +368,29 @@ def adr_catalog_count():
     m = re.search(r"^###\s+4\.4\b.*?(?=^###\s+4\.5\b)", text, re.M | re.S)
     if not m:
         return None
-    return len(set(re.findall(r"^\|\s*(MLT-ADR-\d{3})\s*\|", m.group(0), re.M)))
+    ids = re.findall(r"^\|\s*(MLT-ADR-\d{3})\s*\|", m.group(0), re.M)
+    if len(ids) != len(set(ids)):
+        problems.append("ARCH-015 §4.4: 重复编号登记")
+    return set(ids)
 
 
-CATALOG_N = adr_catalog_count()
-if CATALOG_N is None:
-    problems.append("ARCH-015 §4.4 编号目录不可解析（无法校验台账行数）")
-elif len(idx_rows) != CATALOG_N:
-    problems.append(f"index.md: 台账行 {len(idx_rows)} != ARCH-015 §4.4 的 {CATALOG_N} 项")
+CATALOG_IDS = adr_catalog_ids()
+if CATALOG_IDS is None:
+    problems.append("ARCH-015 §4.4 编号目录不可解析（无法校验台账编号）")
+elif set(idx_rows) != CATALOG_IDS:
+    problems.append(f"index.md: 编号集合与 ARCH-015 §4.4 不一致；缺少 {sorted(CATALOG_IDS - set(idx_rows))}；多出 {sorted(set(idx_rows) - CATALOG_IDS)}")
+for filename, parent in supplements:
+    if parent not in adr_status or parent not in idx_rows:
+        problems.append(f"{filename}: 实施补充缺有效主记录或根台账登记 {parent}")
 for aid, shown in sorted(idx_rows.items()):
     body_st = shown.rstrip("*")
     if aid in adr_status:
         real = adr_status[aid][0]
         if real != body_st:
             problems.append(f"index ↔ {aid}: 台账 {shown} vs 记录文件 {real}")
-        if f"`{adr_status[aid][1]}`" not in idx:
+        filename = adr_status[aid][1]
+        registered_path = os.path.basename(filename) if filename.startswith("docs/adr/") else filename
+        if f"`{registered_path}`" not in idx:
             problems.append(f"index.md: 「逐条 ADR 记录文件」表缺 {aid}")
     elif shown != "PROPOSED":
         problems.append(f"index.md: {aid} 状态 {shown} 却未建档（仅 PROPOSED 允许未建档）")
@@ -331,7 +399,7 @@ for m in re.finditer(
     r"^\|\s*(MLT-ADR-\d{3})\s*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|", idx, re.M
 ):
     aid, ev = m.group(1), m.group(2)
-    for p in re.findall(r"poc/reports/[a-z0-9_-]+\.md", ev):
+    for p in re.findall(r"(?:poc|docs|modlattice)/[^\s`|；（）]+\.md", ev):
         if not exists(p):
             problems.append(f"index.md {aid}: 证据位置不可解析 → {p}")
     for h in re.findall(r"\.md@([0-9a-f]{7,40})", ev):
@@ -346,7 +414,10 @@ for n, (st, adrs, rfn) in sorted(report_adr.items()):
     if row is None:
         problems.append(f"POC-RESULTS.md: 缺 POC-0{n} 行")
         continue
-    want = {"已结论": "已结论", "待验证": "待验证", "候选": "候选"}[st.split("（")[0]]
+    want = next((kind for kind in ("已结论", "待验证", "候选") if kind in st), None)
+    if want is None:
+        problems.append(f"reports/{rfn}: 无法映射结论状态 → {st}")
+        continue
     cols = [c.strip() for c in row.split("|")]
     if want not in row:
         problems.append(f"POC-RESULTS.md POC-0{n}: 结论状态与报告不一致（报告={want}）")
@@ -359,7 +430,7 @@ for n, (st, adrs, rfn) in sorted(report_adr.items()):
             problems.append(f"index.md: 未出现 {a}（POC-0{n} 声明关联）")
         else:
             mapped = {"已结论": "ACCEPTED", "待验证": "DEFERRED", "候选": "PROPOSED"}[want]
-            shown = idx_rows[a].rstrip("*")
+            shown = history_status(a) if a in adr_status else idx_rows[a].rstrip("*")
             if shown == "ACCEPTED" and mapped != "ACCEPTED":
                 problems.append(f"三态映射冲突: {a} 台账 {shown} vs PoC 结论 {want}")
             if mapped == "ACCEPTED" and shown not in ("ACCEPTED",):
@@ -373,10 +444,10 @@ missing = sorted(expect - ledger)
 if missing:
     problems.append(f"RISK-LEDGER: 缺编号 {missing}（§15 R-001~R-010 + 计划 §14 R-1~R-6）")
 for aid, (status, fn) in sorted(adr_status.items()):
-    text = load(os.path.join(ADR_DIR, fn))
+    text = load(os.path.join(REPO, fn))
     if "## Risks" not in text:
         continue
-    risks = text.split("## Risks")[1].split("## Validation Evidence")[0]
+    risks = section(text, "Risks", fn)
     for rid in sorted(set(re.findall(r"\*\*(R-[\d]+)\*\*", risks))):
         if rid not in ledger:
             problems.append(f"adr/{fn}: Risks 引用 {rid} 未在 RISK-LEDGER 登记")

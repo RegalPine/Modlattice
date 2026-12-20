@@ -45,7 +45,8 @@ pub use discovery::{Availability, CapabilityDescriptor, CapabilityQuery};
 pub use error::{CapabilityError, CapabilityErrorKind, CapabilityResult};
 pub use execution::{
     BusinessOutcome, CapabilityExecutionRequest, CapabilityExecutionResult, EvidenceEntry,
-    EvidenceLedger, ExecutionDraft, ExecutionFinalization, ExecutionJournal, business_outcome,
+    EvidenceLedger, ExecutionDraft, ExecutionFinalization, ExecutionJournal, ExecutionType,
+    business_outcome,
 };
 pub use executor::{
     CancellationSignal, CapabilityExecutor, CapabilityExecutorService,
@@ -62,8 +63,8 @@ pub use identity::{
     VersionCompatibility,
 };
 pub use permission::{
-    ApprovalRecord, AuthorizationDecision, AuthorizationRequest, Delegation, DenyAll, GrantRecord,
-    PermissionCheckPort, PolicyGate, is_delegated_subject,
+    ApprovalOutcome, ApprovalRecord, AuthorizationDecision, AuthorizationRequest, Delegation,
+    DenyAll, GrantRecord, PermissionCheckPort, PolicyGate, is_delegated_subject,
 };
 pub use registry::{
     CapabilityCatalog, CapabilityRegistry, CatalogRegistry, HandlerLinkage, InMemoryRegistry,

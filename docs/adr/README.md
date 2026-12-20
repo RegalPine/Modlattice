@@ -14,7 +14,9 @@
 
 ## 编号规则（ARCH-015 §4.4）
 
-统一使用 `MLT-ADR-NNN`。**编号只能取自 ARCH-015 §4.4 已登记目录**（现为 `MLT-ADR-001`~`MLT-ADR-018`，见 `index.md`），禁止另造。目录外确需新增编号时，必须走变更治理（MLT-IMPL-01 §9.3 / 分阶段实现计划 §12.4）并回写 ARCH-015 §4.4，随后同步 `index.md` 台账与 `poc/scripts/xref-check.py` 的台账行数期望。
+统一使用 `MLT-ADR-NNN`。根 `docs/adr/index.md` 是根与实施两目录唯一登记表，编号须同步 ARCH-015 §4.4（001～024；023／024 为 B05 预留）。目录外新增编号先全局查重，再按变更治理回写规范与台账；已被不同主题占用时停止报告，不自动换号。xref 同时核对编号集合、重复编号和主记录路径，不能仅比较行数。
+
+根 ADR-019／020 保留模板引擎／Journal 历史编号；实施 rmcp／stdio 记录分别重编号为 ADR-021／022。实施 ADR-006 仅为补充，须声明 `登记角色=IMPLEMENTATION_SUPPLEMENT` 和有效 `所属 ADR`，不允许第二份同编号主记录。
 
 ## 状态词表（ARCH-015 §4.2）
 
@@ -30,7 +32,7 @@
 
 ## 与 PoC 结论状态的映射
 
-`poc/POC-RESULTS.md` 的三态与本目录 ADR 状态双向映射：
+`poc/POC-RESULTS.md` 的三态与历史 PoC 对应的 ADR 状态映射如下；后续实施可在主记录中显式登记 `历史 PoC 状态`，当前 ACCEPTED 不倒灌为历史已验证。推进须增加独立 `Implementation Evidence` 的真实报告与可回读证据，不能复用历史预研作为完整验收：
 
 | PoC 结论状态 | ADR 状态 |
 |---|---|
@@ -46,6 +48,8 @@
 4. 领域语义、模型格式和资产身份发生变化时，必须分析历史资产兼容性。
 5. ADR 必须关联受影响的规范和实现模块。
 6. 重要决策必须经过相应 PoC，或明确记录免验证理由。
+7. ACCEPTED 仅覆盖实现与实测范围；未执行的 PG、Linux sandbox、Remote／Desktop 维度标 BLOCKED，不能用静态骨架、feature 编译或测试总数代替实际交付。
+8. 当前完整 P0 包含 Embedded stdio 和 Remote MCP；“远程留 P1”只作为旧阶段范围保留。
 
 ## 登记流程
 

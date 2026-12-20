@@ -35,6 +35,10 @@ ARCH-012 §11.1 给出更强的措辞：「任何模块**不得通过拼接路�
 
 ## Decision
 
+### B02 现行安全边界（待 B03／B09 实施验收）
+平台认证采用可撤销／轮换的高熵 opaque Bearer：只保存摘要和元数据，短期会话与长期 API 凭据分离；本地原始凭据进入 OS 安全存储（keyring 3）。VerifiedIdentity 私有构造，只能来自已校验凭据；请求角色、主体或租户字段不构成信任。RBAC／ABAC／Delegation 与绑定输入、资源、操作、主体和有效期的 Approval 统一注入执行入口。R0／R1 仍验资源权限，ExternalExecution 不提前绕过 R3 审批。PG Scoped RepositorySet＋事务 SET LOCAL＋RLS，文件和任务同样隔离。Server 执行基线由 ADR-015 固定 Linux＋bubblewrap。以上为实施选择，不是已通过安全验收，当前保持 PROPOSED。
+
+### 阶段 0 历史裁决
 **本 ADR 不选隔离方案**，阶段 0 只固定以下四条已具备 spike 证据的机制性结论：
 
 1. **「不得通过拼接路径绕过 Root」必须在类型层成立**：把校验结果编码为封闭类型，使"未校验的路径值"在编译期不可表达，从而让绕过成为类型错误而非评审疏漏。实测证明该设计与 `canonicalize` 语义（含不存在路径、符号链接）可共存，成本 19.2µs/次。

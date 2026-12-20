@@ -20,11 +20,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 阶段 1 成员 crate。
+# 完整 P0 成员：新增成员必须同步进入声明侧和源码侧双锁。
 KERNEL = "modlattice-kernel"
-DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema", "modlattice-requirement", "modlattice-prototype", "modlattice-generation", "modlattice-workspace"]
+DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema", "modlattice-requirement", "modlattice-prototype", "modlattice-generation", "modlattice-workspace", "modlattice-security", "modlattice-traceability"]
 CORE = DOMAIN + ["modlattice-repository", "modlattice-capability", "modlattice-application"]
-ALL = CORE + ["modlattice-storage-sqlite", "modlattice-runtime", "modlattice-mcp"]
+STORAGE = {"modlattice-storage-sqlite", "modlattice-storage-postgres"}
+ADAPTERS = {"modlattice-adapter-common", "modlattice-cli", "modlattice-rest", "modlattice-mcp"}
+HOSTS = {"modlattice-local", "modlattice-server", "modlattice-desktop"}
+INFRA = STORAGE | ADAPTERS | HOSTS | {"modlattice-runtime"}
+ALL = CORE + sorted(INFRA)
+# runtime → generation/workspace/prototype 为已批准的共享装配边；不得倒向 application。
+ASSEMBLY_EDGES = {"modlattice-generation", "modlattice-workspace", "modlattice-prototype"}
 
 # Golden Project 示例工程（MLT-IMPL-08）：它是依赖图的叶子，不得被任何核心 crate 引用。
 TASKFLOW = "taskflow"
@@ -35,19 +41,25 @@ TASKFLOW_ALLOWED_THIRDPARTY = {"serde", "serde_json", "thiserror", "tempfile"}
 FORBIDDEN_EDGES = {
     "禁令 1 kernel 不依赖任何下层/上层模块": {KERNEL: set(ALL) - {KERNEL}},
     "禁令 2 领域 crate 不依赖基础设施 crate": {
-        crate: {"modlattice-storage-sqlite", "modlattice-runtime", "modlattice-mcp"} for crate in DOMAIN
+        crate: INFRA for crate in DOMAIN
     },
     "禁令 3 领域模块不直接依赖协议入口": {
-        crate: {"modlattice-application", "modlattice-runtime", "modlattice-mcp"} for crate in DOMAIN
+        crate: ADAPTERS | HOSTS | {"modlattice-application", "modlattice-runtime"} for crate in DOMAIN
     },
     "禁令 4 不得通过 common 绕过领域边界": {crate: {"modlattice-common"} for crate in ALL},
     "禁令 5 入口层不复制领域业务规则（runtime 不得被 application 依赖）": {
-        "modlattice-application": {"modlattice-runtime"}
+        "modlattice-application": INFRA
     },
     "禁令 6 Port 与 Adapter 不混合定义": {
-        "modlattice-repository": {"modlattice-storage-sqlite"},
-        "modlattice-storage-sqlite": {"modlattice-application", "modlattice-runtime"},
+        "modlattice-repository": INFRA | {"modlattice-generation", "modlattice-workspace"},
+        **{crate: ADAPTERS | HOSTS | {"modlattice-application", "modlattice-runtime"} for crate in STORAGE},
     },
+    "协议适配器必须经过 application，不能直接持业务仓储或引擎": {
+        crate: (set(DOMAIN) | STORAGE | HOSTS | {"modlattice-repository", "modlattice-runtime"}) - {KERNEL}
+        for crate in ADAPTERS
+    },
+    "security 只依赖 kernel": {"modlattice-security": set(ALL) - {KERNEL, "modlattice-security"}},
+    "traceability 只依赖 kernel/repository": {"modlattice-traceability": set(ALL) - {KERNEL, "modlattice-repository", "modlattice-traceability"}},
     # 阶段 3 新增（ARCH-007 §2.1）：核心 crate 不得依赖 MCP 适配层。
     "禁令 8 核心 crate 不得依赖 MCP 适配层": {
         crate: {"modlattice-mcp"} for crate in CORE
@@ -96,26 +108,20 @@ def metadata() -> dict:
     return json.loads(proc.stdout)
 
 
-def main() -> int:
-    meta = metadata()
-    pkgs = {p["name"]: p for p in meta["packages"]}
-
-    missing = [c for c in ALL if c not in pkgs]
-    if missing:
-        print(f"✗ workspace 缺少成员 crate: {missing}")
-        return 1
-    # 示例工程必须在 members 内：只在 exclude 里的话，GP-01~GP-10 与 `cargo test
-    # --workspace` 脱钩，门禁就验不到端到端闭环（MLT-IMPL-08 §11.3）。
-    if TASKFLOW not in pkgs:
-        print(f"✗ {TASKFLOW} 不在 workspace members（Golden Project 必须参与门禁）")
-        return 1
-
+def validate(meta: dict) -> list[str]:
+    pkgs = {p["name"]: p for p in meta["packages"] if p["id"] in meta["workspace_members"]}
+    missing = sorted((set(ALL) | {TASKFLOW}) - set(pkgs))
+    unknown = sorted(set(pkgs) - (set(ALL) | {TASKFLOW}))
     problems: list[str] = []
+    if missing:
+        problems.append(f"workspace 缺少成员 crate: {missing}")
+    if unknown:
+        problems.append(f"workspace 成员未纳入双锁: {unknown}")
     edges = {
-        name: {d["name"] for d in pkgs[name]["dependencies"] if d.get("kind") in (None, "runtime", "dev")}
+        name: {d["name"] for d in pkgs[name]["dependencies"]}
         for name in pkgs
     }
-    # 完整第三方面（含 dev/normal 与 workspace 传递来源），供禁词表比对。
+    # 检查全部直接生产/dev/build/target 声明；不将同步驱动的传递 Tokio 误算为核心 async API。
     declared = {name: {d["name"] for d in pkgs[name]["dependencies"]} for name in pkgs}
 
     for rule, pairs in FORBIDDEN_EDGES.items():
@@ -147,8 +153,29 @@ def main() -> int:
     if leaked:
         problems.append(f"taskflow 引入了核心之外的基础设施依赖（IMPL-08 §12）: {leaked}")
 
+    infrastructure_sdks = {"async-std", "futures", "sqlx", "diesel", "rusqlite", "axum",
+                           "reqwest", "tauri", "r2d2", "native-tls"}
+    for crate, dependencies in declared.items():
+        if crate in CORE and dependencies & infrastructure_sdks:
+            problems.append(f"{crate}: 核心不得直接声明基础设施 SDK {sorted(dependencies & infrastructure_sdks)}")
+        if "rmcp" in dependencies and crate != "modlattice-mcp":
+            problems.append(f"{crate}: rmcp 只能位于 MCP 边缘")
+        if "schemars" in dependencies and crate != "modlattice-mcp":
+            problems.append(f"{crate}: schemars 只能位于 MCP 边缘")
+        if "tokio" in dependencies and crate not in {"modlattice-mcp", "modlattice-rest"} | HOSTS:
+            problems.append(f"{crate}: 直接 Tokio 依赖只能位于协议边缘或宿主")
+        if dependencies & {"postgres", "r2d2_postgres", "postgres-native-tls"} and crate != "modlattice-storage-postgres":
+            problems.append(f"{crate}: PostgreSQL 驱动只能位于 PG adapter")
+    return problems
+
+
+def main() -> int:
+    meta = metadata()
+    problems = validate(meta)
+    pkgs = {p["name"]: p for p in meta["packages"] if p["id"] in meta["workspace_members"]}
+    declared = {name: {d["name"] for d in p["dependencies"]} for name, p in pkgs.items()}
     print(f"依赖检查：{len(pkgs)} 个成员 crate，声明边如下")
-    for crate in ALL + [TASKFLOW]:
+    for crate in sorted(pkgs):
         internal = sorted(d for d in declared[crate] if d.startswith("modlattice-"))
         external = sorted(d for d in declared[crate] if not d.startswith("modlattice-"))
         print(f"  {crate}: 内部 {internal or '—'} / 外部 {external or '—'}")
@@ -158,8 +185,9 @@ def main() -> int:
         for p in problems:
             print("  ✗", p)
         return 1
-    print("\n✓ 六条依赖禁令 + kernel 白名单 + 核心链无 async/DB/协议依赖 + taskflow 无",
-          "反向依赖，全部通过。")
+    for edge in sorted(ASSEMBLY_EDGES):
+        print(f"  已登记装配边：modlattice-runtime → {edge}")
+    print("\n✓ 完整成员依赖禁令 + kernel 白名单 + 核心直接 SDK 边界 + taskflow 无反向依赖，全部通过。")
     return 0
 
 

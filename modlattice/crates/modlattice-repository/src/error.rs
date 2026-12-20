@@ -151,6 +151,11 @@ pub enum AssetKind {
     Journal,
     /// 来源记录（阶段 6，ARCH-011 §8）。
     Provenance,
+    /// 安全身份资产（凭据摘要 / 会话 / 租户，完整 P0 收口 B03、ARCH-011 §5）。
+    ///
+    /// 单列一类：凭据冲突（同一验证子串重复）、会话越权与领域资产冲突语义不同，
+    /// 且本类记录**只存摘要、绝不存原始秘密**，需要独立身份以区分诊断。
+    Security,
 }
 
 impl AssetKind {
@@ -175,14 +180,15 @@ impl AssetKind {
             AssetKind::Artifact => "Artifact",
             AssetKind::Journal => "Journal",
             AssetKind::Provenance => "Provenance",
+            AssetKind::Security => "Security",
         }
     }
 
     /// 词表规模（供测试锁死「未增删」）。
-    pub const COUNT: usize = 18;
+    pub const COUNT: usize = 19;
 
     /// 词表，供测试断言未增删。
-    pub const ALL: [AssetKind; 18] = [
+    pub const ALL: [AssetKind; 19] = [
         AssetKind::Model,
         AssetKind::Revision,
         AssetKind::Version,
@@ -201,6 +207,7 @@ impl AssetKind {
         AssetKind::Artifact,
         AssetKind::Journal,
         AssetKind::Provenance,
+        AssetKind::Security,
     ];
 }
 

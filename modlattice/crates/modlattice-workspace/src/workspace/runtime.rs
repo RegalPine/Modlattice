@@ -198,15 +198,22 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// 同一进程内并行跑的线程可能拿到相同的时钟读数（macOS 上
+    /// `SystemTime` 粒度可达微秒级），仅靠 pid+时间戳会得到同名目录，随后某个
+    /// 用例的 `cleanup` 会把另一个用例正在读的目录删掉。序列号把这种碰撞消除。
+    static WS_SEQ: AtomicU64 = AtomicU64::new(0);
 
     fn temp_workspace() -> (PathBuf, WorkspaceRuntime) {
         let dir = std::env::temp_dir().join(format!(
-            "modlattice-ws-runtime-{}-{}",
+            "modlattice-ws-runtime-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            WS_SEQ.fetch_add(1, Ordering::Relaxed),
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let runtime = WorkspaceRuntime::new(&dir).unwrap();

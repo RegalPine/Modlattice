@@ -19,6 +19,7 @@
 //! 上述三条在 `tests/architecture.rs`（MLT-IMPL-02 §5.2/§5.3 六条禁令）与
 //! `scripts/deps-check.py` 中被自动校验。
 
+pub mod assembly;
 pub mod capability;
 pub mod config;
 pub mod security_integration;
@@ -29,3 +30,5 @@ pub const CRATE_NAME: &str = "modlattice-runtime";
 // 公共 API 显式收口（MLT-IMPL-02 §15）：对外只暴露运行配置与能力侧装配入口；
 // 上层拿到的始终是 `modlattice-capability` 定义的端口 trait 对象，而不是本 crate 的具体类型。
 pub use config::{CONTENT_DIR_NAME, DB_FILE_NAME, RuntimeConfig};
+// 共享装配入口（计划 B03 §1）：宿主统一经 `CoreRuntime` 驱动 Local／Server 装配。
+pub use assembly::{CoreRuntime, RepositorySet, security_authorizer};

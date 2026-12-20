@@ -38,6 +38,14 @@
 
 ## Decision
 
+### B02 现行完整 P0 边界（并发／取消尚待 B08／B09 验收）
+
+核心领域、application、capability 与 Repository Port 保持同步 `fn`、对象安全、`Send + Sync`。Tokio／axum／rmcp 只在协议边缘和宿主入口；同步 PG 驱动内部的传递 Tokio 不构成核心直接 async API。声明侧审查全部 normal／dev／build／target 依赖及别名，源码侧覆盖完整交付成员。
+
+并发调度与取消在本轮是 P0，不沿用阶段 1 的 P1 排除：admission 先于 `spawn_blocking`，业务／租户／载荷／排队预算有界，许可持至实际任务结束，查询／取消保留控制额度。同步从 PENDING、异步从持久化 ACCEPTED 开始且复用同一 execution_id；所有迁移遵守现有十一态及 CAS，取消只有进程树真正回收后才完成。B03／B08／B09 需补真实原子提交、持久受理和进程测试，不能因同步 trait 已验证而宣称这些能力完成。
+
+### 阶段 1 历史裁决
+
 **阶段 1 全链采用同步 trait，不引入 `tokio`/`async-std`/`futures` 运行时依赖**，具体口径：
 
 1. `modlattice-kernel/-model/-schema/-repository/-storage-sqlite/-capability/-application/-runtime` 的公开端口一律同步 `fn`，trait 对象边界统一 `Send + Sync`（保证上层可跨线程移动，但不承诺 async）。
@@ -87,6 +95,10 @@
   与 Handler 自报超时上抛（`handler_reported_timeout_becomes_timed_out`），
   `CANCEL_REQUESTED` 的协作式中间态推进未实现（端口 `CancellationSignal` 已预留）。
 - 台账：`docs/adr/index.md`、`modlattice/docs/implementation/F6-evidence.md`
+
+## Implementation Evidence
+
+`modlattice/docs/implementation/B02-evidence.md` 记录完整成员双锁和协议／同步驱动直接依赖边界；上方 F6 证据只证明当时同步执行机制，不覆盖完整 P0 调度／取消。
 
 ## Related Documents
 

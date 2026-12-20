@@ -1,0 +1,101 @@
+"""B02：完整成员与声明边界不能被未使用、dev/build/target 或别名绕过。"""
+import importlib.util
+from pathlib import Path
+import unittest
+
+SPEC = importlib.util.spec_from_file_location("deps_check", Path(__file__).parents[1] / "deps-check.py")
+GATE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GATE)
+
+
+class DependencyGateTests(unittest.TestCase):
+    def setUp(self):
+        names = sorted(set(GATE.ALL) | {GATE.TASKFLOW})
+        self.meta = {"packages": [{"id": name, "name": name, "dependencies": []}
+                                 for name in names], "workspace_members": names}
+
+    def add(self, crate, dependency, kind=None, target=None, rename=None):
+        package = next(p for p in self.meta["packages"] if p["name"] == crate)
+        package["dependencies"].append({"name": dependency, "kind": kind,
+                                        "target": target, "rename": rename})
+
+    def problems(self):
+        return "\n".join(GATE.validate(self.meta))
+
+    def test_complete_workspace_and_approved_assembly_edges(self):
+        for edge in GATE.ASSEMBLY_EDGES:
+            self.add("modlattice-runtime", edge)
+        self.assertEqual(self.problems(), "")
+
+    def test_every_delivery_member_is_required(self):
+        for name in ["modlattice-adapter-common", "modlattice-rest", "modlattice-cli",
+                     "modlattice-security", "modlattice-traceability", "modlattice-local",
+                     "modlattice-server", "modlattice-storage-postgres", "modlattice-desktop"]:
+            with self.subTest(name=name):
+                meta = {**self.meta, "workspace_members": [n for n in self.meta["workspace_members"] if n != name]}
+                self.assertIn(name, "\n".join(GATE.validate(meta)))
+
+    def test_unknown_member_cannot_escape_gate(self):
+        self.meta["packages"].append({"id": "new-host", "name": "new-host", "dependencies": []})
+        self.meta["workspace_members"].append("new-host")
+        self.assertIn("成员未纳入双锁", self.problems())
+
+    def test_protocol_bypass_all_dependency_kinds_and_targets(self):
+        for kind, target in [(None, None), ("dev", None), ("build", None), (None, "cfg(windows)")]:
+            with self.subTest(kind=kind, target=target):
+                self.setUp()
+                self.add("modlattice-rest", "modlattice-repository", kind, target, "hidden_repository")
+                self.assertIn("不能直接持业务仓储", self.problems())
+
+    def test_core_cannot_import_any_delivery_surface(self):
+        for dependency in GATE.INFRA:
+            with self.subTest(dependency=dependency):
+                self.setUp()
+                self.add("modlattice-schema", dependency)
+                self.assertIn(dependency, self.problems())
+
+    def test_repository_cannot_reverse_depend_on_generation(self):
+        self.add("modlattice-repository", "modlattice-generation")
+        self.assertIn("Port 与 Adapter", self.problems())
+
+    def test_adapter_cannot_use_sdk_even_when_renamed(self):
+        self.add("modlattice-adapter-common", "rmcp", rename="protocol")
+        self.assertIn("rmcp 只能位于 MCP", self.problems())
+
+    def test_postgres_transitive_tokio_is_not_core_async_api(self):
+        self.add("modlattice-storage-postgres", "postgres")
+        self.meta["packages"].append({"id": "tokio-dependency", "name": "tokio", "dependencies": []})
+        self.assertEqual(self.problems(), "")
+        self.add("modlattice-storage-postgres", "tokio")
+        self.assertIn("直接 Tokio", self.problems())
+
+    def test_sync_driver_never_enters_core(self):
+        for dependency in ["postgres", "r2d2_postgres", "postgres-native-tls"]:
+            with self.subTest(dependency=dependency):
+                self.setUp()
+                self.add("modlattice-application", dependency)
+                self.assertIn("PostgreSQL 驱动", self.problems())
+
+    def test_hosts_allow_tokio_but_not_rmcp_types(self):
+        for host in GATE.HOSTS:
+            self.add(host, "tokio")
+        self.assertEqual(self.problems(), "")
+        self.add("modlattice-server", "rmcp")
+        self.assertIn("rmcp 只能位于 MCP", self.problems())
+
+    def test_all_core_members_reject_direct_infrastructure_sdks(self):
+        for crate in GATE.CORE:
+            for dependency in ["async-std", "futures", "sqlx", "diesel", "rusqlite", "axum",
+                               "reqwest", "tauri", "r2d2", "native-tls"]:
+                with self.subTest(crate=crate, dependency=dependency):
+                    self.setUp()
+                    self.add(crate, dependency, "build", "cfg(unix)", "hidden_sdk")
+                    self.assertIn("核心不得直接声明基础设施 SDK", self.problems())
+
+    def test_taskflow_remains_leaf(self):
+        self.add("modlattice-runtime", "taskflow", "dev")
+        self.assertIn("反向依赖", self.problems())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,13 +10,16 @@
 //!
 //! ## 状态
 //!
-//! **骨架阶段**：PostgreSQL 选型需 PoC 验证（ARCH-013 §15.2 待 PoC 决策项）。
-//! 当前仅定义类型骨架与 trait 实现占位，不连接真实数据库。
+//! B02 提供同步、验证 TLS 的真实有界连接池；完整 Repository／租户 RLS
+//! 实现与 PostgreSQL 17 conformance 尚待 B10，不将连接池作为完整存储交付。
 
+mod pool;
 pub mod tenant;
 
+pub use pool::{PostgresLease, PostgresPool};
+
 /// PostgreSQL 连接配置。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PostgresConfig {
     /// 连接字符串。
     pub connection_string: String,
@@ -24,6 +27,34 @@ pub struct PostgresConfig {
     pub max_connections: u32,
     /// 最小连接数。
     pub min_connections: u32,
+    /// 连接建立和池获取的有界等待。
+    pub connection_timeout: std::time::Duration,
+    /// 普通 SQL 的执行超时。
+    pub statement_timeout: std::time::Duration,
+    /// 不得被普通业务占用的控制额度。
+    pub reserved_control_connections: u32,
+    /// 可选自签 CA 的 PEM；不允许关闭系统证书或主机名验证。
+    pub root_certificate_pem: Option<Vec<u8>>,
+}
+
+impl std::fmt::Debug for PostgresConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PostgresConfig")
+            .field("connection_string", &"[REDACTED]")
+            .field("max_connections", &self.max_connections)
+            .field("min_connections", &self.min_connections)
+            .field("connection_timeout", &self.connection_timeout)
+            .field("statement_timeout", &self.statement_timeout)
+            .field(
+                "reserved_control_connections",
+                &self.reserved_control_connections,
+            )
+            .field(
+                "custom_root_certificate",
+                &self.root_certificate_pem.is_some(),
+            )
+            .finish()
+    }
 }
 
 impl PostgresConfig {
@@ -32,34 +63,29 @@ impl PostgresConfig {
     pub fn new(connection_string: impl Into<String>) -> Self {
         Self {
             connection_string: connection_string.into(),
-            max_connections: 10,
+            max_connections: 16,
             min_connections: 1,
+            connection_timeout: std::time::Duration::from_secs(2),
+            statement_timeout: std::time::Duration::from_secs(5),
+            reserved_control_connections: 2,
+            root_certificate_pem: None,
         }
-    }
-}
-
-/// PostgreSQL 连接池（骨架）。
-///
-/// 后续迭代将替换为真实的 `sqlx::PgPool` 或类似实现。
-#[derive(Debug)]
-pub struct PostgresPool {
-    _config: PostgresConfig,
-}
-
-impl PostgresPool {
-    /// 创建连接池（骨架：不实际连接）。
-    ///
-    /// # Errors
-    ///
-    /// 骨架阶段始终返回 Ok。
-    pub fn connect(config: PostgresConfig) -> Result<Self, PostgresError> {
-        Ok(Self { _config: config })
     }
 }
 
 /// PostgreSQL 适配层错误。
 #[derive(Debug)]
 pub enum PostgresError {
+    /// 配置无效；诊断不包含原始 DSN。
+    InvalidConfig(&'static str),
+    /// 同步驱动错误，保留原始原因。
+    Driver(postgres::Error),
+    /// 池创建或获取失败，保留原始原因。
+    Pool(r2d2::Error),
+    /// TLS 配置错误，保留原始原因。
+    Tls(native_tls::Error),
+    /// 普通业务额度耗尽；控制额度不受影响。
+    BusinessCapacity,
     /// 连接失败。
     Connection(String),
     /// 查询失败。
@@ -71,6 +97,11 @@ pub enum PostgresError {
 impl std::fmt::Display for PostgresError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidConfig(msg) => write!(f, "PostgreSQL 配置无效：{msg}"),
+            Self::Driver(error) => write!(f, "PostgreSQL 驱动失败：{error}"),
+            Self::Pool(error) => write!(f, "PostgreSQL 连接池失败：{error}"),
+            Self::Tls(error) => write!(f, "PostgreSQL TLS 失败：{error}"),
+            Self::BusinessCapacity => write!(f, "PostgreSQL 普通业务额度耗尽"),
             Self::Connection(msg) => write!(f, "PostgreSQL connection error: {msg}"),
             Self::Query(msg) => write!(f, "PostgreSQL query error: {msg}"),
             Self::Migration(msg) => write!(f, "PostgreSQL migration error: {msg}"),
@@ -78,4 +109,13 @@ impl std::fmt::Display for PostgresError {
     }
 }
 
-impl std::error::Error for PostgresError {}
+impl std::error::Error for PostgresError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Driver(error) => Some(error),
+            Self::Pool(error) => Some(error),
+            Self::Tls(error) => Some(error),
+            _ => None,
+        }
+    }
+}

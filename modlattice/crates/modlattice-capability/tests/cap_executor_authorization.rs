@@ -83,6 +83,7 @@ impl HandlerResolver for FixedResolver {
 struct RecordingJournal {
     begun: Mutex<Vec<ExecutionDraft>>,
     finals: Mutex<Vec<ExecutionFinalization>>,
+    entries: Mutex<Vec<EvidenceEntry>>,
 }
 
 impl ExecutionJournal for RecordingJournal {
@@ -102,6 +103,17 @@ impl ExecutionJournal for RecordingJournal {
 
     fn finalize(&self, update: &ExecutionFinalization) -> Result<(), CapabilityError> {
         self.finals.lock().unwrap().push(update.clone());
+        Ok(())
+    }
+
+    fn commit_finalization(
+        &self,
+        update: &ExecutionFinalization,
+        _output: Option<&serde_json::Value>,
+        evidence: &[EvidenceEntry],
+    ) -> Result<(), CapabilityError> {
+        self.finalize(update)?;
+        self.entries.lock().unwrap().extend_from_slice(evidence);
         Ok(())
     }
 
@@ -258,12 +270,44 @@ fn grant(
     }
 }
 
-fn approval() -> ApprovalRecord {
-    ApprovalRecord {
-        ticket: "CHG-0001".to_string(),
-        approver: ActorId::new(EntityId::now_v7()),
-        approved_at: Timestamp::now_utc(),
-    }
+/// 构造一条**绑定到 executor 将重建的请求**的有效批准（B03 §4）。
+///
+/// 批准必须逐项对上 executor 从定义/上下文/输入算出的字段：主体、`model:create`
+/// 权限、工作区、无项目、以及 `CapabilityInput::digest()` 的输入摘要——否则 executor
+/// 侧 `authorizes` 会判为跨输入/跨操作复用而拒。
+fn bound_approval(
+    actor: ActorId,
+    workspace: &WorkspaceId,
+    input: &serde_json::Value,
+) -> ApprovalRecord {
+    let capability = CapabilityId::parse(CAPABILITY).unwrap();
+    let mirror = AuthorizationRequest {
+        capability_id: &capability,
+        capability_version: "1.0.0",
+        permission: "model:create",
+        risk_level: RiskLevel::R3,
+        side_effect: SideEffect::ModelMutation,
+        actor_id: actor,
+        actor_type: ActorType::User,
+        workspace_id: *workspace,
+        project_id: None,
+        delegation: None,
+        now: Timestamp::now_utc(),
+        correlation_id: None,
+        execution_id: None,
+        input_digest: Some(
+            CapabilityInput::new(input.clone())
+                .digest()
+                .expect("输入可求摘要"),
+        ),
+    };
+    ApprovalRecord::bound(
+        &mirror,
+        ActorId::new(EntityId::now_v7()),
+        "CHG-0001",
+        Timestamp::now_utc(),
+        None,
+    )
 }
 
 fn in_a_day() -> Timestamp {
@@ -386,6 +430,7 @@ fn delegation_out_of_capability_scope_is_refused() {
         now: Timestamp::now_utc(),
         correlation_id: None,
         execution_id: None,
+        input_digest: None,
     };
     let decision = PolicyGate::new().check(&request);
     assert!(
@@ -418,6 +463,7 @@ fn delegation_beyond_risk_ceiling_resource_or_deadline_is_refused() {
             now: Timestamp::now_utc(),
             correlation_id: None,
             execution_id: None,
+            input_digest: None,
         })
     };
     let base = Delegation {
@@ -500,7 +546,11 @@ fn high_risk_capability_requires_an_explicit_grant_record() {
         "model:create",
         &workspace,
         Some(in_a_day()),
-        Some(approval()),
+        Some(bound_approval(
+            actor,
+            &workspace,
+            &json!({ "name": "draft" }),
+        )),
     ));
     let harness = Harness::new(RiskLevel::R3, Arc::new(gate));
     let result = harness
@@ -648,7 +698,7 @@ fn sensitive_input_never_reaches_persisted_or_loggable_surfaces() {
     for finalization in finals.iter() {
         inspected.push(format!("{finalization:?}"));
     }
-    for entry in harness.ledger.entries.lock().unwrap().iter() {
+    for entry in harness.journal.entries.lock().unwrap().iter() {
         inspected.push(format!("{entry:?}"));
     }
     // 结论视图也不得回显输入。

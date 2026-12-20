@@ -4,7 +4,8 @@
 |---|---|
 | ADR ID | MLT-ADR-013 |
 | Title | REST、CLI 与 MCP 契约 |
-| Status | ACCEPTED（阶段 7 启动裁决：ARCH-014 已提供完整三契约架构，错误码/状态机/能力映射已有代码证据） |
+| Status | ACCEPTED（统一错误／状态／契约方向；真实三协议业务接线未完成） |
+| 历史 PoC 状态 | DEFERRED |
 | 决策负责人 | 阶段 7 实施评审 |
 | 日期 | 2026-12-20 |
 | 关联规范 | MLT-ARCH-015 §5.3/§11.2、MLT-ARCH-014（统一 API/CLI/MCP 适配架构）、MLT-14-01、MLT-IMPL-01 §4/§10.2 |
@@ -33,6 +34,10 @@ ARCH-015 §4.4 把 MLT-ADR-013 的决策范围列为「REST、CLI 与 MCP 契约
 
 ## Decision
 
+### B02 现行范围
+ACCEPTED 只覆盖既有错误／状态／契约方向及 B01 明确失败行为。未接线入口不得固定返回 ACCEPTED／SUCCEEDED；真实三协议同能力、可信身份、有界受理、取消、重启回读由 B03／B08 完成。Embedded stdio 和 Remote MCP 均为完整 P0，见 ADR-022。请求 actor_id／roles／tenant_id 不是可信身份；全局幂等键冲突必须先授权，跨租户不泄露详情。
+
+### 阶段 7 历史裁决
 **阶段 7 推进 ACCEPTED**。ARCH-014 已完整定义三契约统一适配架构，阶段 1 的 `modlattice-capability` 与 `modlattice-kernel` 已落地 17 码错误基线、11 态执行状态机、`CapabilityError` 三层正交错误模型，为三契约适配提供了充分代码证据。
 
 ### 已冻结决策
@@ -85,6 +90,10 @@ POC-05 的 4 项 `tests/error_mapping.rs` 与 4 项 `tests/roundtrip.rs` 只覆�
 - 复现命令：`bash poc/scripts/check.sh`。
 - commit_id：d1d5825。
 - 免验证理由：**不适用**——本 ADR 保持 DEFERRED 正是因为 REST/CLI 侧证据缺失；批准时必须补录三契约一致性测试的实际证据位置。
+
+## Implementation Evidence
+
+`modlattice/docs/implementation/B02-evidence.md` 关联 B01 止血回归与 B02 完整依赖双锁。该报告不证明 REST／CLI／MCP 真业务已交付；POC-05 的历史 DEFERRED 不改写，B08 必须补真实协议往返。
 
 ## Related Documents
 

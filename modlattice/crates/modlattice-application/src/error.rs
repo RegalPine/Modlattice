@@ -6,6 +6,9 @@
 
 use modlattice_kernel::error::{DomainError, ErrorCategory};
 
+/// 应用层用例的统一返回：错误一律带用例上下文，不新增第二种错误类型。
+pub type ApplicationResult<T> = Result<T, ApplicationError>;
+
 /// 应用层错误：领域错误 + 用例上下文。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApplicationError {

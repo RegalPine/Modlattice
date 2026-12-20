@@ -1,6 +1,13 @@
-# ADR-006：MCP 协议适配层
+# ADR-006：MCP 协议适配层实施补充
 
-- **状态**：ACCEPTED
+| 字段 | 值 |
+|---|---|
+| 登记角色 | IMPLEMENTATION_SUPPLEMENT |
+| 所属 ADR | MLT-ADR-006 |
+
+本文件是历史阶段 3 实施补充，不是第二份 ADR-006 主记录。唯一编号和现行状态由根 `docs/adr/index.md` 与根 ADR-006 管理。B02 核查确认下文“已验收”的范围不能证明真实 stdio／Remote 交付；现行版本登记见 ADR-021，Embedded／Remote 均为 P0，见 ADR-022。以下保留原历史判断，不作为本轮新证据。
+
+- **历史状态**：ACCEPTED
 - **日期**：2024-12-20（阶段 3 验收后推进）
 - **决策者**：架构评审
 
@@ -14,8 +21,8 @@
 2. **MCP Gateway 七步组件链**：Protocol Handler → Identity → Resolve → Auth → Validate → Execute → Map；
 3. **Tool Registry Adapter**：Capability → MCP Tool 映射，Tool name = capability_id；
 4. **sync→async 桥接**：仅在协议边界使用 async（ADR-016 例外），核心链全同步；
-5. **rmcp 3.16.0** 作为 MCP SDK（版本冻结，见 ADR-019）；
-6. **stdio 为 P0 传输**（见 ADR-020）。
+5. **rmcp 3.16.0** 作为 MCP SDK（版本冻结，历史实施 ADR-019 现编号 ADR-021）；
+6. **stdio 为 P0 传输**（历史实施 ADR-020 现编号 ADR-022）。
 
 ## 依据
 
@@ -48,5 +55,5 @@
 
 ## 关联
 
-- ADR-016（执行模型分层）、ADR-019（rmcp 版本冻结）、ADR-020（stdio P0 传输）
+- ADR-016（执行模型分层）、ADR-021（原实施 ADR-019：rmcp 版本冻结）、ADR-022（原实施 ADR-020：stdio P0 传输）
 - ARCH-007 §3~§14

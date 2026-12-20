@@ -73,6 +73,26 @@
 | R-15 | **唯一冲突与引用完整性冲突的细分判定依赖硬编码的 SQLite 扩展结果码**：`storage-sqlite/src/store.rs::is_unique_violation` 只放行 `SQLITE_CONSTRAINT(19)` 的 `PRIMARYKEY \| (6<<8)` / `UNIQUE \| (8<<8)` / `ROWID \| (10<<8)` 三个扩展码（F6 实施时逼出的真实缺陷：只看基础码会把「外键找不到父行」误报成「身份已存在」）。若日后改用 system SQLite（`buildtime_link_sqlite_lib`）、降级 bundled 版本或链接到的构建未启用扩展结果码，扩展码会退化为 19 而与三个常量都不匹配 → **重复写入不再被识别为 `AlreadyExists`**，幂等回放与能力重复注册的冲突结论退化为通用存储错误（错方向与 R-14 相反：这里是把「可幂等」误成「不可用」） | F6 实施过程 + `sqlite_capability_registry.rs::duplicate_registration_is_idempotent_only_when_identical`（正向：重复登记必须报 `AlreadyExists`）与 `evidence_links_execution_and_subject`（负向：`assert!(!matches!(&error, RepositoryError::AlreadyExists { .. }))`，外键违反不得伪装成重复登记）——两条正反例在当前 bundled `rusqlite 0.32.1` / `libsqlite3-sys 0.30.1` 上实测均通过，即扩展码细分事实上成立 | 已登记。纪律：任何新增 adapter **必须复用 `is_unique_violation` 而非自行判断约束错误**，且必须同时保留「正向唯一冲突识别」与「负向外键不误判」两个断言；切换 SQLite 来源（bundled → system）或升级 `rusqlite`/`libsqlite3-sys` 时**必须重跑这两个用例**，若正向失败则需在连接初始化处显式启用扩展结果码而非放宽判定为「任何 ConstraintViolation 都算重复」。与 R-12/R-13 同类：靠纪律而非一次性测试收敛 |
 | R-16 | **MLT-IMPL-01 §7.7「首期范围」十条与 MLT-IMPL-08 出口范围的口径差**：§7.7 第 2 项（创建 Requirement Model）与第 8 项（创建 Baseline）未被 TaskFlow Golden Project 场景触达，而计划 F7 段的出口依据是 IMPL-08 §14 十二条并明令「领域对象仅 Project + Task」；同时 §11「阶段完成标准」第 6 项只要求 Revision/Version/Baseline 机制「可以实际运行」（已由 F3 领域层 + F5 `sqlite_repository.rs::baseline_freezes_member_revisions` 满足）。三个口径对同一段范围给了不同要求，若不登记会被后续轮次用其中一条去否定另一条 | F7 出口对账（`modlattice/docs/implementation/F7-evidence.md` 的 §7.7 表与 §11 表）+ 分阶段计划 §4.1 F7 行「显式保留的出口内差异」 | **已裁决（M1 评审 2026-12-19）→ 处置 = 正式移交阶段 2**。裁决前事实照此保留、不回溯改写：两条当时均记为缺口而非通过，IMPL-01 文本当时未被静默删改，Baseline 能力未被伪称已在示例里跑过。两个候选处置中选了 ② 而非 ① —— 未把 Requirement/Baseline 场景塞进阶段 1（那会与计划 F7 段「领域对象仅 Project + Task」和 IMPL-08 §6/§7/§11.3 的场景集正面冲突），而是走变更治理回写 MLT-IMPL-01：§7.7 第 2、8 两条标注为阶段 2 承接 + 新增 §14 变更记录 CH-001（类型 **Compatible**，版本 1.0→1.1），IMPL-08 文本未改（仅回指其 §16 L567 既有口径），承接项列入《Modlattice 分阶段实现计划》§5 **P2-8**。**边界未被放宽（三条硬约束）**：Baseline **机制**仍属阶段 1 必须交付且已验证（§11 第 6 项不变，证据 F3 领域层 + F5 `sqlite_repository.rs::baseline_freezes_member_revisions`），故 §11 第 10 项的条件已消解、改为通过；但**不得据此声称 Requirement Model 或 Baseline 的产品能力已在真实场景中端到端验证过**——`taskflow.requirement` 类型未注册、示例内无 Baseline 场景、无对应 GP 断言，P2-8 完成前 §7.7 首期范围仍不得宣布「已全部达成」；亦不得拿本次裁决反过来否定 §11 第 6 项原有的通过结论（两条判定对象不同：机制可用性 vs 示例场景覆盖） |
 
+## 六、完整 P0 现行收口（B01～B12）
+
+> 本节追加现行实施事实；上方 PoC／阶段 1 表格保留当时状态，不回写为当时已覆盖。当前 B01 已完成止血，B02 治理／双锁／环境预检已落地（环境维度 BLOCKED），B03 执行原子性与授权贯通已完成，B04 已完成并关闭 R-16；B05～B12 未完成。证据：`modlattice/docs/implementation/B02-evidence.md`、`modlattice/docs/implementation/B04-evidence.md`。
+
+| 项目 | 现行处置／未完成范围 | 状态 |
+|---|---|---|
+| R-2／R-9 | 用户已选择同步 PG、Tauri 2、Linux＋bwrap；PG 驱动／TLS／有界池已编译和负例测试，PG 17 连库与原生窗口／Linux 隔离尚无运行证据；对象存储／容器／内存硬限留 P1 | BLOCKED 环境维度；实现仍推进 |
+| R-3 | 预留 ADR-023；revision 独立，discover 仅模型实例，类型发现独立；正式矩阵、版本契约和三协议仍待 B05／B08 | OPEN |
+| R-4 | 预留 ADR-024；保留 Primitive 十类／canonical V1；类型全集、生成前置、Ownership 三类、统一能力入口分别由 B03／B05／B06 收口 | OPEN |
+| R-5 | 真实资产追踪、范围／深度限制及准确覆盖率待 B07 | OPEN |
+| R-6 | 继续使用既有 Error Catalog／兼容矩阵，真实性能与完整 M8 证据待 B12；不以历史数字作为当前 SLA | OPEN |
+| R-16 | **已按 B04 三项出口关闭，关闭范围仅限「Requirement Model 与 Baseline 的产品能力未在真实场景端到端验证」这一条**：①类型注册——`examples/taskflow/src/schemas.rs:50` 的 `taskflow.requirement` 经 `examples/taskflow/src/application/assets.rs:91-106` 按 `ModelLayer::Requirement` 注册进 `ModelTypeRegistry` 并持久化契约，单测 `requirement_contract_carries_scene_extension_fields` 核对字段／必填／引用落点；②真实场景——`crates/modlattice-runtime/tests/taskflow_scene_e2e.rs` 15 passed（GP-11～14 回读＋空成员／错摘要／非 COMMITTED／跨模型／未确认五类负例整体回滚）与 `examples/taskflow/tests/requirement_baseline_flow.rs` 2 passed（重开数据库读回需求资产、独立内容类型与两组基线成员），场景能力经 `scene_invoker` → 核心 Handler → Executor，不返回自造 JSON；③GP 回归——`bash scripts/check.sh` 退出 0（1785 passed／0 failed）、`cargo run -p taskflow --bin taskflow-golden-project-e2e` phase1～4 ✓ 且 `requirement.baseline` 成员 9／`model.baseline` 成员 3 为真实 `BaselineId` | CLOSED（B04，2026-12-20；不回写历史 F7 为当时已覆盖，F3／F5 机制证据照旧有效；phase5 工程验证、真实构建／测试与 Project Baseline 仍属 B06／B07／B12，不在本次关闭范围内） |
+| R-003／R-006 | B01 已拒绝缺可信旧摘要的 SAFE_UPDATE／创建冲突；真实 Mapping、安全根目录、Generated／UserOwned／Hybrid 和增量尚待 B06／B07 | MITIGATED 止血，不等于交付 |
+| R-007 | B03 原子终态／输出／Evidence；B06／B07 JSONL 主记录＋可重建 DB 索引及故障恢复尚未接通 | OPEN |
+| R-008／R-11 | B09 按平台报告真实进程树和文件隔离；Local 受控进程不冒充 Server 沙箱；内存硬限／容器不宣称关闭 | OPEN；Linux 环境 BLOCKED |
+| R-010 | B01 去除固定验证成功、合成 Project Baseline／证据计数通过；完整 GT／GP-E01～18／真实前后端构建、浏览器和增量待 B12 | MITIGATED 止血，不等于 M8 |
+| R-12～R-15 | 继续升级／新增内容触发金标、引擎及往返／错误分类正反回归；不得一次测试后永久关闭 | 持续纪律 |
+
+无 git remote／外部 CI、当前 Node 24 非 Node 22、未配置 PG 17 只读预检 DSN、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。原生窗口及 Remote MCP 生命周期尚未实现，标 NOT_EXECUTED，不称环境已验证。
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。

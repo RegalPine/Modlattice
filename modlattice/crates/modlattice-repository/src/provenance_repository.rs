@@ -138,7 +138,7 @@ mod tests {
     fn execution_type_round_trips() {
         use crate::record::ExecutionType;
         for et in ExecutionType::ALL {
-            assert_eq!(ExecutionType::from_storage(et.as_str()).unwrap(), et);
+            assert_eq!(ExecutionType::parse(et.as_str()).unwrap(), et);
         }
         assert_eq!(ExecutionType::ALL.len(), 10);
     }

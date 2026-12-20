@@ -35,7 +35,7 @@ pub use error::{DomainError, DomainResult, ErrorCategory, KernelErrorKind, Kerne
 pub use event::{DomainCommand, DomainEvent, EventEnvelope};
 pub use identity::{
     ActorId, ArtifactId, AssetId, BaselineId, CorrelationId, EntityId, EventId, ExecutionId,
-    ModelId, PrincipalId, ProjectId, PrototypeId, RequirementId, RevisionId, SchemaId,
+    ModelId, PrincipalId, ProjectId, PrototypeId, RequirementId, RevisionId, SchemaId, TenantId,
     ValidationId, VersionId, WorkflowId, WorkspaceId,
 };
 pub use value::{ContentDigest, RevisionNumber, Timestamp};

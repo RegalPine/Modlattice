@@ -9,18 +9,21 @@
 //!
 //! ```text
 //! GoldenProjectE2E::run()
-//!   ├── phase1_requirement()     → GP-E01~E04
-//!   ├── phase2_modeling()        → GP-E05~E08
+//!   ├── phase1_requirement()     → GP-E01~E04（真实资产 + 需求基线）
+//!   ├── phase2_modeling()        → GP-E05~E08（三层模型修订 + Model Baseline）
 //!   ├── phase3_prototype()       → GP-E09~E10
 //!   ├── phase4_generation()      → GP-E11~E13
 //!   ├── phase5_verification()    → GP-E14~E16
 //!   └── collect_traceability()   → GP-E17
 //! ```
 //!
-//! 增量演进（GP-E18）由 [`incremental`] 模块独立执行。
+//! 阶段之间经 [`run_context::RunContext`] 传递资产坐标（来源／需求基线／各模型修订／
+//! 模型基线），而不是只传 `project_id` 后各阶段自造资产（完整 P0 收口 B04 第 6 条）。
+//! 增量演进（GP-E18）是同一编排的必需阶段；前置失败时不执行下游。
 
 #![allow(missing_docs)]
 
+pub mod core_host;
 pub mod evidence;
 pub mod incremental;
 pub mod phase1_requirement;
@@ -28,14 +31,19 @@ pub mod phase2_modeling;
 pub mod phase3_prototype;
 pub mod phase4_generation;
 pub mod phase5_verification;
+pub mod run_context;
 pub mod traceability;
 
 use std::path::{Path, PathBuf};
 
-use modlattice_kernel::{EntityId, Timestamp};
+use modlattice_kernel::{ActorId, EntityId, PrincipalId, Timestamp};
 use serde::{Deserialize, Serialize};
 
+use self::core_host::CoreHost;
 use self::evidence::EvidenceCollector;
+use self::run_context::RunContext;
+
+type PhaseRunner = fn(&mut GoldenProjectE2E) -> Result<PhaseResult, Box<dyn std::error::Error>>;
 
 /// E2E 执行结果。
 #[derive(Debug, Serialize, Deserialize)]
@@ -45,6 +53,8 @@ pub struct E2EResult {
     pub timestamp: String,
     pub phases: Vec<PhaseResult>,
     pub evidence_count: usize,
+    /// 跨阶段传递的真实资产总数（B04 第 6 条的可核对面）。
+    pub asset_count: usize,
     pub success: bool,
 }
 
@@ -61,112 +71,120 @@ pub struct PhaseResult {
 pub struct GoldenProjectE2E {
     data_dir: PathBuf,
     evidence: EvidenceCollector,
+    /// 真实核心运行时宿主：装配失败时为 `None`，此时任何阶段都不得执行（fail-closed）。
+    host: Option<CoreHost>,
+    /// 装配失败原因：必须留成可核对的失败信息，不允许退回到「各阶段自造资产」。
+    bootstrap_error: Option<String>,
+    /// 类型化运行上下文：阶段间的唯一事实来源。
+    run: RunContext,
 }
 
 impl GoldenProjectE2E {
-    /// 创建新的 E2E 编排器。
+    /// 创建 E2E 编排器：打开真实仓储、装配三组能力并建立运行上下文。
+    ///
+    /// 宿主装配失败不 panic：把原因记入 [`Self::bootstrap_error`]，`run()` 会把首个
+    /// 阶段判为 `FAILED` 并短路下游，从而「装配不上」与「装配上但产物不对」在证据
+    /// 上是两件事，而两者都不会产生伪造资产。
+    #[must_use]
     pub fn new(data_dir: &Path) -> Self {
-        let evidence_dir = data_dir.join("evidence");
+        let actor = ActorId::new(EntityId::now_v7());
+        let execution_id = format!("EXEC-E2E-{}", EntityId::now_v7());
+        let project_id = format!("GP-TASKFLOW-{}", EntityId::now_v7());
+        let run = RunContext::new(
+            data_dir,
+            project_id,
+            execution_id,
+            actor,
+            PrincipalId::new(EntityId::now_v7()),
+        );
+        let (host, bootstrap_error) = match CoreHost::open(data_dir, actor) {
+            Ok(host) => (Some(host), None),
+            Err(error) => (None, Some(error.to_string())),
+        };
         Self {
             data_dir: data_dir.to_path_buf(),
-            evidence: EvidenceCollector::new(&evidence_dir),
+            evidence: EvidenceCollector::new(&data_dir.join("evidence")),
+            host,
+            bootstrap_error,
+            run,
         }
+    }
+
+    /// 要求装配成功的入口：装配失败直接上抛，供需要硬前置的验收测试使用。
+    pub fn try_new(data_dir: &Path) -> Result<Self, String> {
+        let e2e = Self::new(data_dir);
+        match &e2e.bootstrap_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(e2e),
+        }
+    }
+
+    /// 类型化运行上下文（阶段产物的资产坐标）。
+    #[must_use]
+    pub fn run_context(&self) -> &RunContext {
+        &self.run
+    }
+
+    /// 真实宿主（回读资产与核对证据用）；`None` 表示装配未成功。
+    #[must_use]
+    pub fn host(&self) -> Option<&CoreHost> {
+        self.host.as_ref()
+    }
+
+    /// 宿主装配失败原因（成功时为 `None`）。
+    #[must_use]
+    pub fn bootstrap_error(&self) -> Option<&str> {
+        self.bootstrap_error.as_deref()
     }
 
     /// 执行完整 5 阶段工作流。
     pub fn run(&mut self) -> E2EResult {
-        let execution_id = format!("EXEC-E2E-{}", EntityId::now_v7());
-        let project_id = format!("GP-TASKFLOW-{}", EntityId::now_v7());
+        let execution_id = self.run.execution_id.clone();
+        let project_id = self.run.project_id.clone();
         let timestamp = Timestamp::now_utc().to_string();
 
+        self.evidence.begin_run();
         let mut phases = Vec::new();
         let mut all_success = true;
-
-        // Phase 1: 需求处理
-        match self.run_phase1(&project_id, &execution_id) {
-            Ok(result) => phases.push(result),
-            Err(e) => {
-                all_success = false;
+        let stages: [(&str, PhaseRunner); 7] = [
+            ("phase1_requirement", Self::run_phase1),
+            ("phase2_modeling", Self::run_phase2),
+            ("phase3_prototype", Self::run_phase3),
+            ("phase4_generation", Self::run_phase4),
+            ("phase5_verification", Self::run_phase5),
+            ("traceability", Self::collect_traceability),
+            ("incremental", Self::run_incremental),
+        ];
+        for (phase, execute) in stages {
+            if !all_success {
                 phases.push(PhaseResult {
-                    phase: "phase1_requirement".into(),
+                    phase: phase.into(),
                     success: false,
                     evidence_ids: vec![],
-                    details: serde_json::json!({"error": e.to_string()}),
+                    details: serde_json::json!({"status": "NOT_EXECUTED", "reason": "前置阶段未通过"}),
                 });
+                continue;
+            }
+            match execute(self) {
+                Ok(result) => {
+                    all_success = result.success;
+                    phases.push(result);
+                }
+                Err(error) => {
+                    all_success = false;
+                    phases.push(PhaseResult {
+                        phase: phase.into(),
+                        success: false,
+                        evidence_ids: vec![],
+                        details: serde_json::json!({"status": "FAILED", "error": error.to_string()}),
+                    });
+                }
             }
         }
-
-        // Phase 2: 建模
-        match self.run_phase2(&project_id, &execution_id) {
-            Ok(result) => phases.push(result),
-            Err(e) => {
-                all_success = false;
-                phases.push(PhaseResult {
-                    phase: "phase2_modeling".into(),
-                    success: false,
-                    evidence_ids: vec![],
-                    details: serde_json::json!({"error": e.to_string()}),
-                });
-            }
-        }
-
-        // Phase 3: Prototype 选择
-        match self.run_phase3(&project_id, &execution_id) {
-            Ok(result) => phases.push(result),
-            Err(e) => {
-                all_success = false;
-                phases.push(PhaseResult {
-                    phase: "phase3_prototype".into(),
-                    success: false,
-                    evidence_ids: vec![],
-                    details: serde_json::json!({"error": e.to_string()}),
-                });
-            }
-        }
-
-        // Phase 4: 工程生成
-        match self.run_phase4(&project_id, &execution_id) {
-            Ok(result) => phases.push(result),
-            Err(e) => {
-                all_success = false;
-                phases.push(PhaseResult {
-                    phase: "phase4_generation".into(),
-                    success: false,
-                    evidence_ids: vec![],
-                    details: serde_json::json!({"error": e.to_string()}),
-                });
-            }
-        }
-
-        // Phase 5: 工程验证
-        match self.run_phase5(&project_id, &execution_id) {
-            Ok(result) => phases.push(result),
-            Err(e) => {
-                all_success = false;
-                phases.push(PhaseResult {
-                    phase: "phase5_verification".into(),
-                    success: false,
-                    evidence_ids: vec![],
-                    details: serde_json::json!({"error": e.to_string()}),
-                });
-            }
-        }
-
-        // 追踪关系收集 (GP-E17)
-        match self.collect_traceability(&project_id, &execution_id) {
-            Ok(result) => phases.push(result),
-            Err(e) => {
-                all_success = false;
-                phases.push(PhaseResult {
-                    phase: "traceability".into(),
-                    success: false,
-                    evidence_ids: vec![],
-                    details: serde_json::json!({"error": e.to_string()}),
-                });
-            }
-        }
-
         let evidence_count = self.evidence.collected_count();
+        let all_evidence_present =
+            (1..=18).all(|index| self.evidence.has_evidence(&format!("GP-E{index:02}")));
+        let asset_count = self.run.asset_count();
 
         E2EResult {
             execution_id,
@@ -174,25 +192,40 @@ impl GoldenProjectE2E {
             timestamp,
             phases,
             evidence_count,
-            success: all_success && evidence_count >= 17,
+            asset_count,
+            success: all_success && all_evidence_present,
         }
     }
 
-    fn run_phase1(
-        &mut self,
-        project_id: &str,
-        execution_id: &str,
-    ) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let result = phase1_requirement::execute(&self.data_dir, project_id, execution_id)?;
+    /// 只跑 Phase 1：需求理解与需求基线。
+    ///
+    /// 对外可见是为了让验收测试能「跑到资产与基线就停」并重开数据库回读，
+    /// 而不是依赖 Phase 5 是否已接入真实构建（B04 验收面）。
+    pub fn run_phase1(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let Self {
+            host,
+            bootstrap_error,
+            run,
+            ..
+        } = self;
+        let Some(host) = host.as_ref() else {
+            return Err(std::io::Error::other(format!(
+                "核心宿主未装配，Phase 1 无资产可写：{}",
+                bootstrap_error.as_deref().unwrap_or("未知原因")
+            ))
+            .into());
+        };
+        let project_id = run.project_id.clone();
+        let result = phase1_requirement::execute(host, run)?;
         // 收集证据 GP-E01~E04
         self.evidence
-            .collect("GP-E01", project_id, &result.raw_requirement)?;
+            .collect("GP-E01", &project_id, &result.raw_requirement)?;
         self.evidence
-            .collect("GP-E02", project_id, &result.extraction_report)?;
+            .collect("GP-E02", &project_id, &result.extraction_report)?;
         self.evidence
-            .collect("GP-E03", project_id, &result.findings)?;
+            .collect("GP-E03", &project_id, &result.findings)?;
         self.evidence
-            .collect("GP-E04", project_id, &result.baseline_id)?;
+            .collect("GP-E04", &project_id, &result.baseline_id)?;
         Ok(PhaseResult {
             phase: "phase1_requirement".into(),
             success: true,
@@ -202,24 +235,35 @@ impl GoldenProjectE2E {
                 "GP-E03".into(),
                 "GP-E04".into(),
             ],
-            details: serde_json::to_value(&result).unwrap_or_default(),
+            details: serde_json::to_value(&result)?,
         })
     }
 
-    fn run_phase2(
-        &mut self,
-        project_id: &str,
-        execution_id: &str,
-    ) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let result = phase2_modeling::execute(&self.data_dir, project_id, execution_id)?;
+    /// 只跑 Phase 2：三层模型修订与 Model Baseline（前置是 Phase 1 的真实资产）。
+    pub fn run_phase2(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let Self {
+            host,
+            bootstrap_error,
+            run,
+            ..
+        } = self;
+        let Some(host) = host.as_ref() else {
+            return Err(std::io::Error::other(format!(
+                "核心宿主未装配，Phase 2 无需求基线可引用：{}",
+                bootstrap_error.as_deref().unwrap_or("未知原因")
+            ))
+            .into());
+        };
+        let project_id = run.project_id.clone();
+        let result = phase2_modeling::execute(host, run)?;
         self.evidence
-            .collect("GP-E05", project_id, &result.domain_model)?;
+            .collect("GP-E05", &project_id, &result.domain_model)?;
         self.evidence
-            .collect("GP-E06", project_id, &result.software_model)?;
+            .collect("GP-E06", &project_id, &result.software_model)?;
         self.evidence
-            .collect("GP-E07", project_id, &result.implementation_model)?;
+            .collect("GP-E07", &project_id, &result.implementation_model)?;
         self.evidence
-            .collect("GP-E08", project_id, &result.validation_report)?;
+            .collect("GP-E08", &project_id, &result.validation_report)?;
         Ok(PhaseResult {
             phase: "phase2_modeling".into(),
             success: true,
@@ -229,81 +273,90 @@ impl GoldenProjectE2E {
                 "GP-E07".into(),
                 "GP-E08".into(),
             ],
-            details: serde_json::to_value(&result).unwrap_or_default(),
+            details: serde_json::to_value(&result)?,
         })
     }
 
-    fn run_phase3(
-        &mut self,
-        project_id: &str,
-        execution_id: &str,
-    ) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let result = phase3_prototype::execute(&self.data_dir, project_id, execution_id)?;
+    fn run_phase3(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let project_id = self.run.project_id.clone();
+        let execution_id = self.run.execution_id.clone();
+        let result = phase3_prototype::execute(&self.data_dir, &project_id, &execution_id)?;
         self.evidence
-            .collect("GP-E09", project_id, &result.manifest)?;
+            .collect("GP-E09", &project_id, &result.manifest)?;
         self.evidence
-            .collect("GP-E10", project_id, &result.compatibility_report)?;
+            .collect("GP-E10", &project_id, &result.compatibility_report)?;
         Ok(PhaseResult {
             phase: "phase3_prototype".into(),
             success: true,
             evidence_ids: vec!["GP-E09".into(), "GP-E10".into()],
-            details: serde_json::to_value(&result).unwrap_or_default(),
+            details: serde_json::to_value(&result)?,
         })
     }
 
-    fn run_phase4(
-        &mut self,
-        project_id: &str,
-        execution_id: &str,
-    ) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let result = phase4_generation::execute(&self.data_dir, project_id, execution_id)?;
+    fn run_phase4(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let project_id = self.run.project_id.clone();
+        let execution_id = self.run.execution_id.clone();
+        let result = phase4_generation::execute(&self.data_dir, &project_id, &execution_id)?;
         self.evidence
-            .collect("GP-E11", project_id, &result.generation_plan)?;
+            .collect("GP-E11", &project_id, &result.generation_plan)?;
         self.evidence
-            .collect("GP-E12", project_id, &result.execution_record)?;
+            .collect("GP-E12", &project_id, &result.execution_record)?;
         self.evidence
-            .collect("GP-E13", project_id, &result.generated_files)?;
+            .collect("GP-E13", &project_id, &result.generated_files)?;
         Ok(PhaseResult {
             phase: "phase4_generation".into(),
             success: true,
             evidence_ids: vec!["GP-E11".into(), "GP-E12".into(), "GP-E13".into()],
-            details: serde_json::to_value(&result).unwrap_or_default(),
+            details: serde_json::to_value(&result)?,
         })
     }
 
-    fn run_phase5(
-        &mut self,
-        project_id: &str,
-        execution_id: &str,
-    ) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let result = phase5_verification::execute(&self.data_dir, project_id, execution_id)?;
+    fn run_phase5(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let project_id = self.run.project_id.clone();
+        let execution_id = self.run.execution_id.clone();
+        let result = phase5_verification::execute(&self.data_dir, &project_id, &execution_id)?;
         self.evidence
-            .collect("GP-E14", project_id, &result.build_test_results)?;
+            .collect("GP-E14", &project_id, &result.build_test_results)?;
         self.evidence
-            .collect("GP-E15", project_id, &result.verification_report)?;
+            .collect("GP-E15", &project_id, &result.verification_report)?;
         self.evidence
-            .collect("GP-E16", project_id, &result.project_baseline)?;
+            .collect("GP-E16", &project_id, &result.project_baseline)?;
         Ok(PhaseResult {
             phase: "phase5_verification".into(),
             success: true,
             evidence_ids: vec!["GP-E14".into(), "GP-E15".into(), "GP-E16".into()],
-            details: serde_json::to_value(&result).unwrap_or_default(),
+            details: serde_json::to_value(&result)?,
         })
     }
 
-    fn collect_traceability(
-        &mut self,
-        project_id: &str,
-        execution_id: &str,
-    ) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let result = traceability::execute(&self.data_dir, project_id, execution_id)?;
+    fn run_incremental(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let project_id = self.run.project_id.clone();
+        let execution_id = self.run.execution_id.clone();
+        let result = incremental::execute(&self.data_dir, &project_id, &execution_id)?;
+        if result.incremental_evidence["all_steps_completed"] != true {
+            return Err(std::io::Error::other("增量演进尚未完成，拒绝 GP-E18 成功证据").into());
+        }
         self.evidence
-            .collect("GP-E17", project_id, &result.traceability_report)?;
+            .collect("GP-E18", &project_id, &result.incremental_evidence)?;
+        Ok(PhaseResult {
+            phase: "incremental".into(),
+            success: true,
+            evidence_ids: vec!["GP-E18".into()],
+            details: serde_json::to_value(&result)?,
+        })
+    }
+
+    fn collect_traceability(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let project_id = self.run.project_id.clone();
+        let execution_id = self.run.execution_id.clone();
+        let result = traceability::execute(&self.data_dir, &project_id, &execution_id)?;
+        self.evidence
+            .collect("GP-E17", &project_id, &result.traceability_report)?;
         Ok(PhaseResult {
             phase: "traceability".into(),
             success: true,
             evidence_ids: vec!["GP-E17".into()],
-            details: serde_json::to_value(&result).unwrap_or_default(),
+            details: serde_json::to_value(&result)?,
         })
     }
 }
@@ -322,6 +375,7 @@ mod tests {
             timestamp: "2026-01-01T00:00:00Z".into(),
             phases: vec![],
             evidence_count: 0,
+            asset_count: 0,
             success: true,
         };
         let json = serde_json::to_string(&result).unwrap();
@@ -330,7 +384,7 @@ mod tests {
 
     #[test]
     fn e2e_result_deserializable() {
-        let json = r#"{"execution_id":"e","project_id":"p","timestamp":"t","phases":[],"evidence_count":0,"success":true}"#;
+        let json = r#"{"execution_id":"e","project_id":"p","timestamp":"t","phases":[],"evidence_count":0,"asset_count":0,"success":true}"#;
         let result: E2EResult = serde_json::from_str(json).unwrap();
         assert!(result.success);
     }

@@ -40,6 +40,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       # rust-toolchain.toml 已固定 1.99.1 + rustfmt + clippy，此处只做缓存。
       - name: Rust cache
@@ -59,7 +62,17 @@ jobs:
       - name: Generate test evidence
         if: always()
         working-directory: modlattice
-        run: python3 scripts/evidence.py --f CI --title "workflow run" || true
+        run: |
+          test -f target/gate/test.exit-code
+          python3 scripts/evidence.py --f CI --title "workflow run" --log target/gate/test.log --exit-code "$(<target/gate/test.exit-code)"
+
+      - name: Require same-run evidence
+        if: always()
+        working-directory: modlattice
+        run: |
+          test -s target/gate/test.log
+          test -s target/gate/test.exit-code
+          test -s docs/implementation/CI-evidence.md
 
       - name: Upload raw test output
         if: always()
@@ -68,8 +81,8 @@ jobs:
           name: evidence-${{ matrix.os }}
           path: |
             modlattice/docs/implementation/CI-evidence.md
-            modlattice/target/debug/deps/
-          if-no-files-found: ignore
+            modlattice/target/gate/
+          if-no-files-found: error
 
   # 治理一致性：ADR 台账 / 报告 front-matter / 规范章节 / crate 路径四向对账。
   # 该脚本属仓库级治理（阶段 0 建立），与产品链构建互不依赖，故独立成 job。

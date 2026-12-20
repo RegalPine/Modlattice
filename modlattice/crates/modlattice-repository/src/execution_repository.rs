@@ -10,7 +10,8 @@
 //!
 //! ADR-010 要求终态记录不得改写。端口不提供「任意字段 update」，只提供了
 //! [`ExecutionRepository::update_status`]（受状态机约束）与
-//! [`ExecutionRepository::attach_output`]（补齐执行产物摘要），
+//! [`ExecutionRepository::attach_output`]（仅非终态补齐摘要）和
+//! [`ExecutionRepository::commit_finalization`]（原子提交终态／产物／证据），
 //! 且实现方在非法迁移时必须返回 `Conflict`（稳定码 `EXECUTION_TERMINAL_LOCKED`，
 //! 由 `capability::ensure_transition` 给出）。
 //!
@@ -20,7 +21,7 @@
 //! 端口暴露 [`ExecutionRepository::find_by_idempotency_key`] 供执行器做「同键复用既有结果」
 //! 判定；同键不同输入不得静默复用（由调用方比对 `input_digest`）。
 
-use modlattice_capability::ExecutionStatus;
+use modlattice_capability::{ExecutionFinalization, ExecutionStatus};
 use modlattice_kernel::{
     ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, Timestamp,
     WorkspaceId,
@@ -73,6 +74,8 @@ pub struct ExecutionRecord {
     pub execution_type: ExecutionType,
     /// 父执行身份（支持执行树/子执行查询）。
     pub parent_execution_id: Option<ExecutionId>,
+    /// 实际执行的 Handler（历史记录可空，不能用当前注册实现冒充）。
+    pub handler_id: Option<String>,
 }
 
 impl ExecutionRecord {
@@ -105,7 +108,25 @@ pub trait ExecutionRepository: Send + Sync {
         completed_at: Option<Timestamp>,
     ) -> RepositoryResult<()>;
 
-    /// 补齐输出摘要（执行成功路径；不改状态，因此不违反终态锁定）。
+    /// 贯通调用者 expected_from 的中间态 CAS；适配器必须原子核对。
+    fn advance_status(
+        &self,
+        execution_id: ExecutionId,
+        expected_from: ExecutionStatus,
+        status: ExecutionStatus,
+    ) -> RepositoryResult<()>;
+
+    /// 内容先可回读，再在同一事务内提交终态、输出、Handler 和全部证据。
+    ///
+    /// 任一证据失败应回滚全部数据库变更；孤立内容不等于已成功执行。
+    fn commit_finalization(
+        &self,
+        update: &ExecutionFinalization,
+        output: Option<&serde_json::Value>,
+        evidence: &[EvidenceRecord],
+    ) -> RepositoryResult<()>;
+
+    /// 仅非终态允许补齐输出摘要；终态的任何字段都不可普通更新。
     fn attach_output(
         &self,
         execution_id: ExecutionId,
@@ -227,6 +248,24 @@ mod tests {
             Ok(())
         }
 
+        fn advance_status(
+            &self,
+            _execution_id: ExecutionId,
+            _expected_from: ExecutionStatus,
+            _status: ExecutionStatus,
+        ) -> RepositoryResult<()> {
+            Err(RepositoryError::storage("probe 不实现 CAS"))
+        }
+
+        fn commit_finalization(
+            &self,
+            _update: &ExecutionFinalization,
+            _output: Option<&serde_json::Value>,
+            _evidence: &[EvidenceRecord],
+        ) -> RepositoryResult<()> {
+            Err(RepositoryError::storage("probe 不实现原子提交"))
+        }
+
         fn attach_output(
             &self,
             _execution_id: ExecutionId,
@@ -329,6 +368,7 @@ mod tests {
             trace_context: None,
             execution_type: ExecutionType::Generation,
             parent_execution_id: None,
+            handler_id: None,
         }
     }
 

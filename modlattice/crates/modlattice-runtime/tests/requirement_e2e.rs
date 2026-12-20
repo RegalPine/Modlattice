@@ -138,11 +138,75 @@ fn try_invoke(
 
 #[test]
 fn create_returns_canonicalized_spec() {
-    let out = invoke("requirement.model.create", spec_json());
+    // 本例只验契约投影部分：真实落库见 `create_persists_requirement_asset_and_reads_back`。
+    let out = invoke(
+        "requirement.model.read",
+        serde_json::json!({
+            "modelId": "0180f100-0000-7000-8000-000000000abc",
+            "revisionId": "0180f100-0000-7000-8000-000000000def",
+            "spec": spec_json(),
+        }),
+    );
     let spec = out.get("spec").cloned().unwrap();
     assert!(spec.get("acceptanceCriteria").is_some());
     assert!(spec.get("traceability").is_some());
     assert!(spec.get("identity").is_some());
+}
+
+/// 完整 P0 收口 B04 §1：创建能力必须真落库并可回读，不再以结构投影冒充创建。
+#[test]
+fn create_persists_requirement_asset_and_reads_back() {
+    let dir = TempDir::new("create-asset");
+    let repositories = modlattice_runtime::assembly::RepositorySet::open_local(dir.path()).unwrap();
+    let spec_line = requirement::requirement_catalogue()
+        .iter()
+        .find(|s| s.id == "requirement.model.create")
+        .unwrap();
+    let handler = requirement::RequirementModelingHandler::with_store(
+        spec_line,
+        Arc::clone(repositories.requirement_store()),
+        Arc::clone(repositories.requirement_baselines()),
+    );
+    let out = handler
+        .execute(&ctx(), CapabilityInput::new(spec_json()))
+        .expect("已接仓储的创建必须成功")
+        .into_value();
+
+    assert_eq!(out["modelType"].as_str().unwrap(), "requirement.spec");
+    let model_id = out["modelId"].as_str().unwrap();
+    let revision_id = out["revisionId"].as_str().unwrap();
+    assert!(!model_id.is_empty() && !revision_id.is_empty());
+    assert!(!out["contentDigest"].as_str().unwrap().is_empty());
+
+    // 回读：同一库内读回的聚合必须与返回的 spec 逐字段一致。
+    let (read_revision, read_spec) = repositories
+        .requirement_store()
+        .read_requirement(modlattice_kernel::ModelId::parse(model_id).unwrap())
+        .unwrap()
+        .expect("创建后必须能读回 Requirement Model");
+    assert_eq!(read_revision.to_text(), revision_id);
+    assert_eq!(read_spec.to_value(), out["spec"]);
+
+    // 修订状态必须是 COMMITTED（B04 验收：重开数据库能读到 COMMITTED Revision）。
+    assert_eq!(
+        repositories
+            .assets()
+            .revision_state(modlattice_kernel::RevisionId::parse(revision_id).unwrap())
+            .unwrap(),
+        Some(modlattice_repository::RevisionState::Committed)
+    );
+}
+
+/// B04 §1 负例：未注入仓储时创建能力明确拒绝，不返回假成功。
+#[test]
+fn create_without_store_refuses_instead_of_faking_success() {
+    let err = try_invoke("requirement.model.create", spec_json())
+        .expect_err("未接仓储的创建必须拒绝，不得以投影冒充落库");
+    assert_eq!(
+        err.code(),
+        modlattice_kernel::error::code::RESOURCE_UNAVAILABLE,
+        "拒绝语义未上浮：{err}"
+    );
 }
 
 #[test]

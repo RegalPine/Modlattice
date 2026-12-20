@@ -15,11 +15,12 @@
 //!
 //! ## 与仓储的边界
 //!
-//! Handler 不直接落库：`Model + ModelRevision + ModelContent + SchemaReference`
-//! 联合构造需要 runtime 启动期先把 `REQUIREMENT_SCHEMA_TEXT` 通过 `SchemaRepository`
-//! 落库取回稳定 `SchemaId`（属装配步骤，见 `execution_coordinator.rs`）。本文件因此
-//! 只把「输入 → 领域用例 → 语义规则 → 输出」串起来，落库路径留给调用方（integration
-//! 测试 `requirement_e2e.rs` 里通过 `ModelRepository` 端口完成）。
+//! Handler 不自己拼 `Model + ModelRevision + ModelContent + SchemaReference`：这段序列
+//! （Schema 注册／版本固定 → Model 创建 → Revision prepare／write_content／commit → 回读）
+//! 属于应用用例，住在 [`modlattice_application::RequirementStore`]（完整 P0 收口 B04 第 1 条）。
+//! 本文件只在装配时注入该用例：注入后 `requirement.model.create` 与五类需求事实真的写库
+//! 并在输出里给出真实 `modelId`／`revisionId`／`contentDigest`；未注入时写侧保持
+//! fail-closed，不以领域投影冒充落库。
 //!
 //! ## 幂等与并发
 //!
@@ -29,14 +30,20 @@
 
 use std::sync::{Arc, OnceLock};
 
-use modlattice_application::{ElementKind, RequirementModelingService};
+use modlattice_kernel::ExecutionContext;
+
+use modlattice_application::{
+    ElementKind, FreezeRequirementBaseline, REQUIREMENT_EXTRACTION_MODEL_TYPE,
+    REQUIREMENT_SOURCE_MODEL_TYPE, RequirementAssetWrite, RequirementBaselineMember,
+    RequirementBaselineService, RequirementModelingService, RequirementStore,
+};
 use modlattice_capability::{
     CapabilityCategory, CapabilityDefinition, CapabilityError, CapabilityErrorKind,
     CapabilityHandler, CapabilityId, CapabilityInput, CapabilityOutput, CapabilityProvenance,
     CapabilityResult, CapabilityStatus, CapabilityVersion, ExecutionMode, IdempotencyPolicy,
     RiskLevel, SideEffect,
 };
-use modlattice_kernel::{DomainError, ErrorCategory};
+use modlattice_kernel::{DomainError, ModelId, PrincipalId, RevisionId};
 use modlattice_requirement::{
     ClarificationItem, ClarificationStatus, CsvParser, DecisionRecord, DocumentParser, Finding,
     LlmParserStub, MarkdownParser, PlainTextParser, RequirementSpec, SourceId, SourceKind,
@@ -52,7 +59,7 @@ pub const REQUIREMENT_CAPABILITY_VERSION: &str = "1.0.0";
 /// 规则声明版本（改判定必须抬版本号，对齐 IMPL-05 §9.3）。
 pub const REQUIREMENT_RULE_VERSION: u32 = 1;
 
-/// 五条 `requirement.*` 能力的静态规格（计划文档 §34~§41 表格）。
+/// 十三条 `requirement.*` 能力的静态规格（计划文档 §34~§41 表格 + B04 基线冻结与发现登记）。
 pub struct RequirementCapabilitySpec {
     /// 能力 ID 文本。
     pub id: &'static str,
@@ -299,6 +306,37 @@ pub fn requirement_catalogue() -> &'static [RequirementCapabilitySpec] {
                 }),
             },
             RequirementCapabilitySpec {
+                // 写侧单独一行：`analysis.detect` 保持 ReadOnly（只算不改），
+                // 而「歧义发现以独立内容类型保存」（B04 第 2 条）确实会产生新资产。
+                // 两者合并会让只读能力隐式写库，契约与副作用就不再一致。
+                id: "requirement.finding.record",
+                title: "登记需求分析发现",
+                purpose: "把已入库解析结果对应的 Finding 集合写为 `requirement.finding` 资产（GP-E03）。",
+                risk: RiskLevel::R1,
+                permission: "requirement:finding-record",
+                side_effect: SideEffect::ModelMutation,
+                idempotency: IdempotencyPolicy::RequestKey,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["findings", "extractionModelId", "extractionRevisionId"],
+                    "properties": {
+                        "findings": { "type": "array" },
+                        "extractionModelId": { "type": "string", "minLength": 36 },
+                        "extractionRevisionId": { "type": "string", "minLength": 36 }
+                    }
+                }),
+                output_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["findingModelId", "findingRevisionId", "findingCount"],
+                    "properties": {
+                        "findingModelId": { "type": "string" },
+                        "findingRevisionId": { "type": "string" },
+                        "findingContentDigest": { "type": "string" },
+                        "findingCount": { "type": "integer" }
+                    }
+                }),
+            },
+            RequirementCapabilitySpec {
                 id: "requirement.clarification.open",
                 title: "开启澄清条目",
                 purpose: "从 Finding 开启一条 ClarificationItem（生命周期起点 OPEN）。",
@@ -369,49 +407,153 @@ pub fn requirement_catalogue() -> &'static [RequirementCapabilitySpec] {
                     }
                 }),
             },
+            // ── 完整 P0 收口 B04 §3/§4 新增一条 ──
+            // 基线冻结必须由核心能力承载：场景侧 `taskflow.baseline.create` 只能
+            // `delegatesTo` 到这里，不得自己拿仓储端口写第二套纪律。
+            RequirementCapabilitySpec {
+                id: "requirement.baseline.freeze",
+                title: "冻结需求基线",
+                purpose: "按 MLT-IMPL-06 §10：把一组已确认、来源齐全的需求修订冻结为不可变 Requirement Baseline。",
+                risk: RiskLevel::R1,
+                permission: "requirement:baseline-freeze",
+                side_effect: SideEffect::AssetMutation,
+                idempotency: IdempotencyPolicy::RequestKey,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["name", "confirmingPrincipal", "members"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "confirmingPrincipal": { "type": "string" },
+                        "members": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "required": ["requirementId", "modelId", "revisionId"],
+                                "properties": {
+                                    "requirementId": { "type": "string" },
+                                    "modelId": { "type": "string" },
+                                    "revisionId": { "type": "string" },
+                                    "entryKind": { "type": "string", "enum": ["REQUIREMENT", "DECISION"] }
+                                }
+                            }
+                        }
+                    }
+                }),
+                output_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["baselineModelId", "baselineRevisionId", "contentDigest", "memberCount"],
+                    "properties": {
+                        "baselineModelId": { "type": "string" },
+                        "baselineRevisionId": { "type": "string" },
+                        "contentDigest": { "type": "string" },
+                        "memberCount": { "type": "integer" }
+                    }
+                }),
+            },
         ]
     })
 }
 
-/// Handler 分派入口：按 `spec.id` 落到应用服务的五个用例之一。
+/// Handler 分派入口：按 `spec.id` 落到应用用例之一。
 ///
 /// **只做契约转换**（IMPL-07 §12）：取字段 → 调用用例 → 拼输出；无 `if status == ...`。
+/// 资产写入与基线冻结一律经 [`RequirementStore`] / [`RequirementBaselineService`]
+/// （完整 P0 收口 B04 §1）；未注入时写侧能力保持 fail-closed，不以投影冒充落库。
 pub struct RequirementModelingHandler {
     spec: &'static RequirementCapabilitySpec,
     service: Arc<RequirementModelingService>,
+    store: Option<Arc<RequirementStore>>,
+    baseline: Option<Arc<RequirementBaselineService>>,
 }
 
 impl RequirementModelingHandler {
-    /// 为指定能力规格构造 Handler。
+    /// 为指定能力规格构造 Handler（纯领域用例，无仓储注入）。
     #[must_use]
     pub fn new(spec: &'static RequirementCapabilitySpec) -> Self {
         Self {
             spec,
             service: Arc::new(RequirementModelingService::new()),
+            store: None,
+            baseline: None,
         }
     }
 
-    /// 装配阶段一键构造五条 Handler（`StaticHandlerResolver::with` 的输入）。
+    /// 注入资产仓储用例与基线冻结用例。
+    #[must_use]
+    pub fn with_store(
+        spec: &'static RequirementCapabilitySpec,
+        store: Arc<RequirementStore>,
+        baseline: Arc<RequirementBaselineService>,
+    ) -> Self {
+        Self {
+            spec,
+            service: Arc::new(RequirementModelingService::new()),
+            store: Some(store),
+            baseline: Some(baseline),
+        }
+    }
+
+    /// 装配阶段一键构造全部 Handler（无仓储注入，写侧 fail-closed）。
     #[must_use]
     #[allow(clippy::expect_used)]
     pub fn all() -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
+        Self::build(|spec| Arc::new(RequirementModelingHandler::new(spec)))
+    }
+
+    /// 装配阶段一键构造接入真实仓储的 Handler 集。
+    #[must_use]
+    #[allow(clippy::expect_used)]
+    pub fn all_with_store(
+        store: Arc<RequirementStore>,
+        baseline: Arc<RequirementBaselineService>,
+    ) -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
+        Self::build(move |spec| {
+            Arc::new(RequirementModelingHandler::with_store(
+                spec,
+                Arc::clone(&store),
+                Arc::clone(&baseline),
+            ))
+        })
+    }
+
+    #[allow(clippy::expect_used)]
+    fn build(
+        make: impl Fn(&'static RequirementCapabilitySpec) -> Arc<RequirementModelingHandler>,
+    ) -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
         requirement_catalogue()
             .iter()
             .map(|spec| {
                 let id = spec.capability_id().expect("capability ID 字面量必须合法");
                 let version = spec.version().expect("契约版本字面量必须合法");
-                let handler: Arc<dyn CapabilityHandler> =
-                    Arc::new(RequirementModelingHandler::new(spec));
+                let handler: Arc<dyn CapabilityHandler> = make(spec);
                 (id, version, handler)
             })
             .collect()
     }
 
-    fn dispatch(&self, body: &Value) -> Result<Value, CapabilityError> {
+    fn dispatch(&self, context: &ExecutionContext, body: &Value) -> Result<Value, CapabilityError> {
         match self.spec.id {
             "requirement.model.create" => {
                 let spec = self.service.prepare_create(body).map_err(lift_domain)?;
-                Ok(serde_json::json!({ "spec": spec.to_value() }))
+                let Some(store) = self.store.as_ref() else {
+                    // 创建能力不得以结构投影冒充落库：没端口就是依赖不可用。
+                    return Err(CapabilityError::new(
+                        CapabilityErrorKind::DependencyUnavailable,
+                        "requirement.model.create 未接入资产仓储用例，本次不会创建 Requirement Model",
+                    ));
+                };
+                // 真实落库：Schema 固定 → Model + 首条 COMMITTED 修订 → 回读。
+                let write = store
+                    .create_requirement(context.actor_id(), spec.display_name(), &spec)
+                    .map_err(lift_app)?;
+                Ok(serde_json::json!({
+                    "spec": spec.to_value(),
+                    "modelId": write.model_id.to_text(),
+                    "revisionId": write.revision_id.to_text(),
+                    "contentDigest": write.content_digest.to_string(),
+                    "modelType": write.model_type,
+                }))
             }
             "requirement.model.read" => {
                 // 读用例：调用方把已投影的 spec 交回（Handler 侧不查库，见 §33 注释）。
@@ -444,7 +586,31 @@ impl RequirementModelingHandler {
                     .service
                     .prepare_update(current_head, expected, &new_content)
                     .map_err(lift_domain)?;
-                Ok(serde_json::json!({ "spec": spec.to_value() }))
+                let mut out = serde_json::Map::new();
+                out.insert("spec".to_string(), spec.to_value());
+                // 注入仓储后真的追加一条 COMMITTED 修订；未注入只回领域投影，不声称已落库。
+                if let Some(store) = self.store.as_ref() {
+                    let model_id = ModelId::parse(text(body, "modelId").ok_or_else(|| {
+                        CapabilityError::invalid_field("/input/modelId", "modelId 必填")
+                    })?)
+                    .map_err(lift_domain)?;
+                    let write = store
+                        .update_requirement(context.actor_id(), model_id, expected, &spec)
+                        .map_err(lift_app)?;
+                    out.insert(
+                        "modelId".to_string(),
+                        serde_json::json!(write.model_id.to_text()),
+                    );
+                    out.insert(
+                        "revisionId".to_string(),
+                        serde_json::json!(write.revision_id.to_text()),
+                    );
+                    out.insert(
+                        "contentDigest".to_string(),
+                        serde_json::json!(write.content_digest.to_string()),
+                    );
+                }
+                Ok(Value::Object(out))
             }
             "requirement.element.add" => {
                 let kind = parse_kind(body)?;
@@ -511,10 +677,37 @@ impl RequirementModelingHandler {
                         )
                     })
                     .collect();
-                Ok(serde_json::json!({
-                    "items": items_json,
-                    "sourceId": source_id.as_str()
-                }))
+                let mut out = serde_json::Map::new();
+                out.insert("items".to_string(), Value::Array(items_json));
+                out.insert(
+                    "sourceId".to_string(),
+                    serde_json::json!(source_id.as_str()),
+                );
+                // 来源事实以独立内容类型入库，保留 SourceId／定位／摘要（B04 第 2 条）。
+                if let Some(store) = self.store.as_ref() {
+                    let write = store
+                        .record_source(
+                            context.actor_id(),
+                            &source_id,
+                            parsed_kind,
+                            source_text,
+                            &items,
+                        )
+                        .map_err(lift_app)?;
+                    out.insert(
+                        "sourceModelId".to_string(),
+                        serde_json::json!(write.model_id.to_text()),
+                    );
+                    out.insert(
+                        "sourceRevisionId".to_string(),
+                        serde_json::json!(write.revision_id.to_text()),
+                    );
+                    out.insert(
+                        "sourceContentDigest".to_string(),
+                        serde_json::json!(write.content_digest.to_string()),
+                    );
+                }
+                Ok(Value::Object(out))
             }
             "requirement.structure.extract" => {
                 let items_value = body
@@ -548,11 +741,37 @@ impl RequirementModelingHandler {
                         )
                     })
                     .collect();
-                Ok(serde_json::json!({
-                    "drafts": drafts_json,
-                    "rejected": rejected_json,
-                    "specInputs": spec_inputs
-                }))
+                let mut out = serde_json::Map::new();
+                out.insert("drafts".to_string(), Value::Array(drafts_json));
+                out.insert("rejected".to_string(), Value::Array(rejected_json));
+                out.insert("specInputs".to_string(), Value::Array(spec_inputs));
+                // 解析结果单独入库：草稿保持未确认，定位与上游摘要一起留存。
+                if let (Some(store), Some(source)) = (
+                    self.store.as_ref(),
+                    self.upstream_asset(
+                        body,
+                        "sourceModelId",
+                        "sourceRevisionId",
+                        REQUIREMENT_SOURCE_MODEL_TYPE,
+                    )?,
+                ) {
+                    let write = store
+                        .record_extraction(context.actor_id(), &source, &report)
+                        .map_err(lift_app)?;
+                    out.insert(
+                        "extractionModelId".to_string(),
+                        serde_json::json!(write.model_id.to_text()),
+                    );
+                    out.insert(
+                        "extractionRevisionId".to_string(),
+                        serde_json::json!(write.revision_id.to_text()),
+                    );
+                    out.insert(
+                        "extractionContentDigest".to_string(),
+                        serde_json::json!(write.content_digest.to_string()),
+                    );
+                }
+                Ok(Value::Object(out))
             }
             "requirement.analysis.detect" => {
                 let specs_value = body
@@ -576,6 +795,45 @@ impl RequirementModelingHandler {
                     .collect();
                 Ok(serde_json::json!({ "findings": findings_json }))
             }
+            "requirement.finding.record" => {
+                let Some(store) = self.store.as_ref() else {
+                    return Err(CapabilityError::new(
+                        CapabilityErrorKind::DependencyUnavailable,
+                        "requirement.finding.record 未接入资产仓储用例，本次不会登记发现资产",
+                    ));
+                };
+                let findings_value = body.get("findings").cloned().ok_or_else(|| {
+                    CapabilityError::invalid_field("/input/findings", "findings 必填")
+                })?;
+                let findings: Vec<Finding> =
+                    serde_json::from_value(findings_value).map_err(|e| {
+                        CapabilityError::new(
+                            CapabilityErrorKind::InvalidInput,
+                            format!("findings 反序列化失败：{e}"),
+                        )
+                    })?;
+                let Some(extraction) = self.upstream_asset(
+                    body,
+                    "extractionModelId",
+                    "extractionRevisionId",
+                    REQUIREMENT_EXTRACTION_MODEL_TYPE,
+                )?
+                else {
+                    return Err(CapabilityError::invalid_field(
+                        "/input/extractionModelId",
+                        "发现必须挂在已入库的解析结果上（否则无法回溯到来源）",
+                    ));
+                };
+                let write = store
+                    .record_findings(context.actor_id(), &extraction, &findings)
+                    .map_err(lift_app)?;
+                Ok(serde_json::json!({
+                    "findingModelId": write.model_id.to_text(),
+                    "findingRevisionId": write.revision_id.to_text(),
+                    "findingContentDigest": write.content_digest.to_string(),
+                    "findingCount": findings.len(),
+                }))
+            }
             "requirement.clarification.open" => {
                 let finding_value = body.get("finding").cloned().ok_or_else(|| {
                     CapabilityError::invalid_field("/input/finding", "finding 必填")
@@ -590,7 +848,22 @@ impl RequirementModelingHandler {
                     CapabilityError::invalid_field("/input/question", "question 必填")
                 })?;
                 let item = ClarificationItem::open_from(&finding, question);
-                Ok(serde_json::json!({ "item": item.to_value() }))
+                let mut out = serde_json::Map::new();
+                out.insert("item".to_string(), item.to_value());
+                if let Some(store) = self.store.as_ref() {
+                    let write = store
+                        .record_clarification(context.actor_id(), &item)
+                        .map_err(lift_app)?;
+                    out.insert(
+                        "clarificationModelId".to_string(),
+                        serde_json::json!(write.model_id.to_text()),
+                    );
+                    out.insert(
+                        "clarificationRevisionId".to_string(),
+                        serde_json::json!(write.revision_id.to_text()),
+                    );
+                }
+                Ok(Value::Object(out))
             }
             "requirement.clarification.resolve" => {
                 let item_value = body
@@ -618,11 +891,43 @@ impl RequirementModelingHandler {
                 if body.get("close").and_then(Value::as_bool).unwrap_or(false) {
                     item.close().map_err(lift_domain)?;
                 }
-                Ok(serde_json::json!({
-                    "item": item.to_value(),
-                    "status": item.status.as_str(),
-                    "terminal": matches!(item.status, ClarificationStatus::Closed)
-                }))
+                let mut out = serde_json::Map::new();
+                out.insert("item".to_string(), item.to_value());
+                out.insert(
+                    "status".to_string(),
+                    serde_json::json!(item.status.as_str()),
+                );
+                out.insert(
+                    "terminal".to_string(),
+                    serde_json::json!(matches!(item.status, ClarificationStatus::Closed)),
+                );
+                // 已落地决策的条目才生成可追溯的确认记录资产（未决策不得伪称已确认）。
+                if let (Some(store), Some(decision)) = (self.store.as_ref(), item.decision.as_ref())
+                {
+                    let item_write = store
+                        .record_clarification(context.actor_id(), &item)
+                        .map_err(lift_app)?;
+                    let decision_write = store
+                        .record_decision(context.actor_id(), &item, decision)
+                        .map_err(lift_app)?;
+                    out.insert(
+                        "clarificationModelId".to_string(),
+                        serde_json::json!(item_write.model_id.to_text()),
+                    );
+                    out.insert(
+                        "decisionModelId".to_string(),
+                        serde_json::json!(decision_write.model_id.to_text()),
+                    );
+                    out.insert(
+                        "decisionRevisionId".to_string(),
+                        serde_json::json!(decision_write.revision_id.to_text()),
+                    );
+                    out.insert(
+                        "decisionContentDigest".to_string(),
+                        serde_json::json!(decision_write.content_digest.to_string()),
+                    );
+                }
+                Ok(Value::Object(out))
             }
             "requirement.model.map" => {
                 let specs_value = body
@@ -663,11 +968,145 @@ impl RequirementModelingHandler {
                     "inputCount": specs.len(),
                 }))
             }
+            "requirement.baseline.freeze" => self.freeze_requirement_baseline(context, body),
             other => Err(CapabilityError::new(
                 CapabilityErrorKind::InternalError,
                 format!("未知能力 ID：{other}"),
             )),
         }
+    }
+
+    /// 把入参里的上游模型／修订身份重建为一次已核对的资产写入结论。
+    ///
+    /// 为什么不让调用方直接传 `contentDigest`：上游摘要必须以库内事实为准，
+    /// 否则「声称的上游」与「真实入库的上游」可以不一样（伪造引用）。
+    /// 未注入仓储或未传上游身份时返回 `None`，调用方因此跳过登记而不是谎报。
+    fn upstream_asset(
+        &self,
+        body: &Value,
+        model_key: &str,
+        revision_key: &str,
+        model_type: &'static str,
+    ) -> Result<Option<RequirementAssetWrite>, CapabilityError> {
+        let Some(store) = self.store.as_ref() else {
+            return Ok(None);
+        };
+        let (Some(model_text), Some(revision_text)) =
+            (text(body, model_key), text(body, revision_key))
+        else {
+            return Ok(None);
+        };
+        let model_id = ModelId::parse(model_text).map_err(lift_domain)?;
+        let revision_id = RevisionId::parse(revision_text).map_err(lift_domain)?;
+        let revision = store
+            .assets()
+            .load_revision(revision_id)
+            .map_err(lift_app)?
+            .ok_or_else(|| {
+                CapabilityError::new(
+                    CapabilityErrorKind::DependencyUnavailable,
+                    format!("上游修订 {revision_text} 不在库内，无法登记派生资产"),
+                )
+            })?;
+        if revision.model_id() != model_id {
+            return Err(CapabilityError::invalid_field(
+                "/input/modelId",
+                "上游修订不属于声称的上游模型",
+            ));
+        }
+        Ok(Some(RequirementAssetWrite {
+            model_id,
+            revision_id,
+            content_digest: revision.content_digest(),
+            model_type,
+        }))
+    }
+
+    /// `requirement.baseline.freeze`：把入参成员交由应用用例逐项校验后冻结。
+    fn freeze_requirement_baseline(
+        &self,
+        context: &ExecutionContext,
+        body: &Value,
+    ) -> Result<Value, CapabilityError> {
+        let service = self.baseline.as_ref().ok_or_else(|| {
+            CapabilityError::new(
+                CapabilityErrorKind::DependencyUnavailable,
+                "requirement.baseline.freeze 未接入基线冻结用例，本次不会冻结任何成员",
+            )
+        })?;
+        let name = text(body, "name")
+            .ok_or_else(|| CapabilityError::invalid_field("/input/name", "name 必填"))?;
+        let principal = text(body, "confirmingPrincipal").ok_or_else(|| {
+            CapabilityError::invalid_field(
+                "/input/confirmingPrincipal",
+                "confirmingPrincipal 必填（确认主体必须留痕）",
+            )
+        })?;
+        let confirming_principal = PrincipalId::parse(principal).map_err(lift_domain)?;
+        let rows = body
+            .get("members")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                CapabilityError::invalid_field("/input/members", "members 必填且为数组")
+            })?;
+        let mut members: Vec<RequirementBaselineMember> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let requirement_id = row
+                .get("requirementId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    CapabilityError::invalid_field(
+                        "/input/members/requirementId",
+                        "requirementId 必填",
+                    )
+                })?
+                .to_string();
+            let model_id =
+                ModelId::parse(row.get("modelId").and_then(Value::as_str).ok_or_else(|| {
+                    CapabilityError::invalid_field("/input/members/modelId", "modelId 必填")
+                })?)
+                .map_err(lift_domain)?;
+            let revision_id =
+                RevisionId::parse(row.get("revisionId").and_then(Value::as_str).ok_or_else(
+                    || {
+                        CapabilityError::invalid_field(
+                            "/input/members/revisionId",
+                            "revisionId 必填",
+                        )
+                    },
+                )?)
+                .map_err(lift_domain)?;
+            let entry_kind = match row.get("entryKind").and_then(Value::as_str) {
+                None | Some("REQUIREMENT") => modlattice_application::ENTRY_REQUIREMENT,
+                Some("DECISION") => modlattice_application::ENTRY_DECISION,
+                Some(other) => {
+                    return Err(CapabilityError::invalid_field(
+                        "/input/members/entryKind",
+                        format!("未知条目类型：{other}"),
+                    ));
+                }
+            };
+            members.push(RequirementBaselineMember {
+                requirement_id,
+                model_id,
+                revision_id,
+                entry_kind,
+            });
+        }
+        let receipt = service
+            .freeze(FreezeRequirementBaseline {
+                actor: context.actor_id(),
+                confirming_principal,
+                name,
+                members,
+            })
+            .map_err(lift_app)?;
+        Ok(serde_json::json!({
+            "baselineModelId": receipt.model_id.to_text(),
+            "baselineRevisionId": receipt.revision_id.to_text(),
+            "contentDigest": receipt.content_digest.to_string(),
+            "memberCount": receipt.member_count,
+        }))
     }
 }
 
@@ -694,13 +1133,19 @@ impl CapabilityHandler for RequirementModelingHandler {
 
     fn execute(
         &self,
-        _context: &modlattice_kernel::ExecutionContext,
+        context: &modlattice_kernel::ExecutionContext,
         input: CapabilityInput,
     ) -> CapabilityResult<CapabilityOutput> {
         let body = input.as_value();
-        let output = self.dispatch(body)?;
+        let output = self.dispatch(context, body)?;
         CapabilityOutput::object(output)
     }
+}
+
+/// 应用层错误上浮：分类与稳定码由内部 [`modlattice_kernel::DomainError`] 承载，
+/// 装配层不就近改判（ADR-002）。
+fn lift_app(err: modlattice_application::ApplicationError) -> CapabilityError {
+    lift_domain(err.source)
 }
 
 fn text<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
@@ -739,23 +1184,16 @@ fn parse_model_id_lossy(text: &str) -> modlattice_kernel::ModelId {
         .unwrap_or_else(|_| modlattice_kernel::ModelId::new(modlattice_kernel::EntityId::now_v7()))
 }
 
-/// 领域错误抬升为能力错误：保留 L1 分类，冲突/未找到/验证三分类各归其位。
+/// 领域错误上浮：只走 [`CapabilityError::from_domain_error`] 这一个入口。
+///
+/// 以前这里手写 `match err.category` 并拿 `err.to_string()` 当消息，稳定码因此
+/// 被降级成默认的 `INVALID_ARGUMENT` / `VERSION_CONFLICT`：同为「未确认需求被拒」
+/// 与「修订冲突」在调用方看起来一模一样，直接违反 ADR-002 与 MLT-14-01 §9.3
+/// 「L1 分类唯一权威、L2 稳定码直通」。`from_domain_error` 保留原码并把
+/// `BUSINESS_RULE_VIOLATION` / `DEPENDENCY_NOT_SATISFIED` 等映射到对应 kind，
+/// 同时已经把 `error.path` 写进 detail，本处不再重复补。
 fn lift_domain(err: DomainError) -> CapabilityError {
-    match err.category {
-        ErrorCategory::Conflict => CapabilityError::conflict(true, err.to_string()),
-        ErrorCategory::NotFound => CapabilityError::new(
-            CapabilityErrorKind::CapabilityNotFound,
-            format!("能力执行的对象不存在：{err}"),
-        ),
-        ErrorCategory::Validation => {
-            CapabilityError::new(CapabilityErrorKind::InvalidInput, err.to_string())
-                .with_detail("validation")
-        }
-        _ => CapabilityError::new(
-            CapabilityErrorKind::from_category(err.category),
-            err.to_string(),
-        ),
-    }
+    CapabilityError::from_domain_error(&err)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1032,7 +1470,7 @@ mod tests {
     #[test]
     fn catalogue_has_five_lines_matching_plan_matrix() {
         let cat = requirement_catalogue();
-        assert_eq!(cat.len(), 11);
+        assert_eq!(cat.len(), 13);
         let ids: Vec<&str> = cat.iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
@@ -1045,9 +1483,11 @@ mod tests {
                 "requirement.source.import",
                 "requirement.structure.extract",
                 "requirement.analysis.detect",
+                "requirement.finding.record",
                 "requirement.clarification.open",
                 "requirement.clarification.resolve",
                 "requirement.model.map",
+                "requirement.baseline.freeze",
             ]
         );
     }

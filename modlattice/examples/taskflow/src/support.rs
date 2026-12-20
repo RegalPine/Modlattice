@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use modlattice_capability::{CapabilityExecutionRequest, ExecutionDraft, ExecutionJournal};
+use modlattice_capability::{
+    CapabilityExecutionRequest, ExecutionDraft, ExecutionJournal, ExecutionType,
+};
 use modlattice_kernel::ExecutionContext;
 use modlattice_kernel::{
     ActorId, ActorType, CorrelationId, EntityId, ExecutionId, ProjectId, Timestamp, TraceContext,
@@ -78,16 +80,19 @@ impl Drop for DataDir {
 ///
 /// `capability` / `version` 仅用于填充执行记录的身份字段（幂等键缺省），不影响
 /// 锚点是否成立；传入未注册的能力名也是合法的——这里写的是执行事实，不是注册事实。
+/// `execution_type` 由调用方显式给定：本锚点不经执行器、拿不到已解析的能力定义，
+/// 因此不能用 [`ExecutionType::for_capability`] 派生，只能由写事实处声明分类。
 pub fn anchor_execution(
     services: &TaskFlowServices,
     context: &ExecutionContext,
     capability: &str,
     version: &str,
+    execution_type: ExecutionType,
 ) -> TaskFlowResult<()> {
     let request =
         CapabilityExecutionRequest::new(capability, version, serde_json::json!({}), None)?;
     let digest = Assets::digest(request.input.as_value())?;
-    let draft = ExecutionDraft::start_synchronously(context, &request, digest);
+    let draft = ExecutionDraft::start_synchronously(context, &request, digest, execution_type);
     let journal = SqliteExecutionJournal::new(
         Arc::clone(&services.assets().store) as Arc<dyn ExecutionRepository>
     );

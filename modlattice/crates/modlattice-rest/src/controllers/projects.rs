@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationMeta, PaginationParams};
+use crate::pagination::{PaginatedResponse, PaginationParams};
 use crate::routes::AppState;
 
 /// 项目列表查询参数。
@@ -51,8 +51,7 @@ pub async fn list_projects(
     Query(_params): Query<ListProjectsParams>,
     State(_state): State<AppState>,
 ) -> Result<Json<PaginatedResponse<ProjectSummary>>, RestError> {
-    let pagination = PaginationMeta::new(1, 20, 0);
-    Ok(Json(PaginatedResponse::new(vec![], pagination)))
+    Err(RestError::unavailable())
 }
 
 /// `GET /api/v1/projects/:id` — 获取项目详情。
@@ -60,13 +59,7 @@ pub async fn get_project(
     Path(_project_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<ProjectDetail>>, RestError> {
-    Err(RestError::Domain(
-        modlattice_kernel::error::DomainError::new(
-            modlattice_kernel::error::ErrorCategory::NotFound,
-            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-            "Project not found (endpoint skeleton)".to_string(),
-        ),
-    ))
+    Err(RestError::unavailable())
 }
 
 /// `POST /api/v1/projects/:id/sync` — 同步项目状态。
@@ -74,7 +67,5 @@ pub async fn sync_project(
     Path(_project_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, RestError> {
-    // 骨架：待接入 project.sync 能力。
-    let result = serde_json::json!({ "status": "synced", "changes": [] });
-    Ok(Json(ApiResponse::success(result)))
+    Err(RestError::unavailable())
 }

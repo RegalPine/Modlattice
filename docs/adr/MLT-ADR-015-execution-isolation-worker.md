@@ -4,7 +4,9 @@
 |---|---|
 | ADR ID | MLT-ADR-015 |
 | Title | 执行隔离与 Worker 技术 |
-| Status | ACCEPTED（阶段 7 启动裁决：P0 Local 采用受控子进程 + 路径守卫 + 超时/取消；P0 Server 采用进程隔离 Worker；容器/远程 Worker 留 P1） |
+| Status | DEFERRED（已选择 Linux＋bubblewrap，真实隔离与 Worker 验收未完成） |
+| 历史 PoC 状态 | PROPOSED |
+| 历史实施裁决 | 阶段 7 曾标 ACCEPTED；B02 因未取得有效 Server 隔离证据收回该宽泛判断 |
 | 决策负责人 | 阶段 7 实施评审 |
 | 日期 | 2026-12-20 |
 | 关联规范 | MLT-ARCH-015 §5.5/§12、MLT-ARCH-013 §10.3/§10.4、MLT-ARCH-012 §11.3、MLT-ARCH-014 §8.1、MLT-IMPL-01 §10.2 |
@@ -39,6 +41,13 @@ ARCH-015 §5.5 把执行隔离列为六个候选方向：本地受控子进程�
 
 ## Decision
 
+### B02 现行 P0 裁决与实测边界
+- Server 基线固定 Linux＋bubblewrap；缺 bwrap、namespace 或挂载不可用必须拒绝生成／构建，不退回 cwd 隔离。只读工具链／Prototype／缓存和任务专属可写目录，禁止宿主根、其他租户及凭据目录，网络默认关闭，非特权运行。
+- Local／Desktop 覆盖 macOS、Windows、Linux：同步受控进程、命令和环境白名单、日志上限、超时／取消、完整进程树回收。Local 不宣称敌对多租户 OS 沙箱；Darwin 不依赖已失败的 RLIMIT_AS；Windows 使用 Job 语义。
+- 进程树消失并 wait 回收后才提交 CANCELLED／TIMED_OUT。内存硬限、容器、分布式 Worker 留 P1。
+- 本机当前为 Darwin，没有 Linux bwrap 运行证据；真实 Worker 尚未交付，状态 DEFERRED。历史 POC-06 的网络／内存／容器空白不因选型而变为已测试。
+
+### 阶段 7 历史裁决（不作为当前已实现声明）
 **阶段 7 推进 ACCEPTED**，基于 POC-06 的本地子进程实测证据 + ARCH-013/014 的架构约束，作出以下 P0 裁决：
 
 ### P0 Local Edition：受控子进程 + 路径守卫 + 超时/取消
@@ -102,6 +111,10 @@ POC-06 取得的是**六分之一方向的完整数据 + 五个方向的显式�
 - 验证报告：`poc/reports/poc06-workspace-exec-spike.md`（§5 六方向候选对比表含"可以给出/不可以给出"分界、§6 九条已知限制、§9 六项后续验证计划）。
 - commit_id：d1d5825。
 - 免验证理由：**不适用**（本 ADR 未 ACCEPTED，PROPOSED + 显式空白登记即本阶段的正确终态）。
+
+## Implementation Evidence
+
+`modlattice/docs/implementation/B02-evidence.md` 记录当前环境预检与 BLOCKED 维度；B09 必须追加真正跨租户文件／进程隔离、取消孙进程和资源预算证据后才推进对应范围。
 
 ## Related Documents
 

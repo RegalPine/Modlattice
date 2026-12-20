@@ -53,6 +53,11 @@ impl EvidenceCollector {
         }
     }
 
+    /// 开始独立运行，旧记录不能计入本次完整性。
+    pub fn begin_run(&mut self) {
+        self.records.clear();
+    }
+
     /// 收集一条证据。
     pub fn collect(
         &mut self,
@@ -60,6 +65,12 @@ impl EvidenceCollector {
         project_id: &str,
         content: &serde_json::Value,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.has_evidence(evidence_id) {
+            return Err(std::io::Error::other(format!("本次运行重复证据：{evidence_id}")).into());
+        }
+        if !(1..=18).any(|index| evidence_id == format!("GP-E{index:02}")) {
+            return Err(std::io::Error::other("非法证据 ID").into());
+        }
         let record = EvidenceRecord {
             evidence_id: evidence_id.to_string(),
             project_id: project_id.to_string(),
@@ -168,6 +179,29 @@ mod tests {
         assert!(ids.contains(&"GP-E01".to_string()));
         assert!(ids.contains(&"GP-E02".to_string()));
         assert!(ids.contains(&"GP-E03".to_string()));
+    }
+
+    #[test]
+    fn duplicate_evidence_does_not_inflate_count_or_replace_bytes() {
+        let (_tmp, evidence_dir) = temp_dir("ev-duplicate");
+        let mut collector = EvidenceCollector::new(&evidence_dir);
+        collector
+            .collect("GP-E01", "p1", &serde_json::json!({"source": "original"}))
+            .unwrap();
+        let original = std::fs::read(evidence_dir.join("GP-E01.json")).unwrap();
+        assert!(
+            collector
+                .collect("GP-E01", "p1", &serde_json::json!({"source": "other"}))
+                .is_err()
+        );
+        assert_eq!(collector.collected_count(), 1);
+        assert_eq!(
+            std::fs::read(evidence_dir.join("GP-E01.json")).unwrap(),
+            original
+        );
+        collector.begin_run();
+        assert_eq!(collector.collected_count(), 0);
+        assert!(!collector.has_evidence("GP-E01"));
     }
 
     #[test]

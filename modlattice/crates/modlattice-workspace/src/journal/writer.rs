@@ -228,14 +228,18 @@ mod tests {
 
     use super::*;
 
+    /// 同一测试进程内并行线程可能拿到相同的 `SystemTime` 读数，
+    /// 仅靠 pid+时间戳会得到同名 Journal 而互相截断；序列号消除碰撞。
     fn temp_journal_path() -> PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         std::env::temp_dir().join(format!(
-            "modlattice-journal-{}-{}.jsonl",
+            "modlattice-journal-{}-{}-{}.jsonl",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         ))
     }
 

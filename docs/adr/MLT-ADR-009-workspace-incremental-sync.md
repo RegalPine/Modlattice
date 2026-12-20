@@ -4,7 +4,8 @@
 |---|---|
 | ADR ID | MLT-ADR-009 |
 | Title | Workspace 与增量同步 |
-| Status | ACCEPTED（阶段 5 `modlattice-workspace` 已交付全部 DEFERRED 子项，全链路扫描→差异→计划→冲突→恢复可用，门禁全绿） |
+| Status | ACCEPTED（阶段 5 机制范围；真实生成／增量／跨重启集成仍未收口） |
+| 历史 PoC 状态 | DEFERRED |
 | 决策负责人 | 阶段 5 实现团队 |
 | 日期 | 阶段 5 交付日 |
 | 关联规范 | MLT-ARCH-015 §12/§5.5、MLT-ARCH-010 §12、MLT-ARCH-009、MLT-ARCH-011 §8.1、MLT-IMPL-01 §10.2 |
@@ -34,6 +35,10 @@ ARCH-015 §12.1 要求验证「Modlattice 能否安全地操作真实工程目�
 
 ## Decision
 
+### B02 现行范围
+Workspace JSONL 是恢复主记录，数据库是可重建索引；承接根 ADR-020 已废止的仅内存 Generation Journal。ACCEPTED 只覆盖既有扫描／差异／Journal 机制，不证明 B06／B07 的真实 ChangeSet、用户编辑保护、同 operation_id 闭合、故障中断重启恢复或 Server 隔离已完成。以下阶段 0／5 判断作为历史保留，不用“全链路可用”替代当前验收。
+
+### 阶段 0 历史裁决
 **本 ADR 不做同步策略与 Plan 契约选型**，阶段 0 只固定以下三条已具备 spike 证据的机制性结论：
 
 1. **归属决策必须先于渲染与写盘，且"拒绝写"是一种正常结果而非异常**：`Blocked` 的优先级高于 `SkipUnchanged` 与 `Overwrite`，即使用户归属文件内容与待写产物逐字节相同也不写盘。增量生成的安全底座是"宁可不写"，而不是"写了再回滚"。
@@ -80,6 +85,9 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ign
 
 ## Validation Evidence
 
+- 历史报告：`poc/reports/poc06-workspace-exec-spike.md`。
+- 独立阶段 5 报告：`modlattice/docs/implementation/P5-evidence.md`；其完成范围不扩展为当前 B07 验收。
+
 ### 阶段 0（POC-06 spike）
 
 - 源代码：`poc/poc06-workspace-exec-spike/src/ownership.rs`、`src/journal.rs`。
@@ -95,6 +103,10 @@ POC-06 `poc/poc06-workspace-exec-spike` 39 项测试全绿（另有 4 项 `#[ign
 - SQLite Adapter：`crates/modlattice-storage-sqlite/src/project_store.rs`、`workspace_store.rs`、`journal_store.rs`。
 - 架构测试：`crates/modlattice-runtime/tests/architecture.rs` 新增 6 项 workspace 专属测试。
 - 门禁：`bash scripts/check.sh` 六项全绿（fmt / clippy / test / check / doc / deps）。
+
+## Implementation Evidence
+
+`modlattice/docs/implementation/P5-evidence.md` 为后续机制实施记录；`modlattice/docs/implementation/B02-evidence.md` 明确当前收口范围与未验证项。历史 POC-06 保持 DEFERRED，不改变其原始分级。
 
 ## Related Documents
 

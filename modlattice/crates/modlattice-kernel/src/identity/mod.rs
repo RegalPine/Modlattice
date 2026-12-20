@@ -35,6 +35,7 @@
 
 mod entity_id;
 mod newtypes;
+mod tenant_id;
 
 pub use entity_id::EntityId;
 pub use newtypes::{
@@ -42,3 +43,4 @@ pub use newtypes::{
     PrincipalId, ProjectId, PrototypeId, RequirementId, RevisionId, SchemaId, ValidationId,
     VersionId, WorkflowId, WorkspaceId,
 };
+pub use tenant_id::TenantId;

@@ -57,7 +57,7 @@ fn arch011_17_4_all_execution_types() {
     assert_eq!(ExecutionType::ALL.len(), 10);
     for et in ExecutionType::ALL {
         let s = et.as_str();
-        let rt = ExecutionType::from_storage(s).unwrap();
+        let rt = ExecutionType::parse(s).unwrap();
         assert_eq!(rt, et);
     }
 }

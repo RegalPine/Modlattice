@@ -16,13 +16,13 @@
 //! 适配器只负责两件事：让同键重复插入不可能发生（部分唯一索引 + 前置判定），
 //! 以及把「键已被占用」表达成可诊断的 `AlreadyExists`，而不是 SQL 约束串。
 
-use modlattice_capability::ExecutionStatus;
+use modlattice_capability::{ExecutionFinalization, ExecutionStatus, HandlerId};
 use modlattice_kernel::{ActorType, ContentDigest, CorrelationId, ExecutionId, Timestamp};
 use modlattice_repository::{
     AssetKind, ConflictKind, EvidenceRecord, EvidenceRepository, ExecutionRecord,
     ExecutionRepository, ExecutionType, Page, PageOf, RepositoryError, RepositoryResult,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::store::{
     SqliteStore, detached_model_id, is_unique_violation, map_sql, read_actor_id,
@@ -34,7 +34,7 @@ use crate::store::{
 const EXECUTION_COLUMNS: &str = "execution_id, capability_id, capability_version, actor_id, \
     actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, status, \
     error_code, input_digest, output_digest, idempotency_key, trace_context, \
-    execution_type, parent_execution_id";
+    execution_type, parent_execution_id, handler_id";
 
 /// 把一行执行记录读成 `ExecutionRecord`（列值不可解析即数据不可信）。
 fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
@@ -86,8 +86,13 @@ fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
         )?,
         idempotency_key: none_if_empty(&cells[14]),
         trace_context: none_if_empty(&cells[15]),
-        execution_type: ExecutionType::from_storage(&cells[16])
-            .unwrap_or(ExecutionType::Generation),
+        execution_type: ExecutionType::parse(&cells[16]).ok_or_else(|| {
+            RepositoryError::integrity(
+                AssetKind::Execution,
+                identity.clone(),
+                format!("未知 execution_type：{}", cells[16]),
+            )
+        })?,
         parent_execution_id: if cells[17].is_empty() {
             None
         } else {
@@ -96,6 +101,7 @@ fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
                 &cells[17],
             )?)
         },
+        handler_id: none_if_empty(&cells[18]),
     })
 }
 
@@ -175,8 +181,8 @@ impl ExecutionRepository for SqliteStore {
                 "INSERT INTO executions(execution_id, capability_id, capability_version, actor_id, \
                     actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, \
                     status, error_code, input_digest, output_digest, idempotency_key, trace_context, \
-                    execution_type, parent_execution_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                    execution_type, parent_execution_id, handler_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
                 params![
                     record.execution_id.to_text(),
                     record.capability_id,
@@ -196,6 +202,7 @@ impl ExecutionRepository for SqliteStore {
                     record.trace_context,
                     record.execution_type.as_str(),
                     record.parent_execution_id.map(|id| id.to_text()),
+                    record.handler_id,
                 ],
             )
             .map_err(|error| {
@@ -289,13 +296,167 @@ impl ExecutionRepository for SqliteStore {
         Ok(())
     }
 
+    fn advance_status(
+        &self,
+        execution_id: ExecutionId,
+        expected_from: ExecutionStatus,
+        status: ExecutionStatus,
+    ) -> RepositoryResult<()> {
+        if status.is_terminal() {
+            return Err(RepositoryError::integrity(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "终态必须使用原子提交",
+            ));
+        }
+        let mut guard = self.conn()?;
+        let tx = guard
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql)?;
+        require_transition(&tx, execution_id, expected_from, status)?;
+        let changed = tx
+            .execute(
+                "UPDATE executions SET status = ?1 WHERE execution_id = ?2 AND status = ?3",
+                params![
+                    status.as_str(),
+                    execution_id.to_text(),
+                    expected_from.as_str()
+                ],
+            )
+            .map_err(map_sql)?;
+        if changed != 1 {
+            return Err(state_conflict());
+        }
+        tx.commit().map_err(map_sql)
+    }
+
+    fn commit_finalization(
+        &self,
+        update: &ExecutionFinalization,
+        output: Option<&serde_json::Value>,
+        evidence: &[EvidenceRecord],
+    ) -> RepositoryResult<()> {
+        let invalid = |message: &str| {
+            RepositoryError::integrity(
+                AssetKind::Execution,
+                update.execution_id.to_text(),
+                message.to_string(),
+            )
+        };
+        if !update.status.is_terminal() || update.completed_at.is_none() {
+            return Err(invalid("原子终态提交必须包含终态及完成时间"));
+        }
+        if update.status == ExecutionStatus::Succeeded {
+            if update.error_code.is_some()
+                || output.is_none()
+                || update.output_digest.is_none()
+                || update.handler_id.is_none()
+                || evidence.is_empty()
+            {
+                return Err(invalid(
+                    "成功提交必须有输出正文、摘要、Handler 和证据且不能带错误",
+                ));
+            }
+        } else if update
+            .error_code
+            .as_deref()
+            .is_none_or(|code| code.trim().is_empty())
+            || output.is_some()
+            || update.output_digest.is_some()
+        {
+            return Err(invalid("失败类终态必须有错误码且不得携带成功输出"));
+        }
+        if let Some(handler) = update.handler_id.as_deref() {
+            HandlerId::parse(handler).map_err(|error| invalid(&error.message))?;
+        }
+        // 文件内容先落地并回读；此时尚未持数据库连接，失败只能留下孤立内容。
+        if let Some(value) = output {
+            let text = modlattice_kernel::canonical::serialize(value)
+                .map_err(|error| invalid(&error.message))?;
+            let digest = ContentDigest::of_bytes(text.as_bytes());
+            if update.output_digest != Some(digest) {
+                return Err(invalid("输出摘要不匹配正文"));
+            }
+            self.content_dir().put(&digest, text.as_bytes())?;
+            let loaded = self
+                .content_dir()
+                .get(&digest)?
+                .ok_or_else(|| invalid("输出正文落地后不可回读"))?;
+            if loaded != text.as_bytes() {
+                return Err(invalid("输出正文回读不一致"));
+            }
+        }
+        for proof in evidence {
+            if proof.execution_id != update.execution_id {
+                return Err(invalid("证据关联执行不一致"));
+            }
+            let bytes = self
+                .content_dir()
+                .get(&proof.content_digest)?
+                .ok_or_else(|| invalid("证据内容不可回读"))?;
+            if ContentDigest::of_bytes(&bytes) != proof.content_digest {
+                return Err(invalid("证据内容摘要不一致"));
+            }
+        }
+        let mut guard = self.conn()?;
+        let tx = guard
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql)?;
+        require_transition(
+            &tx,
+            update.execution_id,
+            update.expected_from,
+            update.status,
+        )?;
+        let changed = tx
+            .execute(
+                "UPDATE executions SET status = ?1, completed_at = ?2, error_code = ?3, \
+                output_digest = ?4, handler_id = ?5 WHERE execution_id = ?6 AND status = ?7",
+                params![
+                    update.status.as_str(),
+                    update.completed_at.map(|at| stamp(&at)),
+                    update.error_code,
+                    digest_text(update.output_digest),
+                    update.handler_id,
+                    update.execution_id.to_text(),
+                    update.expected_from.as_str()
+                ],
+            )
+            .map_err(map_sql)?;
+        if changed != 1 {
+            return Err(state_conflict());
+        }
+        for proof in evidence {
+            self.register_evidence(&tx, proof)?;
+        }
+        tx.commit().map_err(map_sql)
+    }
+
     fn attach_output(
         &self,
         execution_id: ExecutionId,
         output_digest: ContentDigest,
     ) -> RepositoryResult<()> {
-        let guard = self.conn()?;
-        let updated = guard
+        let mut guard = self.conn()?;
+        let tx = guard
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sql)?;
+        let record = fetch_execution(
+            &tx,
+            &format!("SELECT {EXECUTION_COLUMNS} FROM executions WHERE execution_id = ?1"),
+            &execution_id.to_text(),
+        )?
+        .ok_or_else(|| {
+            RepositoryError::not_found(
+                AssetKind::Execution,
+                execution_id.to_text(),
+                "执行不存在".to_string(),
+            )
+        })?;
+        if record.is_terminal() {
+            return Err(state_conflict());
+        }
+        let updated = tx
             .execute(
                 "UPDATE executions SET output_digest = ?1 WHERE execution_id = ?2",
                 params![output_digest.to_hex(), execution_id.to_text()],
@@ -308,7 +469,7 @@ impl ExecutionRepository for SqliteStore {
                 "补齐输出摘要需要既有执行记录".to_string(),
             ));
         }
-        Ok(())
+        tx.commit().map_err(map_sql)
     }
 
     fn get(&self, execution_id: ExecutionId) -> RepositoryResult<Option<ExecutionRecord>> {
@@ -434,6 +595,38 @@ impl ExecutionRepository for SqliteStore {
     }
 }
 
+fn state_conflict() -> RepositoryError {
+    RepositoryError::conflict(
+        detached_model_id(),
+        None,
+        None,
+        ConflictKind::ExecutionState,
+    )
+}
+
+/// 同一事务中读取和核对调用方的期望态，不采用重新读取后的状态替代 expected_from。
+fn require_transition(
+    conn: &Connection,
+    id: ExecutionId,
+    expected: ExecutionStatus,
+    target: ExecutionStatus,
+) -> RepositoryResult<()> {
+    let current = fetch_execution(
+        conn,
+        &format!("SELECT {EXECUTION_COLUMNS} FROM executions WHERE execution_id = ?1"),
+        &id.to_text(),
+    )?
+    .ok_or_else(|| {
+        RepositoryError::not_found(AssetKind::Execution, id.to_text(), "执行不存在".to_string())
+    })?;
+    if current.status != expected
+        || modlattice_capability::ensure_transition(expected, target).is_err()
+    {
+        return Err(state_conflict());
+    }
+    Ok(())
+}
+
 /// 原始行 → 领域记录 → 分页窗口。
 fn page_of(rows: Vec<Vec<String>>, page: Page) -> RepositoryResult<PageOf<ExecutionRecord>> {
     let items = rows
@@ -446,7 +639,72 @@ fn page_of(rows: Vec<Vec<String>>, page: Page) -> RepositoryResult<PageOf<Execut
 impl EvidenceRepository for SqliteStore {
     fn register(&self, evidence: &EvidenceRecord) -> RepositoryResult<()> {
         let guard = self.conn()?;
-        let existing = self.read_evidence(&guard, &evidence.evidence_id)?;
+        self.register_evidence(&guard, evidence)
+    }
+
+    fn verify(&self, evidence_id: &str, bytes: &[u8]) -> RepositoryResult<bool> {
+        let evidence = EvidenceRepository::get(self, evidence_id)?.ok_or_else(|| {
+            RepositoryError::not_found(
+                AssetKind::Evidence,
+                evidence_id.to_string(),
+                "校验需要先有登记的证据".to_string(),
+            )
+        })?;
+        Ok(ContentDigest::of_bytes(bytes) == evidence.content_digest)
+    }
+
+    fn get(&self, evidence_id: &str) -> RepositoryResult<Option<EvidenceRecord>> {
+        let guard = self.conn()?;
+        self.read_evidence(&guard, evidence_id)
+    }
+
+    fn list_for_execution(
+        &self,
+        execution_id: ExecutionId,
+    ) -> RepositoryResult<Vec<EvidenceRecord>> {
+        let guard = self.conn()?;
+        let execution = execution_id.to_text();
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE execution_id = ?1 ORDER BY evidence_id ASC"
+            ),
+            &[&execution],
+        )?;
+        rows.iter().map(|cells| map_evidence(cells)).collect()
+    }
+
+    fn list_for_model(
+        &self,
+        model_id: modlattice_kernel::ModelId,
+        page: Page,
+    ) -> RepositoryResult<PageOf<EvidenceRecord>> {
+        let guard = self.conn()?;
+        let subject = model_id.to_text();
+        let (limit, offset) = window_bounds(page);
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE subject_id = ?1 ORDER BY created_at DESC, evidence_id ASC LIMIT ?2 OFFSET ?3"
+            ),
+            &[&subject, &limit, &offset],
+        )?;
+        let items = rows
+            .iter()
+            .map(|cells| map_evidence(cells))
+            .collect::<RepositoryResult<Vec<EvidenceRecord>>>()?;
+        Ok(PageOf::from_window(items, page))
+    }
+}
+
+impl SqliteStore {
+    /// 在已有连接或事务中登记；原子终态提交不能重新取连接锁。
+    fn register_evidence(
+        &self,
+        guard: &Connection,
+        evidence: &EvidenceRecord,
+    ) -> RepositoryResult<()> {
+        let existing = self.read_evidence(guard, &evidence.evidence_id)?;
         if let Some(previous) = existing {
             // 证据不可改写：同内容重放 = 幂等成功，内容不符 = 拒绝。
             if previous == *evidence {
@@ -487,64 +745,6 @@ impl EvidenceRepository for SqliteStore {
                 map_sql(error)
             })?;
         Ok(())
-    }
-
-    fn verify(&self, evidence_id: &str, bytes: &[u8]) -> RepositoryResult<bool> {
-        // 显式限定：`SqliteStore` 同时实现 `ExecutionRepository` 与 `EvidenceRepository`，
-        // 两者都有 `get`，不限定则方法名歧义。
-        let evidence = EvidenceRepository::get(self, evidence_id)?.ok_or_else(|| {
-            RepositoryError::not_found(
-                AssetKind::Evidence,
-                evidence_id.to_string(),
-                "校验需要先有登记的证据".to_string(),
-            )
-        })?;
-        Ok(ContentDigest::of_bytes(bytes) == evidence.content_digest)
-    }
-
-    fn get(&self, evidence_id: &str) -> RepositoryResult<Option<EvidenceRecord>> {
-        let guard = self.conn()?;
-        self.read_evidence(&guard, evidence_id)
-    }
-
-    fn list_for_execution(
-        &self,
-        execution_id: ExecutionId,
-    ) -> RepositoryResult<Vec<EvidenceRecord>> {
-        let guard = self.conn()?;
-        let execution = execution_id.to_text();
-        let rows = window(
-            &guard,
-            &format!(
-                "SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE execution_id = ?1 \
-                 ORDER BY evidence_id ASC"
-            ),
-            &[&execution],
-        )?;
-        rows.iter().map(|cells| map_evidence(cells)).collect()
-    }
-
-    fn list_for_model(
-        &self,
-        model_id: modlattice_kernel::ModelId,
-        page: Page,
-    ) -> RepositoryResult<PageOf<EvidenceRecord>> {
-        let guard = self.conn()?;
-        let subject = model_id.to_text();
-        let (limit, offset) = window_bounds(page);
-        let rows = window(
-            &guard,
-            &format!(
-                "SELECT {EVIDENCE_COLUMNS} FROM execution_evidence WHERE subject_id = ?1 \
-                 ORDER BY created_at DESC, evidence_id ASC LIMIT ?2 OFFSET ?3"
-            ),
-            &[&subject, &limit, &offset],
-        )?;
-        let items = rows
-            .iter()
-            .map(|cells| map_evidence(cells))
-            .collect::<RepositoryResult<Vec<EvidenceRecord>>>()?;
-        Ok(PageOf::from_window(items, page))
     }
 }
 

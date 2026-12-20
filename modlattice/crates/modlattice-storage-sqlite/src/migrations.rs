@@ -95,6 +95,16 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0007_audit_and_security_events",
         sql: include_str!("../migrations/0007_audit_and_security_events.sql"),
     },
+    Migration {
+        version: 8,
+        name: "0008_execution_consistency",
+        sql: include_str!("../migrations/0008_execution_consistency.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "0009_identity_and_approval_binding",
+        sql: include_str!("../migrations/0009_identity_and_approval_binding.sql"),
+    },
 ];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。
@@ -360,6 +370,9 @@ mod tests {
             "tool_security_metadata",
             "audit_events",
             "security_events",
+            // B03 身份与凭据表（只存摘要，不存原始秘密）。
+            "credentials",
+            "tenants",
         ] {
             assert!(
                 names.iter().any(|n| n == expected),
@@ -370,8 +383,8 @@ mod tests {
             .into_iter()
             .filter(|name| name.starts_with("ux_"))
             .collect();
-        // §5.2 六条唯一索引 + 幂等键 + 阶段 6 追溯关系 ID，共 8 条。
-        assert_eq!(unique.len(), 8, "唯一索引集合异常：{unique:?}");
+        // §5.2 六条唯一索引 + 幂等键 + 阶段 6 追溯关系 ID + B03 活动凭据摘要，共 9 条。
+        assert_eq!(unique.len(), 9, "唯一索引集合异常：{unique:?}");
         for expected in [
             "ux_models_model_id",
             "ux_revisions_revision_id",
@@ -380,6 +393,7 @@ mod tests {
             "ux_baseline_members",
             "ux_schemas_version",
             "ux_traces_relationship_id",
+            "ux_credentials_active_digest",
         ] {
             assert!(
                 unique.iter().any(|n| n == expected),

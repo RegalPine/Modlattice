@@ -37,6 +37,7 @@ pub mod audit_repository;
 pub mod backup_repository;
 pub mod capability_repository;
 pub mod content_store;
+pub mod credential_repository;
 pub mod delegation_repository;
 pub mod error;
 pub mod execution_repository;
@@ -52,6 +53,7 @@ pub mod role_repository;
 pub mod schema_repository;
 pub mod security_event_repository;
 pub mod state;
+pub mod tenant_repository;
 pub mod trace_repository;
 pub mod version_repository;
 pub mod workspace_repository;
@@ -65,6 +67,7 @@ pub use audit_repository::{AuditEventRecord, AuditRepository};
 pub use backup_repository::{BackupReceipt, BackupRepository, BackupVerification};
 pub use capability_repository::{CapabilityRegistryRepository, RegisteredCapability};
 pub use content_store::{ContentStore, LoadedContent, canonical_content_text};
+pub use credential_repository::{CredentialRecord, CredentialRepository};
 pub use delegation_repository::{DelegationRecord, DelegationRepository};
 pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{
@@ -95,6 +98,7 @@ pub use schema_repository::{
 };
 pub use security_event_repository::{SecurityEventRecord, SecurityEventRepository};
 pub use state::{RecoveryOutcome, RevisionState};
+pub use tenant_repository::{TenantRecord, TenantRepository};
 pub use trace_repository::{
     TraceRepository, edge as trace_edge, edge_full as trace_edge_full, validate_identity_text,
 };

@@ -18,6 +18,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # MCP 协议 SDK：仅本 crate 允许引用（ADR-016「async 仅在协议边界」+ 架构测试禁令 7）。
 # default-features = false：POC-05 实测 default 带入 17 个多余节点（chrono/base64/skill-digest）。
-rmcp = { workspace = true, features = ["server", "client", "macros"] }
+rmcp = { workspace = true, features = ["server", "client", "macros", "transport-io", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
 schemars = { workspace = true }
 tokio = { workspace = true }

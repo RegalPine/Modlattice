@@ -165,14 +165,18 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// 序列号：同一进程的并行线程可能拿到相同的时钟读数，同名目录会被
+    /// 另一个用例的 `cleanup` 删掉。
     fn temp_root() -> (PathBuf, WorkspaceRoot) {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "modlattice-ws-root-{}-{}",
+            "modlattice-ws-root-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         ));
         fs::create_dir_all(&dir).unwrap();
         let root = WorkspaceRoot::new(&dir).unwrap();

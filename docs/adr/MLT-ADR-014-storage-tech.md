@@ -29,6 +29,14 @@
 
 ## Decision
 
+### B02 现行 Server 决策（实施验收未完成）
+
+- 用户已确认同步 Repository Port＋同步 PostgreSQL 驱动＋有界连接池；采用 `postgres 0.19`、`r2d2 0.8`、`r2d2_postgres 0.18`、`postgres-native-tls 0.5`、`native-tls 0.2`，具体 patch 由 Cargo.lock 固定。TLS 必须验证证书与主机名，禁止不安全跳过。
+- PostgreSQL 17 为验收基线；默认池上限 16、获取连接 2 秒、SQL statement timeout 5 秒；至少 2 个额度保留控制操作。短事务内 `SET LOCAL` 设置租户，作用域查询与 RLS 双重隔离；文件内容和 Workspace JSONL 不改由数据库作为主记录。
+- B02 验证驱动连库、TLS 与池耗尽；B10 完成全部现有及新增 Port、双租户、迁移与独立空实例恢复。没有这些运行证据，服务端子项保持 DEFERRED；已选择实现路线不等于已验证选型。对象存储仍属扩展点。
+
+### 阶段 0 历史裁决
+
 1. **本地侧 ACCEPTED**：元数据（models/revisions/outbox/traces/executions/evidence）存 SQLite 单文件库；模型正文与产出物按 **SHA-256 内容寻址**存独立目录（两位前缀 + tmp→rename 原子落地）。二者由 ADR-004 的两阶段协议绑定，指针与正文分离保证「DB 丢失可用正文重建、正文丢失可检出」。
 2. **备份/恢复**：以 `VACUUM INTO` 产出在线一致性快照，恢复后必须跑 `PRAGMA integrity_check` 并复跑 `detect_inconsistency()`（PoC 已验证「主库丢失 → 从快照重开 → 检出缺失 → 正文回填后全状态恢复」）。
 3. **服务端侧 DEFERRED**：PostgreSQL 仅登记为候选，**阶段 0 不实跑、不建档为既定事实**。本 ADR 明确记录已识别的待替换点，供阶段 7 复审：`VACUUM INTO`（PG 无等价，须改为 `pg_basebackup`/逻辑备份）、`PRAGMA journal_mode/synchronous/integrity_check`（须替换为 PG 的 WAL/`checksums`/`amcheck`）、`current_revision IS ?` 的 NULL 安全比较（PG 用 `IS NOT DISTINCT FROM`）、`INSERT ... ON CONFLICT`（语义相近可保留）、`INTEGER PRIMARY KEY AUTOINCREMENT`（改 `GENERATED ... AS IDENTITY`）、`busy_timeout`（改为 PG 锁超时/重试策略）。
@@ -59,6 +67,10 @@
 - 测试：`poc/poc03-repo-rusqlite/tests/backup.rs`（1 项）、`poc/poc03-repo-diesel/tests/conformance.rs::diesel_applies_pragmas_via_typed_options`（快照+重开）、`tests/crash.rs`（4 项，含 SIGKILL）
 - 报告：`poc/reports/poc03-repository-traceability.md` §4.2/§4.3、§5.5
 - commit：d1d5825
+
+## Implementation Evidence
+
+`modlattice/docs/implementation/B02-evidence.md` 记录当前同步驱动预检、实际锁定版本和未验证环境；不把本地 SQLite 历史证据扩为 PostgreSQL 成功。
 
 ## Related Documents
 

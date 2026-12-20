@@ -23,7 +23,8 @@
 //! 与 `InternalError`（Handler 崩）在类型上就已分开。
 
 use modlattice_kernel::{
-    ActorId, ActorType, CorrelationId, ExecutionId, ProjectId, Timestamp, WorkspaceId,
+    ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, Timestamp,
+    WorkspaceId,
 };
 
 use crate::definition::{RiskLevel, SideEffect};
@@ -31,6 +32,11 @@ use crate::error::CapabilityError;
 use crate::identity::CapabilityId;
 
 /// 审批记录（§8.1「高风险操作审批」的凭据形状）。
+///
+/// 完整 P0 收口 B03 §4：审批必须**绑定**到确切的一次执行——主体、操作、目标资源、
+/// 输入摘要、有效期与决定缺一不可，跨输入或跨操作不得复用同一张批准。
+/// 历史遗留的未绑定记录（缺任一绑定要素）仍可读、可审计，但**不得**再被当作有效
+/// 高风险批准（见 [`ApprovalRecord::authorizes`] 与 [`ApprovalRecord::is_legacy_unbound`]）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovalRecord {
     /// 审批单标识（外部审批系统的引用，不是结论本身）。
@@ -39,6 +45,82 @@ pub struct ApprovalRecord {
     pub approver: ActorId,
     /// 审批时间。
     pub approved_at: Timestamp,
+    /// 被批准的执行主体；`None` = 历史未绑定记录。
+    pub subject: Option<ActorId>,
+    /// 被批准的操作权限名（`域:动作`）；`None` = 未绑定。
+    pub operation: Option<String>,
+    /// 被批准的目标工作区；`None` = 未绑定。
+    pub workspace_id: Option<WorkspaceId>,
+    /// 被批准的目标项目（可空：工作区级批准）。
+    pub project_id: Option<ProjectId>,
+    /// 被批准的具体输入摘要；跨输入不得复用。`None` = 未绑定。
+    pub input_digest: Option<ContentDigest>,
+    /// 审批有效期；`None` = 无期限（阶段 1 允许但会进诊断）。
+    pub expires_at: Option<Timestamp>,
+    /// 审批决定；非 `Approved` 一律不作有效批准。
+    pub decision: ApprovalOutcome,
+}
+
+/// 审批决定（§8.1 高风险须明确批准，不能拿"待定/已拒"顶替）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalOutcome {
+    /// 明确批准。
+    Approved,
+    /// 明确拒绝。
+    Rejected,
+    /// 待定（尚未决定，不作有效批准）。
+    Pending,
+}
+
+impl ApprovalRecord {
+    /// 由一次授权请求绑定构造有效批准（推荐入口，避免手工漏填绑定要素）。
+    #[must_use]
+    pub fn bound(
+        request: &AuthorizationRequest<'_>,
+        approver: ActorId,
+        ticket: impl Into<String>,
+        approved_at: Timestamp,
+        expires_at: Option<Timestamp>,
+    ) -> Self {
+        Self {
+            ticket: ticket.into(),
+            approver,
+            approved_at,
+            subject: Some(request.actor_id),
+            operation: Some(request.permission.to_string()),
+            workspace_id: Some(request.workspace_id),
+            project_id: request.project_id,
+            input_digest: request.input_digest,
+            expires_at,
+            decision: ApprovalOutcome::Approved,
+        }
+    }
+
+    /// 是否批准并**绑定命中**给定授权请求（B03 §4 的核心判据）。
+    ///
+    /// 要求：决定为 `Approved`、未过期、主体/操作/工作区/项目/输入摘要逐项相等；
+    /// 请求无输入摘要时不放行（无法核对绑定即视为跨输入）。
+    #[must_use]
+    pub fn authorizes(&self, request: &AuthorizationRequest<'_>) -> bool {
+        self.decision == ApprovalOutcome::Approved
+            && self.expires_at.is_none_or(|expiry| expiry > request.now)
+            && self.subject == Some(request.actor_id)
+            && self.operation.as_deref() == Some(request.permission)
+            && self.workspace_id == Some(request.workspace_id)
+            && self.project_id == request.project_id
+            && request.input_digest.is_some()
+            && self.input_digest == request.input_digest
+    }
+
+    /// 是否属历史遗留的未绑定记录（缺任一绑定要素）：保留可读但不作有效批准。
+    #[must_use]
+    pub fn is_legacy_unbound(&self) -> bool {
+        self.subject.is_none()
+            || self.operation.is_none()
+            || self.workspace_id.is_none()
+            || self.input_digest.is_none()
+            || self.decision != ApprovalOutcome::Approved
+    }
 }
 
 /// 显式授权记录（§8.1「显式授权」+「所有授权决策可追踪」）。
@@ -103,12 +185,16 @@ impl GrantRecord {
 
     /// 该授权是否满足给定风险等级的要求（§8.1 高风险须审批）。
     ///
-    /// R2 需有效授权记录；R3 额外要求记录携带审批凭据。R0/R1 不调用此函数。
-    pub fn satisfies_risk(&self, risk: RiskLevel) -> bool {
+    /// R2 需有效授权记录；R3 额外要求记录携带**绑定命中本次请求**的审批凭据
+    /// （跨输入/跨操作复用旧批准无效）。R0/R1 不调用此函数。
+    pub fn satisfies_risk(&self, risk: RiskLevel, request: &AuthorizationRequest<'_>) -> bool {
         match risk {
             RiskLevel::R0 | RiskLevel::R1 => true,
             RiskLevel::R2 => true,
-            RiskLevel::R3 => self.approval.is_some(),
+            RiskLevel::R3 => self
+                .approval
+                .as_ref()
+                .is_some_and(|approval| approval.authorizes(request)),
         }
     }
 }
@@ -224,6 +310,10 @@ pub struct AuthorizationRequest<'a> {
     pub correlation_id: Option<CorrelationId>,
     /// 本次执行身份。
     pub execution_id: Option<ExecutionId>,
+    /// 本次执行的输入摘要（审批绑定核对用；缺省 `None` 表示无可核对输入）。
+    ///
+    /// R3 批准必须绑到具体输入，故无此字段时高风险批准不予采信（B03 §4）。
+    pub input_digest: Option<ContentDigest>,
 }
 
 /// 授权结论。
@@ -445,7 +535,7 @@ impl PermissionCheckPort for PolicyGate {
                         requires_approval: request.risk_level == RiskLevel::R3,
                     };
                 };
-                if !grant.satisfies_risk(request.risk_level) {
+                if !grant.satisfies_risk(request.risk_level, request) {
                     return AuthorizationDecision::Denied {
                         reason: format!("授权记录 {} 缺少 R3 能力所需的审批凭据", grant.grant_id),
                         requires_approval: true,
@@ -526,6 +616,7 @@ mod tests {
             now: Timestamp::now_utc(),
             correlation_id: None,
             execution_id: None,
+            input_digest: Some(ContentDigest::of_bytes(b"approved-input")),
         }
     }
 
@@ -548,11 +639,30 @@ mod tests {
         }
     }
 
-    fn approval() -> ApprovalRecord {
+    /// 构造绑定到给定请求的有效批准（B03 §4：跨输入/跨操作复用无效）。
+    fn bound_approval(request: &AuthorizationRequest<'_>) -> ApprovalRecord {
+        ApprovalRecord::bound(
+            request,
+            ActorId::new(EntityId::now_v7()),
+            "CHG-1",
+            Timestamp::now_utc(),
+            None,
+        )
+    }
+
+    /// 构造历史遗留的未绑定批准（缺绑定要素，不得作为有效高风险批准）。
+    fn legacy_approval() -> ApprovalRecord {
         ApprovalRecord {
-            ticket: "CHG-1".to_string(),
+            ticket: "CHG-LEGACY".to_string(),
             approver: ActorId::new(EntityId::now_v7()),
             approved_at: Timestamp::now_utc(),
+            subject: None,
+            operation: None,
+            workspace_id: None,
+            project_id: None,
+            input_digest: None,
+            expires_at: None,
+            decision: ApprovalOutcome::Approved,
         }
     }
 
@@ -661,15 +771,52 @@ mod tests {
             modlattice_kernel::error::code::APPROVAL_REQUIRED
         );
 
-        // 带审批凭据后放行（同一条记录，域内通配命中精确权限）。
+        // 带绑定本次请求的审批凭据后放行（同一条记录，域内通配命中精确权限）。
         let gate = PolicyGate::with_grants([grant(
             subject,
             "model:*",
             vec!["*".to_string()],
-            Some(approval()),
+            Some(bound_approval(&req)),
             None,
         )]);
         assert!(gate.check(&req).is_granted(), "{:?}", gate.check(&req));
+
+        // B03 §4：未绑定的历史批准不得当作有效高风险批准。
+        let legacy = PolicyGate::with_grants([grant(
+            subject,
+            "model:*",
+            vec!["*".to_string()],
+            Some(legacy_approval()),
+            None,
+        )]);
+        assert!(
+            !legacy.check(&req).is_granted(),
+            "未绑定批准不得放行 R3：{:?}",
+            legacy.check(&req)
+        );
+
+        // B03 §4：绑定到另一输入摘要的批准不得复用到本次请求（跨输入）。
+        let mut other_input = req.clone();
+        other_input.input_digest = Some(ContentDigest::of_bytes(b"different-input"));
+        let cross_input = PolicyGate::with_grants([grant(
+            subject,
+            "model:*",
+            vec!["*".to_string()],
+            Some(bound_approval(&req)),
+            None,
+        )]);
+        assert!(
+            !cross_input.check(&other_input).is_granted(),
+            "批准绑定具体输入，跨输入复用必须被拒"
+        );
+
+        // B03 §4：绑定到其它操作主体的批准不得顶替（跨主体）。
+        let mut stranger = req.clone();
+        stranger.actor_id = ActorId::new(EntityId::now_v7());
+        assert!(
+            !gate.check(&stranger).is_granted(),
+            "批准绑主体，换主体复用必须被拒"
+        );
     }
 
     /// 以 Unix 原点为基准取相对天数（0 = 1970-01-01），避开无 `time` 依赖的换算。
@@ -694,7 +841,7 @@ mod tests {
             subject,
             "model:publish",
             vec!["*".to_string()],
-            Some(approval()),
+            Some(legacy_approval()),
             Some(past()),
         )]);
         let mut req = request(

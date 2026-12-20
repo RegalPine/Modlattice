@@ -39,6 +39,14 @@
 
 ## Decision
 
+### B02 现行承接（类型全集尚待 B05）
+
+组件归属与十类 `PrimitiveType`／canonical V1 保持不变。B05 将通过 ADR-024 正式统一八类 ExtendedType、Record／Union／Optional／集合参数、领域引用、JSON Schema 投影与有界递归；ADR-023 单独承接 revision／实例 discover／类型 discover 映射。根 index 已预留 023／024，但尚未建档，不表示语义或产品能力已完成。
+
+完整 P0 不沿用阶段 1“未覆盖类型不实现”的范围排除；旧资产 Base／Array／Named 形状及空新增字段跳过保持兼容，任何摘要漂移必须停止并走 canonical 版本迁移。类型引擎仍属 schema，runtime Handler 只委托 application／领域引擎，禁止以粗筛或新增枚举冒充完整校验。
+
+### 阶段 1 历史裁决
+
 1. **组件归属**：Schema Definition 与 Loader/Parser/Resolver/Validation/Serialization 五类运行时执行组件**全部落在 `modlattice-schema`**，以模块（而非 crate）达成 IMPL-05 §12 所要求的「领域定义与执行机制分离」：
    `src/definition/`（`SchemaDefinition`、`SchemaMetadata`、生命周期状态）、`src/types/`（`TypeDefinition`、`FieldDefinition`、`TypeKind`）、`src/resolver/`（`SchemaResolver`、`TypeResolver`、Reference Resolver）、`src/parser/`（模型实例解析）、`src/validation/`（`SchemaValidator` trait + 四层规则引擎 + `ValidationResult`/`ValidationIssue`）、`src/serialization/`（复用 ADR-017 的 canonical 口径，不另建摘要实现）。
 2. **`modlattice-runtime` 职责收缩为纯装配层**：只做依赖装配（`ModelApplicationService`、`CapabilityExecutor` 的构造与注入）、SQLite adapter 的接线、以及 Capability Handler 解析注册；不承载任何 Schema/Model 业务语义与校验算法。`MLT-IMPL-07` §12 建议的 `runtime/capability/{handler_resolver, execution_coordinator}` 中，`execution_coordinator` 的**语义逻辑属 `modlattice-capability` 的 Executor**，runtime 仅保留装配入口。
@@ -113,6 +121,10 @@
   - 门禁：`bash modlattice/scripts/check.sh` → fmt / clippy / test / check / doc / deps 六项全绿；
     `cargo test --workspace` = 539 passed / 0 failed（其中 `modlattice-schema` 250 例）。
 - commit：`60c4faf`（feat(f4): Schema 与 Model Runtime）；本 ADR 的 ACCEPTED 推进在后续 docs commit。
+
+## Implementation Evidence
+
+`modlattice/docs/implementation/B02-evidence.md` 记录依赖／编号承接与未完成项；F4 的 ACCEPTED 不等于 R-4 关闭。完整类型语义、负例、兼容金标与投影保真须由 B05 另行取得证据。
 
 ## Related Documents
 

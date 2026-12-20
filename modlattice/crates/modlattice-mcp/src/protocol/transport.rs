@@ -51,7 +51,7 @@ impl From<std::io::Error> for StdioTransportError {
 
 /// 启动 stdio 传输，运行 MCP Gateway 直到连接关闭。
 ///
-/// 这是 P0 唯一支持的传输入口。函数会阻塞当前 tokio 任务，直到：
+/// 当前未接线时明确失败；完成传输装配后才允许运行到以下生命周期终点：
 /// - Client 主动关闭连接；
 /// - 标准输入 EOF；
 /// - 发生不可恢复的错误。
@@ -59,20 +59,11 @@ impl From<std::io::Error> for StdioTransportError {
 /// # Errors
 ///
 /// 返回 [`StdioTransportError`] 表示传输层失败（I/O 错误或 rmcp 内部错误）。
-pub async fn run_stdio(gateway: McpGateway) -> Result<(), StdioTransportError> {
-    // rmcp 3.16.0 的 stdio 传输通过 Server::new(gateway).serve_stdio() 启动
-    // 但当前 rmcp API 可能需要特定的 feature flag 或不同的调用方式
-    // 这里提供一个占位实现，实际集成需要验证 rmcp 的 stdio API
-
-    // 阶段 1：验证 Gateway 可以构造并响应基本请求
-    // 实际 stdio 传输集成将在端到端测试中完成
-    let _info = gateway.get_info();
-
-    // TODO: 集成 rmcp 的 stdio transport
-    // 需要确认 rmcp 3.16.0 的 stdio API 签名
-    // 可能是: rmcp::Server::new(gateway).serve_stdio().await
-
-    Ok(())
+pub async fn run_stdio(_gateway: McpGateway) -> Result<(), StdioTransportError> {
+    Err(StdioTransportError::ServerError(format!(
+        "{}：stdio 尚未接入 rmcp 传输，服务未启动",
+        modlattice_kernel::error::code::RESOURCE_UNAVAILABLE,
+    )))
 }
 
 /// 检查 Gateway 是否可以正常初始化（冒烟测试用）。
@@ -86,6 +77,32 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    struct NoExecution;
+
+    impl modlattice_capability::CapabilityExecutor for NoExecution {
+        fn execute(
+            &self,
+            _context: &modlattice_kernel::ExecutionContext,
+            _request: &modlattice_capability::CapabilityExecutionRequest,
+        ) -> modlattice_capability::CapabilityResult<modlattice_capability::CapabilityExecutionResult>
+        {
+            panic!("未启动的传输不能执行业务")
+        }
+    }
+
+    #[tokio::test]
+    async fn unwired_stdio_is_a_failure_not_a_started_server() {
+        let gateway = McpGateway::new(
+            std::sync::Arc::new(crate::tool::ToolRegistry::from_descriptors(vec![])),
+            std::sync::Arc::new(modlattice_application::CapabilityExecutionService::new(
+                std::sync::Arc::new(NoExecution),
+            )),
+            crate::identity::McpIdentityResolver::new(),
+        );
+        let error = run_stdio(gateway).await.unwrap_err();
+        assert!(error.to_string().contains("RESOURCE_UNAVAILABLE"));
+    }
 
     #[test]
     fn stdio_transport_error_display() {
@@ -101,6 +118,6 @@ mod tests {
     fn stdio_transport_error_from_io_error() {
         let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "not found");
         let err: StdioTransportError = io_err.into();
-        matches!(err, StdioTransportError::IoError(_));
+        assert!(matches!(err, StdioTransportError::IoError(_)));
     }
 }

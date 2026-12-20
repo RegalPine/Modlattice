@@ -17,5 +17,8 @@ modlattice-kernel = { path = "../modlattice-kernel" }
 modlattice-model = { path = "../modlattice-model" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# B05／ADR-024：Uri 类型走 RFC 3986 URI-reference 校验（MLT-ARCH-004 §5.2）；
+# 不得以「含冒号」的前缀判定冒充 URI 校验。
+iri-string = { workspace = true }
 # ADR-003：结构约束由 JSON Schema 2020-12 承载，引擎以 `SchemaValidator` trait 隔离，可整体替换。
 jsonschema = { workspace = true }

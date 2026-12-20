@@ -374,6 +374,7 @@ impl Fixture {
                 trace_context: None,
                 execution_type: modlattice_repository::ExecutionType::Generation,
                 parent_execution_id: None,
+                handler_id: None,
             },
         )
         .expect("非终态执行记录必须可写入");
@@ -574,12 +575,19 @@ fn evidence_is_linked_to_the_execution_and_the_result() {
         evidence.evidence_id,
         format!("{}:capability-execution", result.execution_id)
     );
-    // subject / artifact 来自 Handler 的显式声明，不是适配器编造的。
+    // subject 来自 Handler；执行证据的 artifact 明确指向可回读的输出正文。
     assert_eq!(evidence.subject_id, fx.subject.to_text());
     assert_eq!(
         evidence.artifact_reference,
-        format!("content://{}-r1", fx.subject.to_text())
+        format!("content:{}", evidence.content_digest.to_hex())
     );
+    let bytes = fx
+        .store
+        .content_dir()
+        .get(&evidence.content_digest)
+        .unwrap()
+        .unwrap();
+    assert_eq!(ContentDigest::of_bytes(&bytes), evidence.content_digest);
     // 证据摘要 = 输出摘要 = 规范化摘要：三者不符说明「证明材料」与「执行结论」各说各话。
     assert_eq!(evidence.content_digest, result.output_digest.unwrap());
     assert_eq!(evidence.content_digest, canonical::digest(&output).unwrap());
@@ -998,7 +1006,14 @@ fn terminal_state_cannot_be_reopened_through_the_journal() {
             ExecutionStatus::Running,
         )
         .expect_err("期望前置态不符必须拒写");
-    assert!(stale.message().contains("不是期望的"), "{stale}");
+    assert_eq!(stale.code(), code::EXECUTION_TERMINAL_LOCKED, "{stale}");
+    assert_eq!(
+        ExecutionRepository::get(&*fx.store, result.execution_id)
+            .unwrap()
+            .unwrap()
+            .status,
+        ExecutionStatus::Succeeded
+    );
 
     // 未登记契约的执行请求：在解析契约期就被拒，且不产生执行记录（§3.4）。
     let ghost = fx.execution.execute(

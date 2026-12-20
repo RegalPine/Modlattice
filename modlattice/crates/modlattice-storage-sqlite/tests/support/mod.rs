@@ -197,6 +197,7 @@ pub fn execution(status: ExecutionStatus) -> ExecutionRecord {
         trace_context: None,
         execution_type: ExecutionType::Generation,
         parent_execution_id: None,
+        handler_id: None,
     }
 }
 

@@ -29,6 +29,7 @@ pub mod project_store;
 pub mod provenance_store;
 pub mod registry_store;
 pub mod schema_store;
+pub mod security_store;
 pub mod store;
 pub mod trace_store;
 pub mod version_store;

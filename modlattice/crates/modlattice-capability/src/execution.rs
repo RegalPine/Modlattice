@@ -15,7 +15,7 @@
 //! - `reused`：幂等命中时为真。没有它，调用方无法区分「本次真的执行了」与
 //!   「拿到了上次结论」，§15「重复请求不产生第二次副作用」就只剩口头承诺。
 //! - `error` 与 `status` 的一致性由 [`CapabilityExecutionResult::ensure_coherent`]
-//!   构造期保证（终态 FAILED/REJECTED/TIMED_OUT 必带错误，SUCCEEDED 必不带）。
+//!   由可信执行和协议输出路径显式检查；`new` 只构造，不冒充校验。
 //!
 //! ## 执行成功 ≠ 业务结果成功（§7.3）
 //!
@@ -24,15 +24,120 @@
 //! 并有测试锁住「SUCCEEDED + 业务 FAILED」这一组合是合法结果。
 
 use modlattice_kernel::{
-    ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, Timestamp,
+    ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, TenantId, Timestamp,
     WorkspaceId,
 };
 
+use crate::definition::{CapabilityCategory, SideEffect};
 use crate::error::{CapabilityError, CapabilityErrorKind};
 use crate::handler::CapabilityInput;
 use crate::idempotency::PriorExecution;
 use crate::identity::{CapabilityId, CapabilityVersion};
 use crate::status::ExecutionStatus;
+
+/// 执行类型（MLT-ARCH-011 §7.2 十种执行活动分类）。
+///
+/// 它由 capability 拥有而非 repository：`ExecutionDraft`（受理期事实）与
+/// `ExecutionRecord`（落库形态）都要引用它，而 capability 不能反向依赖
+/// repository（ARCH-006 §7.1「Executor 不直接持有存储」的依赖形状）。repository 侧
+/// 经 `pub use modlattice_capability::ExecutionType;` 再导出，旧路径不破坏。
+///
+/// §7.2 末句：「执行类型用于分类和查询，不应替代 Capability ID」——因此这里只提供
+/// 分类词表与一个**默认**归类别 [`ExecutionType::for_capability`]，身份判定一律走
+/// [`CapabilityId`]，不得用执行类型反推能力。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExecutionType {
+    /// 需求分析。
+    RequirementAnalysis,
+    /// 模型转换。
+    ModelTransformation,
+    /// 模型验证。
+    ModelValidation,
+    /// 原型验证。
+    PrototypeValidation,
+    /// 工程生成。
+    Generation,
+    /// 同步。
+    Synchronization,
+    /// 构建。
+    Build,
+    /// 测试。
+    Test,
+    /// 验证。
+    Verification,
+    /// 交付。
+    Delivery,
+}
+
+impl ExecutionType {
+    /// 稳定标识串（列值）。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExecutionType::RequirementAnalysis => "REQUIREMENT_ANALYSIS",
+            ExecutionType::ModelTransformation => "MODEL_TRANSFORMATION",
+            ExecutionType::ModelValidation => "MODEL_VALIDATION",
+            ExecutionType::PrototypeValidation => "PROTOTYPE_VALIDATION",
+            ExecutionType::Generation => "GENERATION",
+            ExecutionType::Synchronization => "SYNCHRONIZATION",
+            ExecutionType::Build => "BUILD",
+            ExecutionType::Test => "TEST",
+            ExecutionType::Verification => "VERIFICATION",
+            ExecutionType::Delivery => "DELIVERY",
+        }
+    }
+
+    /// 词表（10 种）。
+    pub const ALL: [ExecutionType; 10] = [
+        ExecutionType::RequirementAnalysis,
+        ExecutionType::ModelTransformation,
+        ExecutionType::ModelValidation,
+        ExecutionType::PrototypeValidation,
+        ExecutionType::Generation,
+        ExecutionType::Synchronization,
+        ExecutionType::Build,
+        ExecutionType::Test,
+        ExecutionType::Verification,
+        ExecutionType::Delivery,
+    ];
+
+    /// 从持久化列值还原（未知取值返回 `None`，由调用方决定报错口径，不就近归类）。
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|kind| kind.as_str() == text)
+    }
+
+    /// 按能力分类 + 副作用给出**默认**执行类型。
+    ///
+    /// 这是装配期缺省，不是权威身份：`executions.execution_type` 用来做分类查询，
+    /// 具体能力若要更精确的类型应在能力定义处显式声明（§7.2 末句）。映射规则：
+    /// - 需求域 → `REQUIREMENT_ANALYSIS`；模型/映射/项目域的写活动 → `MODEL_TRANSFORMATION`
+    ///   （TaskFlow 的项目/任务本质是模型资产的创建），只读校验类 → `MODEL_VALIDATION`；
+    ///   原型域只读 → `PROTOTYPE_VALIDATION`，产出包 → `GENERATION`；工程域外部执行 → `BUILD`，
+    ///   否则 → `GENERATION`；项目域外部执行 → `TEST`；系统域 → `VERIFICATION`。
+    /// - `SYNCHRONIZATION` 与 `DELIVERY` 无法仅由分类/副作用区分（与项目资产 CRUD 同域同副作用），
+    ///   不从此缺省产生，需由相应工作区同步/交付能力在定义处显式声明。
+    #[must_use]
+    pub fn for_capability(category: CapabilityCategory, side_effect: SideEffect) -> Self {
+        use CapabilityCategory as C;
+        use SideEffect as S;
+        match (category, side_effect) {
+            (C::Requirement, _) => ExecutionType::RequirementAnalysis,
+            (C::Model, S::ReadOnly) => ExecutionType::ModelValidation,
+            (C::Model, _) => ExecutionType::ModelTransformation,
+            (C::Schema, _) => ExecutionType::ModelValidation,
+            (C::Mapping, _) => ExecutionType::ModelTransformation,
+            (C::Prototype, S::ReadOnly) => ExecutionType::PrototypeValidation,
+            (C::Prototype, _) => ExecutionType::Generation,
+            (C::Engineering, S::ExternalExecution) => ExecutionType::Build,
+            (C::Engineering, _) => ExecutionType::Generation,
+            (C::Project, S::ReadOnly) => ExecutionType::ModelValidation,
+            (C::Project, S::ExternalExecution) => ExecutionType::Test,
+            (C::Project, _) => ExecutionType::ModelTransformation,
+            (C::System, _) => ExecutionType::Verification,
+        }
+    }
+}
 
 /// 执行请求（§6.2）。
 ///
@@ -108,7 +213,7 @@ pub struct CapabilityExecutionResult {
 }
 
 impl CapabilityExecutionResult {
-    /// 构造并做一致性守卫（§7.2「执行结果必须能关联 Execution Record」的字段级保证）。
+    /// 构造结果；可信调用路径必须另外调用 [`Self::ensure_coherent`]。
     pub fn new(
         execution_id: ExecutionId,
         capability_id: CapabilityId,
@@ -309,6 +414,15 @@ pub struct ExecutionDraft {
     pub input_digest: Option<ContentDigest>,
     /// W3C traceparent 文本。
     pub trace_context: String,
+    /// 执行类型（ARCH-011 §7.2）：受理期由能力定义分类派生（
+    /// [`ExecutionType::for_capability`]），不再由记账层硬编码为 `Generation`。
+    pub execution_type: ExecutionType,
+    /// 父执行身份（ARCH-011 §7.4 执行树）：同步根执行默认 `None`，
+    /// 子执行由装配层用可信上下文显式设置（[`ExecutionDraft::with_parent`]）。
+    pub parent_execution_id: Option<ExecutionId>,
+    /// 租户身份：来自已认证的调用边界，不来自请求体（§6.2）。
+    /// Local Edition 单租户无隔离面，合法为 `None`；Server Edition 由可信上下文填充。
+    pub tenant_id: Option<TenantId>,
 }
 
 /// 证据登记条目（§11.2，与 `repository::EvidenceRecord` 字段一一对应，桥接零换算）。
@@ -371,6 +485,22 @@ pub trait ExecutionJournal: Send + Sync {
     /// 终态写入（带 `expected_from` 守卫，§7.2「终态记录不可通过普通更新重新打开」）。
     fn finalize(&self, update: &ExecutionFinalization) -> Result<(), CapabilityError>;
 
+    /// 原子提交终态、输出摘要、Handler 和全部证据元数据。
+    ///
+    /// 输出正文必须先进入可回读的内容存储。未实现此协议的适配器拒绝提交，
+    /// 不得退回 finalize 后逐条登记证据的分离路径。
+    fn commit_finalization(
+        &self,
+        _update: &ExecutionFinalization,
+        _output: Option<&serde_json::Value>,
+        _evidence: &[EvidenceEntry],
+    ) -> Result<(), CapabilityError> {
+        Err(CapabilityError::new(
+            crate::error::CapabilityErrorKind::DependencyUnavailable,
+            "执行记录适配器尚未实现原子终态提交",
+        ))
+    }
+
     /// 按 (capability_id, idempotency_key) 取既有执行视图（§9.1）。
     fn find_prior(
         &self,
@@ -396,21 +526,26 @@ impl ExecutionDraft {
         context: &modlattice_kernel::ExecutionContext,
         request: &CapabilityExecutionRequest,
         input_digest: ContentDigest,
+        execution_type: ExecutionType,
     ) -> Self {
         Self {
             status: ExecutionStatus::Pending,
-            ..Self::accept(context, request, input_digest)
+            ..Self::accept(context, request, input_digest, execution_type)
         }
     }
 
-    /// 从执行上下文 + 请求构造受理事实。
+    /// 从执行上下文 + 请求 + 执行类型构造受理事实。
     ///
     /// 状态固定为 ACCEPTED：受理态由执行器决定而不是由调用方传入，
-    /// 否则「调用方自称 SUCCEEDED」会污染生命周期。
+    /// 否则「调用方自称 SUCCEEDED」会污染生命周期。执行类型由调用方提供：
+    /// 经执行器的正常链路由 [`ExecutionType::for_capability`] 从能力定义派生，
+    /// 不经执行器的内联锚点则显式声明（§7.2：只用于分类，不替代身份）。
+    /// 父执行与租户默认空，由可信装配层显式补齐。
     pub fn accept(
         context: &modlattice_kernel::ExecutionContext,
         request: &CapabilityExecutionRequest,
         input_digest: ContentDigest,
+        execution_type: ExecutionType,
     ) -> Self {
         Self {
             execution_id: context.execution_id(),
@@ -426,7 +561,25 @@ impl ExecutionDraft {
             idempotency_key: request.idempotency_key.clone(),
             input_digest: Some(input_digest),
             trace_context: context.trace_context().to_traceparent(),
+            execution_type,
+            parent_execution_id: None,
+            tenant_id: None,
         }
+    }
+
+    /// 绑定父执行（ARCH-011 §7.4 执行树）：只由可信装配层在派生子执行时调用，
+    /// 身份仍来自内核上下文，父链不来自请求体。
+    #[must_use]
+    pub fn with_parent(mut self, parent: ExecutionId) -> Self {
+        self.parent_execution_id = Some(parent);
+        self
+    }
+
+    /// 绑定租户身份：只由已认证的调用边界注入（§6.2），不得由协议输入伪造。
+    #[must_use]
+    pub fn with_tenant(mut self, tenant: TenantId) -> Self {
+        self.tenant_id = Some(tenant);
+        self
     }
 }
 
@@ -486,7 +639,12 @@ mod tests {
         let ctx = context();
         let req = request(Some("k"));
         let digest = req.input_digest().unwrap();
-        let draft = ExecutionDraft::accept(&ctx, &req, digest);
+        let draft = ExecutionDraft::accept(
+            &ctx,
+            &req,
+            digest,
+            ExecutionType::for_capability(CapabilityCategory::Model, SideEffect::ReadOnly),
+        );
         // 身份来自内核上下文，不是请求体（§6.2 末句）。
         assert_eq!(draft.execution_id, ctx.execution_id());
         assert_eq!(draft.actor_id, ctx.actor_id());
@@ -519,7 +677,12 @@ mod tests {
         let ctx = context();
         let req = request(Some("k"));
         let digest = req.input_digest().unwrap();
-        let draft = ExecutionDraft::start_synchronously(&ctx, &req, digest);
+        let draft = ExecutionDraft::start_synchronously(
+            &ctx,
+            &req,
+            digest,
+            ExecutionType::for_capability(CapabilityCategory::Model, SideEffect::ReadOnly),
+        );
         assert_eq!(draft.status, ExecutionStatus::Pending);
         // 其余身份字段与受理路径完全一致，只有起点状态不同。
         assert_eq!(draft.execution_id, ctx.execution_id());
@@ -527,6 +690,57 @@ mod tests {
         // 起点必须能直接走 REJECTED / AUTHORIZED 两支（§7.1 前置与授权检查）。
         assert!(draft.status.can_transition_to(ExecutionStatus::Authorized));
         assert!(draft.status.can_transition_to(ExecutionStatus::Rejected));
+    }
+
+    #[test]
+    fn execution_type_is_derived_from_definition_not_hardcoded() {
+        let ctx = context();
+        let req = request(Some("k"));
+        let digest = req.input_digest().unwrap();
+        // 只读模型能力→ MODEL_VALIDATION；写副作用模型→ MODEL_TRANSFORMATION；
+        // 工程域外部执行→ BUILD。同一受理入口必须给出不同分类，不再恒为 Generation。
+        let validate = ExecutionDraft::accept(
+            &ctx,
+            &req,
+            digest,
+            ExecutionType::for_capability(CapabilityCategory::Model, SideEffect::ReadOnly),
+        );
+        assert_eq!(validate.execution_type, ExecutionType::ModelValidation);
+        let mutate = ExecutionDraft::start_synchronously(
+            &ctx,
+            &req,
+            digest,
+            ExecutionType::for_capability(CapabilityCategory::Model, SideEffect::ModelMutation),
+        );
+        assert_eq!(mutate.execution_type, ExecutionType::ModelTransformation);
+        // 默认同步根执行：无父、无租户（Local Edition 合法）。
+        assert_eq!(mutate.parent_execution_id, None);
+        assert_eq!(mutate.tenant_id, None);
+    }
+
+    #[test]
+    fn execution_type_vocab_round_trips_and_parent_tenant_bind() {
+        assert_eq!(ExecutionType::ALL.len(), 10);
+        for kind in ExecutionType::ALL {
+            assert_eq!(ExecutionType::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(ExecutionType::parse("NOT_A_TYPE"), None);
+        // 装配层可显式绑定父链与租户（Server Edition 的可信上下文）。
+        let ctx = context();
+        let req = request(Some("k"));
+        let draft = ExecutionDraft::accept(
+            &ctx,
+            &req,
+            req.input_digest().unwrap(),
+            ExecutionType::for_capability(
+                CapabilityCategory::Engineering,
+                SideEffect::ProjectMutation,
+            ),
+        )
+        .with_parent(ExecutionId::new(EntityId::now_v7()))
+        .with_tenant(TenantId::parse("acme").unwrap());
+        assert_eq!(draft.tenant_id.as_ref().map(TenantId::as_str), Some("acme"));
+        assert!(draft.parent_execution_id.is_some());
     }
 
     #[test]

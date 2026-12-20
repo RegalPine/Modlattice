@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationMeta, PaginationParams};
+use crate::pagination::{PaginatedResponse, PaginationParams};
 use crate::routes::AppState;
 
 /// Prototype 列表查询参数。
@@ -53,8 +53,7 @@ pub async fn list_prototypes(
     Query(_params): Query<ListPrototypesParams>,
     State(_state): State<AppState>,
 ) -> Result<Json<PaginatedResponse<PrototypeSummary>>, RestError> {
-    let pagination = PaginationMeta::new(1, 20, 0);
-    Ok(Json(PaginatedResponse::new(vec![], pagination)))
+    Err(RestError::unavailable())
 }
 
 /// `GET /api/v1/prototypes/:id` — 获取 Prototype 详情。
@@ -62,13 +61,7 @@ pub async fn get_prototype(
     Path(_prototype_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<PrototypeDetail>>, RestError> {
-    Err(RestError::Domain(
-        modlattice_kernel::error::DomainError::new(
-            modlattice_kernel::error::ErrorCategory::NotFound,
-            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-            "Prototype not found (endpoint skeleton)".to_string(),
-        ),
-    ))
+    Err(RestError::unavailable())
 }
 
 /// `POST /api/v1/prototypes/:id/validate` — 验证 Prototype。
@@ -76,7 +69,5 @@ pub async fn validate_prototype(
     Path(_prototype_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, RestError> {
-    // 骨架：待接入 prototype.validate 能力。
-    let result = serde_json::json!({ "valid": true, "diagnostics": [] });
-    Ok(Json(ApiResponse::success(result)))
+    Err(RestError::unavailable())
 }

@@ -905,6 +905,7 @@ mod tests {
 
     use super::*;
     use crate::domain::ProjectStatus;
+    use modlattice_capability::{CapabilityCategory, ExecutionType, SideEffect};
     use modlattice_kernel::{ActorType, CorrelationId, ExecutionId, TraceContext, WorkspaceId};
 
     fn context(workspace: WorkspaceId) -> ExecutionContext {
@@ -928,8 +929,16 @@ mod tests {
         let ctx = context(WorkspaceId::new(EntityId::now_v7()));
         // 内联测试直接验用例行为，不走执行器；锚点由同一个 journal 补齐，
         // 保证证据写入路径与能力执行链完全一致（不留第二套落库方式）。
-        crate::support::anchor_execution(&services, &ctx, "taskflow.project.create", "1.0.0")
-            .expect("执行锚点必然可建立");
+        // 与执行器同一派生规则（project.create = Project 域资产变更），保证
+        // 内联锚点的 execution_type 与真实能力执行一致。
+        crate::support::anchor_execution(
+            &services,
+            &ctx,
+            "taskflow.project.create",
+            "1.0.0",
+            ExecutionType::for_capability(CapabilityCategory::Project, SideEffect::AssetMutation),
+        )
+        .expect("执行锚点必然可建立");
         (dir, services, ctx)
     }
 

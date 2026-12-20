@@ -454,7 +454,10 @@ mod tests {
         let dir = TempDir::new("reopen");
         {
             let store = SqliteStore::open(&dir.path).unwrap();
-            assert_eq!(store.schema_version().unwrap(), 7);
+            assert_eq!(
+                store.schema_version().unwrap(),
+                migrations::MIGRATIONS.last().unwrap().version
+            );
         }
         let reopened = SqliteStore::open(&dir.path).unwrap();
         let rows = reopened
@@ -464,7 +467,11 @@ mod tests {
                 row.get::<_, i64>(0)
             })
             .unwrap();
-        assert_eq!(rows, 7, "重开不得产生新的迁移记录");
+        assert_eq!(
+            rows as usize,
+            migrations::MIGRATIONS.len(),
+            "重开不得产生新的迁移记录"
+        );
     }
 
     #[test]

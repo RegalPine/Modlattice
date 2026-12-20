@@ -2,30 +2,10 @@
 //!
 //! P0 采用行级隔离：所有领域表包含 `tenant_id` 列，
 //! 查询层强制注入租户过滤条件，确保跨租户访问被拒绝。
+//! `TenantId` 由内核定义（B03），本模块再导出以保持旧路径兼容。
 
-/// 租户标识。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct TenantId(pub String);
-
-impl TenantId {
-    /// 从字符串创建租户标识。
-    #[must_use]
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
-    /// 获取租户 ID 字符串。
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for TenantId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
+/// 租户标识：内核定义，此处再导出（完整 P0 收口 B03）。
+pub use modlattice_kernel::TenantId;
 
 /// 租户隔离上下文。
 ///
@@ -50,9 +30,10 @@ impl TenantIsolationContext {
     }
 
     /// 生成 SQL WHERE 子句片段（租户过滤）。
+    /// `TenantId` 已通过字符集校验，不需要转义；此处保留单引号包裹以兼容参数化外的调用点。
     #[must_use]
     pub fn where_clause(&self) -> String {
-        format!("tenant_id = '{}'", self.tenant_id.0.replace('\'', "''"))
+        format!("tenant_id = '{}'", self.tenant_id.as_str())
     }
 }
 
@@ -104,27 +85,27 @@ mod tests {
 
     #[test]
     fn tenant_id_display() {
-        let id = TenantId::new("tenant-001");
+        let id = TenantId::parse("tenant-001").unwrap();
         assert_eq!(id.to_string(), "tenant-001");
     }
 
     #[test]
-    fn where_clause_escapes_quotes() {
-        let ctx = TenantIsolationContext::new(TenantId::new("o'brien"));
-        assert_eq!(ctx.where_clause(), "tenant_id = 'o''brien'");
+    fn where_clause_uses_safe_id() {
+        let ctx = TenantIsolationContext::new(TenantId::parse("acme_corp").unwrap());
+        assert_eq!(ctx.where_clause(), "tenant_id = 'acme_corp'");
     }
 
     #[test]
     fn verify_access_same_tenant() {
-        let ctx = TenantIsolationContext::new(TenantId::new("t1"));
-        let result = verify_tenant_access(&ctx, &TenantId::new("t1"));
+        let ctx = TenantIsolationContext::new(TenantId::parse("t1").unwrap());
+        let result = verify_tenant_access(&ctx, &TenantId::parse("t1").unwrap());
         assert!(result.is_ok());
     }
 
     #[test]
     fn verify_access_different_tenant_rejected() {
-        let ctx = TenantIsolationContext::new(TenantId::new("t1"));
-        let result = verify_tenant_access(&ctx, &TenantId::new("t2"));
+        let ctx = TenantIsolationContext::new(TenantId::parse("t1").unwrap());
+        let result = verify_tenant_access(&ctx, &TenantId::parse("t2").unwrap());
         assert!(result.is_err());
     }
 }

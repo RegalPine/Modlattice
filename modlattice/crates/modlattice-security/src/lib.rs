@@ -30,6 +30,7 @@
 pub mod abac;
 pub mod approval;
 pub mod audit;
+pub mod authentication;
 pub mod authorization_service;
 pub mod data_classification;
 pub mod delegation;
@@ -47,6 +48,10 @@ pub const CRATE_NAME: &str = "modlattice-security";
 pub use abac::{AbacContext, AbacPolicy, AuthorizationDecision as AbacDecision, DefaultAbacPolicy};
 pub use approval::{ApprovalDecision, ApprovalPolicy, ApprovalRecord};
 pub use audit::{AuditDecision, AuditEvent, AuditEventType, AuditFilter, AuditService};
+pub use authentication::{
+    Authenticator, BearerToken, DEFAULT_MAX_TTL_SECS, IssuedSession, SessionId, SessionSpec,
+    VerifiedIdentity,
+};
 pub use authorization_service::{AuthorizationInput, AuthorizationResult, AuthorizationService};
 pub use data_classification::{DataClassification, SensitiveFieldFilter};
 pub use delegation::{AgentDelegation, DelegationChain, RevocationStatus};

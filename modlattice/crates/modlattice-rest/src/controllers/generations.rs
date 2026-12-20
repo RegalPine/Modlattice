@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationMeta, PaginationParams};
+use crate::pagination::{PaginatedResponse, PaginationParams};
 use crate::routes::AppState;
 
 /// 生成列表查询参数。
@@ -89,8 +89,7 @@ pub async fn list_generations(
     Query(_params): Query<ListGenerationsParams>,
     State(_state): State<AppState>,
 ) -> Result<Json<PaginatedResponse<GenerationSummary>>, RestError> {
-    let pagination = PaginationMeta::new(1, 20, 0);
-    Ok(Json(PaginatedResponse::new(vec![], pagination)))
+    Err(RestError::unavailable())
 }
 
 /// `POST /api/v1/generations/plan` — 创建生成计划。
@@ -98,13 +97,7 @@ pub async fn plan_generation(
     State(_state): State<AppState>,
     Json(_body): Json<GenerationPlanRequest>,
 ) -> Result<Json<ApiResponse<GenerationPlan>>, RestError> {
-    // 骨架：待接入 generation.plan 能力（须验证 9 项前置条件，ARCH-014 §6.7）。
-    let plan = GenerationPlan {
-        plan_id: "pending".to_string(),
-        files: vec![],
-        guards: vec![],
-    };
-    Ok(Json(ApiResponse::success(plan)))
+    Err(RestError::unavailable())
 }
 
 /// `POST /api/v1/generations/run` — 执行生成。
@@ -112,12 +105,7 @@ pub async fn run_generation(
     State(_state): State<AppState>,
     Json(_body): Json<GenerationRunRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<serde_json::Value>>), RestError> {
-    // 骨架：待接入 generation.run 能力。
-    let result = serde_json::json!({
-        "execution_id": "pending",
-        "status": "ACCEPTED"
-    });
-    Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(result))))
+    Err(RestError::unavailable())
 }
 
 /// `GET /api/v1/generations/:id/diff` — 查看生成差异。
@@ -125,7 +113,5 @@ pub async fn get_generation_diff(
     Path(_generation_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, RestError> {
-    // 骨架：待接入 Repository Port。
-    let diff = serde_json::json!({ "files": [] });
-    Ok(Json(ApiResponse::success(diff)))
+    Err(RestError::unavailable())
 }

@@ -1,5 +1,13 @@
 # Modlattice 质量整改进度
 
+## 完整 P0 现行实施进度
+
+历史下文的规范整改与阶段报告保留当时事实，不作为当前 P0 完成证据。B01 已完成假成功止血、安全写盘及可信证据门禁；B02 正在收口治理和预检：根 index 唯一登记双目录 ADR，根 019／020 保留，实施重号改 021／022，023／024 预留；历史 PoC 分级不改为后续 ACCEPTED。声明侧覆盖全部 23 个 workspace 成员，源码侧覆盖 22 个平台 crate；协议不能绕过 application，核心不能引入直接 SDK。同步 PG 池已替换假 connect，并有 TLS、预算、坏配置和坏服务端负例。
+
+`modlattice/scripts/check.sh` 已纳入两组 Python fixtures 与真实 xref；完整环境预检由 `MODLATTICE_REQUIRE_P0_ENV=1` 显式要求，缺环境／未执行非零退出。当前 Rust／rmcp feature 编译有证据；PG 17 连库／TLS／池耗尽、Linux bwrap 有效隔离、Node 22、Tauri 原生窗口与 Remote MCP 生命周期尚未全验收。B03～B12 仍待实施，不以本地核心门禁通过称完整 M8。
+
+现行证据：`modlattice/docs/implementation/B02-evidence.md`。历史提到的 `scripts/check_spec_consistency.py` 当前不存在，不能作为可复跑命令或本轮验证结果；现行治理使用 `poc/scripts/xref-check.py`，该脚本也不替代完整语义／产品测试。未提交、推送或修改 git remote。
+
 ## 第三批已处理
 
 - 03-02 增加领域对象到 DOM 注册项的对照，区分模型验证与工程符合性确认，并修正 Prototype 映射属性描述。Generated Artifact 的注册归属待评审。

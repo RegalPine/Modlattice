@@ -559,85 +559,11 @@ pub struct TraceChain {
 
 // ===== 阶段 6 新增：Provenance 与执行类型（ARCH-011 §7.2 / §8） =====
 
-/// 执行类型（MLT-ARCH-011 §7.2 十种执行活动分类）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ExecutionType {
-    /// 需求分析。
-    RequirementAnalysis,
-    /// 模型转换。
-    ModelTransformation,
-    /// 模型验证。
-    ModelValidation,
-    /// 原型验证。
-    PrototypeValidation,
-    /// 工程生成。
-    Generation,
-    /// 同步。
-    Synchronization,
-    /// 构建。
-    Build,
-    /// 测试。
-    Test,
-    /// 验证。
-    Verification,
-    /// 交付。
-    Delivery,
-}
-
-impl ExecutionType {
-    /// 稳定标识串（列值）。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ExecutionType::RequirementAnalysis => "REQUIREMENT_ANALYSIS",
-            ExecutionType::ModelTransformation => "MODEL_TRANSFORMATION",
-            ExecutionType::ModelValidation => "MODEL_VALIDATION",
-            ExecutionType::PrototypeValidation => "PROTOTYPE_VALIDATION",
-            ExecutionType::Generation => "GENERATION",
-            ExecutionType::Synchronization => "SYNCHRONIZATION",
-            ExecutionType::Build => "BUILD",
-            ExecutionType::Test => "TEST",
-            ExecutionType::Verification => "VERIFICATION",
-            ExecutionType::Delivery => "DELIVERY",
-        }
-    }
-
-    /// 从列值还原。
-    pub fn from_storage(text: &str) -> RepositoryResult<Self> {
-        Ok(match text {
-            "REQUIREMENT_ANALYSIS" => ExecutionType::RequirementAnalysis,
-            "MODEL_TRANSFORMATION" => ExecutionType::ModelTransformation,
-            "MODEL_VALIDATION" => ExecutionType::ModelValidation,
-            "PROTOTYPE_VALIDATION" => ExecutionType::PrototypeValidation,
-            "GENERATION" => ExecutionType::Generation,
-            "SYNCHRONIZATION" => ExecutionType::Synchronization,
-            "BUILD" => ExecutionType::Build,
-            "TEST" => ExecutionType::Test,
-            "VERIFICATION" => ExecutionType::Verification,
-            "DELIVERY" => ExecutionType::Delivery,
-            other => {
-                return Err(RepositoryError::integrity(
-                    crate::error::AssetKind::Execution,
-                    other.to_string(),
-                    "未知执行类型",
-                ));
-            }
-        })
-    }
-
-    /// 词表（10 种）。
-    pub const ALL: [ExecutionType; 10] = [
-        ExecutionType::RequirementAnalysis,
-        ExecutionType::ModelTransformation,
-        ExecutionType::ModelValidation,
-        ExecutionType::PrototypeValidation,
-        ExecutionType::Generation,
-        ExecutionType::Synchronization,
-        ExecutionType::Build,
-        ExecutionType::Test,
-        ExecutionType::Verification,
-        ExecutionType::Delivery,
-    ];
-}
+// 执行类型现由 `modlattice-capability` 拥有（`ExecutionDraft` 受理期需要它，而
+// capability 不能反向依赖 repository）。此处再导出以保持
+// `modlattice_repository::ExecutionType` 旧路径与 `record::ExecutionType` 内部引用不变；
+// 解码统一改用 `ExecutionType::parse`（返回 `Option`，报错口径由调用方决定）。
+pub use modlattice_capability::ExecutionType;
 
 /// 来源记录类型（MLT-ARCH-011 §8.1）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

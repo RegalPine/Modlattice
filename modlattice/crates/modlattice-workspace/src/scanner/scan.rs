@@ -245,15 +245,12 @@ mod tests {
     use std::fs;
 
     fn temp_dir() -> PathBuf {
+        // 时钟分辨率不足时，并行测试不能共享或清理彼此的目录。
         let dir = std::env::temp_dir().join(format!(
-            "modlattice-scanner-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            "modlattice-scanner-{}",
+            modlattice_kernel::EntityId::now_v7(),
         ));
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(&dir).unwrap();
         dir
     }
 

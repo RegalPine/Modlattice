@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationMeta, PaginationParams};
+use crate::pagination::{PaginatedResponse, PaginationParams};
 use crate::routes::AppState;
 
 /// Schema 列表查询参数。
@@ -53,8 +53,7 @@ pub async fn list_schemas(
     Query(_params): Query<ListSchemasParams>,
     State(_state): State<AppState>,
 ) -> Result<Json<PaginatedResponse<SchemaSummary>>, RestError> {
-    let pagination = PaginationMeta::new(1, 20, 0);
-    Ok(Json(PaginatedResponse::new(vec![], pagination)))
+    Err(RestError::unavailable())
 }
 
 /// `GET /api/v1/schemas/:id` — 获取 Schema 详情。
@@ -62,13 +61,7 @@ pub async fn get_schema(
     Path(_schema_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<SchemaDetail>>, RestError> {
-    Err(RestError::Domain(
-        modlattice_kernel::error::DomainError::new(
-            modlattice_kernel::error::ErrorCategory::NotFound,
-            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-            "Schema not found (endpoint skeleton)".to_string(),
-        ),
-    ))
+    Err(RestError::unavailable())
 }
 
 /// Schema 验证请求体。
@@ -93,10 +86,5 @@ pub async fn validate_schema(
     State(_state): State<AppState>,
     Json(_body): Json<ValidateSchemaRequest>,
 ) -> Result<Json<ApiResponse<SchemaValidationResult>>, RestError> {
-    // 骨架：待接入 schema.validate 能力。
-    let result = SchemaValidationResult {
-        valid: true,
-        errors: vec![],
-    };
-    Ok(Json(ApiResponse::success(result)))
+    Err(RestError::unavailable())
 }

@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationMeta, PaginationParams};
+use crate::pagination::{PaginatedResponse, PaginationParams};
 use crate::routes::AppState;
 
 /// 执行列表查询参数。
@@ -63,8 +63,7 @@ pub async fn list_executions(
     Query(_params): Query<ListExecutionsParams>,
     State(_state): State<AppState>,
 ) -> Result<Json<PaginatedResponse<ExecutionSummary>>, RestError> {
-    let pagination = PaginationMeta::new(1, 20, 0);
-    Ok(Json(PaginatedResponse::new(vec![], pagination)))
+    Err(RestError::unavailable())
 }
 
 /// `GET /api/v1/executions/:id` — 获取执行详情。
@@ -72,13 +71,7 @@ pub async fn get_execution(
     Path(_execution_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<ExecutionDetail>>, RestError> {
-    Err(RestError::Domain(
-        modlattice_kernel::error::DomainError::new(
-            modlattice_kernel::error::ErrorCategory::NotFound,
-            modlattice_kernel::error::code::RESOURCE_NOT_FOUND,
-            "Execution not found (endpoint skeleton)".to_string(),
-        ),
-    ))
+    Err(RestError::unavailable())
 }
 
 /// 执行调用请求体（通用能力调用入口）。
@@ -102,14 +95,7 @@ pub async fn execute_capability(
     State(_state): State<AppState>,
     Json(_body): Json<ExecuteRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<serde_json::Value>>), RestError> {
-    // 骨架：待接入 CapabilityExecutionService。
-    // 当前返回 202 Accepted 表示异步执行已接受。
-    let result = serde_json::json!({
-        "execution_id": "pending",
-        "status": "ACCEPTED",
-        "message": "Execution accepted (endpoint skeleton)"
-    });
-    Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(result))))
+    Err(RestError::unavailable())
 }
 
 /// 日志条目。
@@ -128,7 +114,7 @@ pub async fn get_execution_logs(
     Path(_execution_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<LogEntry>>>, RestError> {
-    Ok(Json(ApiResponse::success(vec![])))
+    Err(RestError::unavailable())
 }
 
 /// `POST /api/v1/executions/:id/cancel` — 取消执行。
@@ -136,6 +122,5 @@ pub async fn cancel_execution(
     Path(_execution_id): Path<String>,
     State(_state): State<AppState>,
 ) -> Result<StatusCode, RestError> {
-    // 骨架：待接入 CancellationSignal。
-    Ok(StatusCode::ACCEPTED)
+    Err(RestError::unavailable())
 }

@@ -1,6 +1,6 @@
-//! 类型定义与类型引用（MLT-IMPL-05 §4 / §5.1 / §7.2）。
+//! 类型定义与类型引用（MLT-IMPL-05 §4 / §5.1 / §7.2，类型全集语义见 ADR-024）。
 //!
-//! [`TypeRef`] 是「字段指向什么类型」的唯一表达，三种形态互斥：
+//! [`TypeRef`] 是「字段指向什么类型」的唯一表达。阶段 1 只有三种形态：
 //!
 //! - [`TypeRef::Base`]：直接指向十类基础类型之一。
 //! - [`TypeRef::Array`]：必须带元素类型——否则 §7.2 的「集合元素类型错误」无法识别。
@@ -8,12 +8,36 @@
 //!
 //! 把 Array 单列为一个变体而不是 `Base(PrimitiveType::Array)`，是为了让
 //! 「声明了 array 却没声明元素类型」在类型层就不可能出现（而不是等到运行期发现漏判）。
+//!
+//! ## B05 追加的十种形态（ADR-024）
+//!
+//! MLT-ARCH-004 §5.2 的 Number/Duration/Identifier/URI、§5.4 的 List/Set/Map 与
+//! MLT-04-03 §5.2/§6 的 Record/Union/Optional 过去只登记为缺口（ADR-018 §Decision 3），
+//! 现在各自有**带结构参数的声明形态**，语义判定由 [`crate::TypeSemanticsEngine`] 执行：
+//!
+//! | 形态 | 结构参数 | 缺了会怎样 |
+//! |---|---|---|
+//! | `Number` | `min`／`max`／`integer_only` | 无法判定「声明边界」（§5.2 Number） |
+//! | `Identifier` | [`IdentifierRule`] | 退化为「非空文本」，正是 §5.2 禁止的近似 |
+//! | `Uri` | `schemes` | 无法限制允许的 scheme |
+//! | `List`／`Set` | `of` + `min_items`／`max_items` | MLT-04-03 §5.2「必须明确元素类型和基数约束」 |
+//! | `Map` | `key` + `value` | 键类型不可表示为字符串时在**定义阶段**即拒（B05 第 5 条） |
+//! | `Record` | `fields` + [`UnknownFieldPolicy`] | 未知字段策略缺省即静默放行 |
+//! | `Union` | `branches` + `discriminator` | 无法「明确识别实际采用的成员类型」（§6.3） |
+//! | `Optional` | `of` + `nullable` + `absent_allowed` | 把「允许 null」与「可以缺省」混成一个开关（§6.4） |
+//!
+//! `DomainType` 不新增变体：它就是 [`TypeRef::Named`]，语义是「解析已注册定义**并执行其
+//! 约束**」（§5.6），因此 [`ExtendedType::DomainType`] 由引擎映射到 `Named`。
+//!
+//! **向后兼容**：外部标签枚举的新变体只新增外层键，`Base`／`Array`／`Named` 的既有
+//! 线形态逐字不变，因此已落盘契约的字节与 canonical 摘要不受影响（金标回归
+//! `tests/canonical_serialization.rs` 锁住这一点，B05 第 9 条）。
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SchemaFailure, SchemaResult};
 use crate::text::validate_dotted_key;
-use crate::types::{ConstraintKey, FieldDefinition, PrimitiveType};
+use crate::types::{ConstraintKey, FieldDefinition, FieldKey, PrimitiveType};
 
 /// 具名类型的键（点分小写，≤5 段，≤128 字节）。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -70,11 +94,151 @@ pub enum TypeRef {
         /// 元素类型。
         of: Box<TypeRef>,
     },
-    /// 具名类型（可扩展点）。
+    /// 具名类型（可扩展点；`ExtendedType::DomainType` 即此形态，§5.6）。
     Named {
         /// 注册表键。
         key: TypeKey,
     },
+    /// 通用数值（ARCH-004 §5.2 Number：覆盖 integer + decimal + 科学计数）。
+    #[serde(rename_all = "camelCase")]
+    Number {
+        /// 下界（含）。
+        #[serde(default)]
+        min: Option<f64>,
+        /// 上界（含）。
+        #[serde(default)]
+        max: Option<f64>,
+        /// 仅接受整数形态（JSON number 无小数部分）。
+        #[serde(default)]
+        integer_only: bool,
+    },
+    /// 时段（ARCH-004 §5.2 Duration）：完整 ISO-8601 语法，含周形与分数秒。
+    Duration,
+    /// 标识符（ARCH-004 §5.2 Identifier）：必须声明具体规则，不以非空文本代替。
+    #[serde(rename_all = "camelCase")]
+    Identifier {
+        /// 校验规则。
+        rule: IdentifierRule,
+    },
+    /// URI 定位符（ARCH-004 §5.2 Uri）：RFC 3986 URI-reference，绝对与相对均合法。
+    #[serde(rename_all = "camelCase")]
+    Uri {
+        /// 允许的 scheme；空表示不限制（相对引用仍合法）。
+        #[serde(default)]
+        schemes: Vec<String>,
+    },
+    /// 有序可重复集合（MLT-04-03 §5.2 List）。
+    #[serde(rename_all = "camelCase")]
+    List {
+        /// 元素类型。
+        of: Box<TypeRef>,
+        /// 基数下界（含）。
+        #[serde(default)]
+        min_items: Option<usize>,
+        /// 基数上界（含）。
+        #[serde(default)]
+        max_items: Option<usize>,
+    },
+    /// 去重集合（MLT-04-03 §5.2 Set）：按元素规范化值去重，不是文本去重。
+    #[serde(rename_all = "camelCase")]
+    Set {
+        /// 元素类型。
+        of: Box<TypeRef>,
+        /// 基数下界（含）。
+        #[serde(default)]
+        min_items: Option<usize>,
+        /// 基数上界（含）。
+        #[serde(default)]
+        max_items: Option<usize>,
+    },
+    /// 键值映射（MLT-04-03 §5.2 Map）：键与值都必须声明类型。
+    #[serde(rename_all = "camelCase")]
+    Map {
+        /// 键类型（必须可表示为字符串，否则定义阶段即拒）。
+        key: Box<TypeRef>,
+        /// 值类型。
+        value: Box<TypeRef>,
+    },
+    /// 固定结构记录（MLT-04-03 §6.2 Record）：字段与未知字段策略都是必填声明。
+    #[serde(rename_all = "camelCase")]
+    Record {
+        /// 字段声明（属性键不得重复）。
+        fields: Vec<RecordField>,
+        /// 未知字段策略。
+        unknown_fields: UnknownFieldPolicy,
+    },
+    /// 分支类型（MLT-04-03 §6.3 Union）：必须能识别实际命中的分支并报告各分支问题。
+    #[serde(rename_all = "camelCase")]
+    Union {
+        /// 候选分支（至少两个；单分支在定义阶段拒）。
+        branches: Vec<TypeRef>,
+        /// 判别器属性键；`None` 表示按结构推断（引擎仍必须给出命中分支结论）。
+        #[serde(default)]
+        discriminator: Option<String>,
+    },
+    /// 可缺省／可空声明（MLT-04-03 §6.4 Optional）。
+    ///
+    /// 两个轴**各自显式**：`nullable` 管「值可以是 `null`」，`absent_allowed` 管
+    /// 「属性可以不提供」。缺省一个开关不得推出另一个——引擎不会因为声明了
+    /// `Optional` 就放宽 [`FieldDefinition::required`]。
+    #[serde(rename_all = "camelCase")]
+    Optional {
+        /// 内层类型。
+        of: Box<TypeRef>,
+        /// 允许显式 `null`。
+        nullable: bool,
+        /// 允许缺省该属性。
+        absent_allowed: bool,
+    },
+}
+
+/// [`TypeRef::Identifier`] 的声明规则（ARCH-004 §5.2：不以非空文本代替）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum IdentifierRule {
+    /// UUID（RFC 9562 文本形态；必须是规范 8-4-4-4-12 小写十六进制）。
+    Uuid,
+    /// ULID（26 位 Crockford Base32，大小写不敏感但不允许连字符/空白）。
+    Ulid,
+    /// 业务编码：ASCII 可见字符（不含空白），可声明前缀与长度上下界。
+    #[serde(rename_all = "camelCase")]
+    BusinessCode {
+        /// 必须携带的前缀。
+        #[serde(default)]
+        prefix: Option<String>,
+        /// 长度下界（含）。
+        #[serde(default)]
+        min_len: Option<usize>,
+        /// 长度上界（含）。
+        #[serde(default)]
+        max_len: Option<usize>,
+    },
+}
+
+/// [`TypeRef::Record`] 的未知字段策略（MLT-04-03 §6.2 固定结构）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnknownFieldPolicy {
+    /// 出现未声明属性即报问题（固定结构的默认口径）。
+    Reject,
+    /// 允许未声明属性，但仍校验已声明属性。
+    Allow,
+}
+
+/// Record 的内联字段声明。
+///
+/// 不带 [`crate::FieldIdentity`]：Record 是匿名内联结构，没有 Schema 级属性坐标可供
+/// 身份派生（字段身份属于 [`TypeDefinition`] 的声明面，§5.2）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordField {
+    /// 属性键。
+    pub key: FieldKey,
+    /// 字段类型。
+    #[serde(rename = "type")]
+    pub type_ref: TypeRef,
+    /// 是否必填。
+    pub required: bool,
 }
 
 impl TypeRef {
@@ -93,9 +257,149 @@ impl TypeRef {
         TypeRef::Named { key }
     }
 
-    /// 是否是数组形态。
+    /// 是否是数组形态（`Array` 与 `List`/`Set` 同属 JSON array 承载）。
     pub fn is_array(&self) -> bool {
-        matches!(self, TypeRef::Array { .. })
+        matches!(
+            self,
+            TypeRef::Array { .. } | TypeRef::List { .. } | TypeRef::Set { .. }
+        )
+    }
+
+    /// 元素类型引用（若该形态携带元素声明）。
+    #[must_use]
+    pub fn element(&self) -> Option<&TypeRef> {
+        match self {
+            TypeRef::Array { of } | TypeRef::List { of, .. } | TypeRef::Set { of, .. } => Some(of),
+            _ => None,
+        }
+    }
+
+    /// 键类型是否可表示为 JSON object 的键（B05 第 5 条：不可表示则定义阶段拒）。
+    #[must_use]
+    pub fn is_string_representable(&self) -> bool {
+        match self {
+            TypeRef::Base { base } => matches!(
+                base,
+                PrimitiveType::String
+                    | PrimitiveType::Enum
+                    | PrimitiveType::Date
+                    | PrimitiveType::DateTime
+            ),
+            TypeRef::Identifier { .. } | TypeRef::Named { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// 声明不变式（定义阶段拦截，不留到运行期）。
+    ///
+    /// 返回 `Err` 的分支都是「声明本身就不成立」：`Map` 用了非字符串键、`Union`
+    /// 少于两个分支、`Record` 属性键重复、基数上下界颠倒。这些不是实例问题，
+    /// 而是契约问题，因此走 [`SchemaFailure::InvalidDefinition`]。
+    pub fn check_declaration(&self) -> SchemaResult<()> {
+        let failure = SchemaFailure::InvalidDefinition;
+        let subject = "TypeRef";
+        match self {
+            TypeRef::Base { .. }
+            | TypeRef::Named { .. }
+            | TypeRef::Duration
+            | TypeRef::Number { .. } => {}
+            TypeRef::Array { of } => of.check_declaration()?,
+            TypeRef::Identifier { rule } => {
+                if let IdentifierRule::BusinessCode {
+                    prefix,
+                    min_len,
+                    max_len,
+                } = rule
+                {
+                    let (Some(a), Some(b)) = (min_len, max_len) else {
+                        return Ok(());
+                    };
+                    if a > b {
+                        return Err(
+                            failure.error(subject, "业务编码的 minLen 大于 maxLen")
+                        );
+                    }
+                    if let Some(text) = prefix
+                        && text.chars().count() > b
+                    {
+                        return Err(failure.error(
+                            subject,
+                            format!("前缀 `{text}` 长于声明的最大长度 {b}"),
+                        ));
+                    }
+                }
+            }
+            TypeRef::Uri { schemes } => {
+                for scheme in schemes {
+                    if scheme.is_empty()
+                        || !scheme
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphabetic())
+                        || !scheme.chars().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+                        })
+                    {
+                        return Err(failure.error(
+                            subject,
+                            format!("scheme `{scheme}` 不符 RFC 3986 §3.1 的 ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )"),
+                        ));
+                    }
+                }
+            }
+            TypeRef::List { of, min_items, max_items }
+            | TypeRef::Set { of, min_items, max_items } => {
+                of.check_declaration()?;
+                if let (Some(a), Some(b)) = (min_items, max_items)
+                    && a > b
+                {
+                    return Err(
+                        failure.error(subject, "集合的 minItems 大于 maxItems")
+                    );
+                }
+            }
+            TypeRef::Map { key, value } => {
+                if !key.is_string_representable() {
+                    return Err(failure.error(
+                        subject,
+                        format!(
+                            "Map 键类型 `{}` 不可表示为字符串，JSON object 承载无法容纳（B05 第 5 条）",
+                            key.describe()
+                        ),
+                    ));
+                }
+                key.check_declaration()?;
+                value.check_declaration()?;
+            }
+            TypeRef::Record {
+                fields,
+                unknown_fields: _,
+            } => {
+                let mut seen = std::collections::BTreeSet::new();
+                for field in fields {
+                    if !seen.insert(field.key.as_str()) {
+                        return Err(failure.error(
+                            subject,
+                            format!("Record 内属性键 `{}` 重复", field.key),
+                        ));
+                    }
+                    field.type_ref.check_declaration()?;
+                }
+            }
+            TypeRef::Union { branches, .. } => {
+                if branches.len() < 2 {
+                    return Err(failure.error(
+                        subject,
+                        format!("Union 需要至少两个分支，实际 {}", branches.len()),
+                    ));
+                }
+                for branch in branches {
+                    branch.check_declaration()?;
+                }
+            }
+            TypeRef::Optional { of, .. } => of.check_declaration()?,
+        }
+        Ok(())
     }
 
     /// 引用可读文本（进 `ValidationIssue.message`，不进契约）。
@@ -104,6 +408,69 @@ impl TypeRef {
             TypeRef::Base { base } => base.as_str().to_string(),
             TypeRef::Array { of } => format!("array<{}>", of.describe()),
             TypeRef::Named { key } => format!("type:{}", key),
+            TypeRef::Number {
+                min,
+                max,
+                integer_only,
+            } => {
+                let bounds = match (min, max) {
+                    (Some(a), Some(b)) => format!("[{a},{b}]"),
+                    (Some(a), None) => format!(">={a}"),
+                    (None, Some(b)) => format!("<={b}"),
+                    (None, None) => String::new(),
+                };
+                if *integer_only {
+                    format!("number{bounds}#integer")
+                } else {
+                    format!("number{bounds}")
+                }
+            }
+            TypeRef::Duration => "duration".to_string(),
+            TypeRef::Identifier { rule } => format!("identifier:{}", rule.describe()),
+            TypeRef::Uri { schemes } if schemes.is_empty() => "uri".to_string(),
+            TypeRef::Uri { schemes } => format!("uri<{}>", schemes.join("|")),
+            TypeRef::List { of, .. } => format!("list<{}>", of.describe()),
+            TypeRef::Set { of, .. } => format!("set<{}>", of.describe()),
+            TypeRef::Map { key, value } => {
+                format!("map<{},{}>", key.describe(), value.describe())
+            }
+            TypeRef::Record { fields, .. } => {
+                let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
+                format!("record{{{}}}", keys.join(","))
+            }
+            TypeRef::Union { branches, .. } => {
+                let parts: Vec<String> = branches.iter().map(TypeRef::describe).collect();
+                format!("union<{}>", parts.join("|"))
+            }
+            TypeRef::Optional { of, .. } => format!("optional<{}>", of.describe()),
+        }
+    }
+}
+
+impl IdentifierRule {
+    /// 规则可读文本。
+    #[must_use]
+    pub fn describe(&self) -> String {
+        match self {
+            IdentifierRule::Uuid => "uuid".to_string(),
+            IdentifierRule::Ulid => "ulid".to_string(),
+            IdentifierRule::BusinessCode {
+                prefix,
+                min_len,
+                max_len,
+            } => {
+                let mut text = "business".to_string();
+                if let Some(p) = prefix {
+                    text.push_str(&format!(":{p}*"));
+                }
+                match (min_len, max_len) {
+                    (Some(a), Some(b)) => text.push_str(&format!("[{a},{b}]")),
+                    (Some(a), None) => text.push_str(&format!(">={a}")),
+                    (None, Some(b)) => text.push_str(&format!("<={b}")),
+                    (None, None) => {}
+                }
+                text
+            }
         }
     }
 }
@@ -270,6 +637,19 @@ impl TypeDefinition {
                     format!("类型 `{}` 内属性键 `{}` 重复", self.key, field.key()),
                 ));
             }
+        }
+        // B05：字段与元素类型的声明不变式在此一并拦下（Map 键不可表示、
+        // Union 单分支、Record 重复键、基数颠倒均不得进成契约）。
+        for field in &self.fields {
+            field
+                .type_ref
+                .check_declaration()
+                .map_err(|error| error.with_path(format!("$.fields.{}.type", field.key())))?;
+        }
+        if let Some(element) = &self.element_type {
+            element
+                .check_declaration()
+                .map_err(|error| error.with_path("$.elementType"))?;
         }
         Ok(())
     }

@@ -23,12 +23,14 @@
 
 use std::sync::{Arc, OnceLock};
 
+use modlattice_application::{BaselineMemberInput, BaselineService, CreateModelBaseline};
 use modlattice_capability::{
     CapabilityCategory, CapabilityDefinition, CapabilityError, CapabilityErrorKind,
     CapabilityHandler, CapabilityId, CapabilityInput, CapabilityOutput, CapabilityProvenance,
     CapabilityResult, CapabilityStatus, CapabilityVersion, ExecutionMode, IdempotencyPolicy,
     RiskLevel, SideEffect,
 };
+use modlattice_kernel::{ContentDigest, ModelId, RevisionId};
 use modlattice_schema::ExtendedType;
 use serde_json::Value;
 
@@ -214,6 +216,48 @@ pub fn model_catalogue() -> &'static [ModelCapabilitySpec] {
                     }
                 }),
             },
+            // ── 完整 P0 收口 B04 §3/§4 新增一条 ──
+            // 基线冻结的是「一组模型的确定修订」，与 `model.revision.create`（只改
+            // 一个模型）语义不同，因此必须自有能力；场景侧不得委托到 revision.create。
+            ModelCapabilitySpec {
+                id: "model.baseline.create",
+                title: "创建 Model Baseline",
+                purpose: "按 MLT-IMPL-06 §10 原子冻结一组模型的确定修订：空成员 / 错摘要 / 非 COMMITTED / 跨模型伪造均拒绝且不落库，成功后回读真实 BaselineId 与成员明细。",
+                risk: RiskLevel::R1,
+                permission: "model:baseline-create",
+                side_effect: SideEffect::AssetMutation,
+                idempotency: IdempotencyPolicy::RequestKey,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["name", "members"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "description": { "type": "string" },
+                        "members": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "required": ["modelId", "revisionId"],
+                                "properties": {
+                                    "modelId": { "type": "string" },
+                                    "revisionId": { "type": "string" },
+                                    "contentDigest": { "type": "string" }
+                                }
+                            }
+                        }
+                    }
+                }),
+                output_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["baselineId", "memberCount", "membersDigest"],
+                    "properties": {
+                        "baselineId": { "type": "string" },
+                        "memberCount": { "type": "integer" },
+                        "membersDigest": { "type": "string" }
+                    }
+                }),
+            },
         ]
     })
 }
@@ -221,31 +265,72 @@ pub fn model_catalogue() -> &'static [ModelCapabilitySpec] {
 /// Handler 分派入口。
 pub struct ModelMappingHandler {
     spec: &'static ModelCapabilitySpec,
+    baselines: Option<Arc<BaselineService>>,
 }
 
 impl ModelMappingHandler {
-    /// 为指定能力规格构造 Handler。
+    /// 为指定能力规格构造 Handler（无基线端口）。
     #[must_use]
     pub fn new(spec: &'static ModelCapabilitySpec) -> Self {
-        Self { spec }
+        Self {
+            spec,
+            baselines: None,
+        }
     }
 
-    /// 装配阶段一键构造两条 Handler。
+    /// 注入 Model Baseline 冻结用例。
+    #[must_use]
+    pub fn with_baselines(
+        spec: &'static ModelCapabilitySpec,
+        baselines: Arc<BaselineService>,
+    ) -> Self {
+        Self {
+            spec,
+            baselines: Some(baselines),
+        }
+    }
+
+    /// 装配阶段一键构造全部 Handler。
     #[must_use]
     #[allow(clippy::expect_used)]
     pub fn all() -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
+        Self::build(|spec| Arc::new(ModelMappingHandler::new(spec)))
+    }
+
+    /// 装配阶段一键构造接入基线冻结用例的 Handler 集。
+    #[must_use]
+    #[allow(clippy::expect_used)]
+    pub fn all_with_baselines(
+        baselines: Arc<BaselineService>,
+    ) -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
+        Self::build(move |spec| {
+            Arc::new(ModelMappingHandler::with_baselines(
+                spec,
+                Arc::clone(&baselines),
+            ))
+        })
+    }
+
+    #[allow(clippy::expect_used)]
+    fn build(
+        make: impl Fn(&'static ModelCapabilitySpec) -> Arc<ModelMappingHandler>,
+    ) -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
         model_catalogue()
             .iter()
             .map(|spec| {
                 let id = spec.capability_id().expect("capability ID 字面量必须合法");
                 let version = spec.version().expect("契约版本字面量必须合法");
-                let handler: Arc<dyn CapabilityHandler> = Arc::new(ModelMappingHandler::new(spec));
+                let handler: Arc<dyn CapabilityHandler> = make(spec);
                 (id, version, handler)
             })
             .collect()
     }
 
-    fn dispatch(&self, body: &Value) -> Result<Value, CapabilityError> {
+    fn dispatch(
+        &self,
+        context: &modlattice_kernel::ExecutionContext,
+        body: &Value,
+    ) -> Result<Value, CapabilityError> {
         match self.spec.id {
             "model.mapping.apply" => {
                 let source = body.get("sourceSkeleton").cloned().ok_or_else(|| {
@@ -385,11 +470,62 @@ impl ModelMappingHandler {
                     "blockedBy": blocked,
                 }))
             }
+            "model.baseline.create" => self.create_baseline(context, body),
             other => Err(CapabilityError::new(
                 CapabilityErrorKind::InternalError,
                 format!("未知能力 ID：{other}"),
             )),
         }
+    }
+
+    /// `model.baseline.create`：契约转换 → 应用用例逐项校验 + 原子写入 + 回读。
+    fn create_baseline(
+        &self,
+        context: &modlattice_kernel::ExecutionContext,
+        body: &Value,
+    ) -> Result<Value, CapabilityError> {
+        let service = self.baselines.as_ref().ok_or_else(|| {
+            CapabilityError::new(
+                CapabilityErrorKind::DependencyUnavailable,
+                "model.baseline.create 未接入基线冻结用例，本次不会冻结任何成员",
+            )
+        })?;
+        let name = body
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CapabilityError::invalid_field("/input/name", "name 必填"))?;
+        let description = body.get("description").and_then(Value::as_str);
+        let rows = body
+            .get("members")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                CapabilityError::invalid_field("/input/members", "members 必填且为数组")
+            })?;
+        let mut members: Vec<BaselineMemberInput> = Vec::with_capacity(rows.len());
+        for row in rows {
+            members.push(BaselineMemberInput {
+                model_id: ModelId::parse(member_text(row, "modelId")?).map_err(lift_domain)?,
+                revision_id: RevisionId::parse(member_text(row, "revisionId")?)
+                    .map_err(lift_domain)?,
+                content_digest: match row.get("contentDigest").and_then(Value::as_str) {
+                    Some(text) => Some(ContentDigest::from_hex(text).map_err(lift_domain)?),
+                    None => None,
+                },
+            });
+        }
+        let receipt = service
+            .create_model_baseline(CreateModelBaseline {
+                actor: context.actor_id(),
+                name,
+                description,
+                members,
+            })
+            .map_err(|err| lift_domain(err.source))?;
+        Ok(serde_json::json!({
+            "baselineId": receipt.baseline_id.to_text(),
+            "memberCount": receipt.member_count,
+            "membersDigest": receipt.members_digest.to_string(),
+        }))
     }
 }
 
@@ -415,13 +551,29 @@ impl CapabilityHandler for ModelMappingHandler {
 
     fn execute(
         &self,
-        _context: &modlattice_kernel::ExecutionContext,
+        context: &modlattice_kernel::ExecutionContext,
         input: CapabilityInput,
     ) -> CapabilityResult<CapabilityOutput> {
         let body = input.as_value();
-        let output = self.dispatch(body)?;
+        let output = self.dispatch(context, body)?;
         CapabilityOutput::object(output)
     }
+}
+
+/// 基线成员字段取用：缺失即 `InvalidInput`，不猜默认身份。
+fn member_text<'a>(row: &'a Value, key: &str) -> Result<&'a str, CapabilityError> {
+    row.get(key).and_then(Value::as_str).ok_or_else(|| {
+        CapabilityError::invalid_field(format!("/input/members/{key}"), format!("{key} 必填"))
+    })
+}
+
+/// 领域错误上浮：只走 [`CapabilityError::from_domain_error`]。
+///
+/// 与 `requirement.rs::lift_domain` 同因：手写 `match err.category` 会把 L2 稳定码
+/// 换成 kind 的默认码（如 `INCOMPATIBLE_ASSET` 变成 `VERSION_CONFLICT`），违反
+/// ADR-002 与 MLT-14-01 §9.3 的稳定码直通要求。
+fn lift_domain(err: modlattice_kernel::DomainError) -> CapabilityError {
+    CapabilityError::from_domain_error(&err)
 }
 
 /// 派生形态判定（P2-7）：仅做 JSON 层面的粗筛，内容级判定属阶段 3 完善。
@@ -616,7 +768,7 @@ mod tests {
     #[test]
     fn catalogue_has_two_lines() {
         let cat = model_catalogue();
-        assert_eq!(cat.len(), 4);
+        assert_eq!(cat.len(), 5);
         let ids: Vec<&str> = cat.iter().map(|s| s.id).collect();
         assert_eq!(
             ids,
@@ -625,6 +777,7 @@ mod tests {
                 "model.element.derive",
                 "model.validate.semantic",
                 "model.quality.gate",
+                "model.baseline.create",
             ]
         );
     }
@@ -636,8 +789,8 @@ mod tests {
             assert!(matches!(spec.side_effect, SideEffect::ModelMutation));
             assert!(matches!(spec.idempotency, IdempotencyPolicy::RequestKey));
         }
-        // P2-7 两条属 R0/ReadOnly/None。
-        for spec in model_catalogue().iter().skip(2) {
+        // P2-7 两条属 R0/ReadOnly/None（第 5 条 `model.baseline.create` 属 R1/AssetMutation，不在此列）。
+        for spec in model_catalogue().iter().skip(2).take(2) {
             assert!(matches!(spec.risk, RiskLevel::R0), "{}", spec.id);
             assert!(
                 matches!(spec.side_effect, SideEffect::ReadOnly),

@@ -7,12 +7,13 @@
 use taskflow::e2e::GoldenProjectE2E;
 
 #[test]
-fn e2e_full_pipeline_succeeds() {
+fn e2e_cannot_pass_without_real_verification_and_e18() {
     let dir = tempfile::tempdir().unwrap();
     let mut e2e = GoldenProjectE2E::new(dir.path());
     let result = e2e.run();
-    assert!(result.success, "E2E 全链路应成功");
-    assert!(result.evidence_count >= 17, "应产出至少 17 条证据");
+    assert!(!result.success, "未接线 Build/Test 不得通过验收");
+    assert!(result.evidence_count < 18);
+    assert!(!dir.path().join("evidence/GP-E18.json").exists());
 }
 
 #[test]
@@ -28,6 +29,7 @@ fn e2e_produces_all_phase_results() {
     assert!(phase_names.contains(&"phase4_generation"));
     assert!(phase_names.contains(&"phase5_verification"));
     assert!(phase_names.contains(&"traceability"));
+    assert!(phase_names.contains(&"incremental"));
 }
 
 #[test]
@@ -43,6 +45,7 @@ fn e2e_phases_execute_in_order() {
         "phase4_generation",
         "phase5_verification",
         "traceability",
+        "incremental",
     ];
     for (i, expected) in expected_order.iter().enumerate() {
         assert_eq!(
@@ -56,16 +59,18 @@ fn e2e_phases_execute_in_order() {
 fn e2e_evidence_files_written() {
     let dir = tempfile::tempdir().unwrap();
     let mut e2e = GoldenProjectE2E::new(dir.path());
-    let _result = e2e.run();
+    let result = e2e.run();
 
     let evidence_dir = dir.path().join("evidence");
     assert!(evidence_dir.exists(), "evidence 目录应存在");
 
-    let expected_ids = [
-        "GP-E01", "GP-E02", "GP-E03", "GP-E04", "GP-E05", "GP-E06", "GP-E07", "GP-E08", "GP-E09",
-        "GP-E10", "GP-E11", "GP-E12", "GP-E13", "GP-E14", "GP-E15", "GP-E16", "GP-E17",
-    ];
-    for id in &expected_ids {
+    let collected: Vec<_> = result
+        .phases
+        .iter()
+        .flat_map(|p| p.evidence_ids.iter())
+        .collect();
+    assert_eq!(result.evidence_count, collected.len());
+    for id in collected {
         let path = evidence_dir.join(format!("{id}.json"));
         assert!(path.exists(), "证据文件 {id} 应存在");
         let content = std::fs::read_to_string(&path).unwrap();
@@ -75,21 +80,28 @@ fn e2e_evidence_files_written() {
 }
 
 #[test]
-fn e2e_each_phase_succeeds() {
+fn e2e_failure_short_circuits_all_downstream_phases() {
     let dir = tempfile::tempdir().unwrap();
     let mut e2e = GoldenProjectE2E::new(dir.path());
     let result = e2e.run();
 
-    for phase in &result.phases {
-        assert!(phase.success, "阶段 {} 应成功", phase.phase);
+    let failed = result.phases.iter().position(|p| !p.success).unwrap();
+    assert_eq!(result.phases[failed].details["status"], "FAILED");
+    for phase in &result.phases[failed + 1..] {
+        assert!(!phase.success);
+        assert_eq!(phase.details["status"], "NOT_EXECUTED");
+        assert!(phase.evidence_ids.is_empty());
     }
+    assert!(!dir.path().join("evidence/GP-E16.json").exists());
+    assert!(!dir.path().join("evidence/GP-E17.json").exists());
 }
 
 #[test]
 fn e2e_generation_produces_files() {
     let dir = tempfile::tempdir().unwrap();
     let mut e2e = GoldenProjectE2E::new(dir.path());
-    let _result = e2e.run();
+    let result = e2e.run();
+    assert!(!result.success);
 
     let generated_dir = dir.path().join("generated-taskflow");
     assert!(generated_dir.exists(), "生成目录应存在");
@@ -99,6 +111,23 @@ fn e2e_generation_produces_files() {
     assert!(generated_dir.join("src/domain/task.rs").exists());
     assert!(generated_dir.join("src/db.rs").exists());
     assert!(generated_dir.join("src/db/schema.sql").exists());
+}
+
+#[test]
+fn e2e_input_io_failure_does_not_generate_downstream_assets() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_file = dir.path().join("not-a-directory");
+    std::fs::write(&data_file, b"user data").unwrap();
+    let result = GoldenProjectE2E::new(&data_file).run();
+    assert!(!result.success);
+    assert_eq!(result.phases[0].details["status"], "FAILED");
+    assert!(
+        result.phases[1..]
+            .iter()
+            .all(|p| p.details["status"] == "NOT_EXECUTED")
+    );
+    assert_eq!(result.evidence_count, 0);
+    assert_eq!(std::fs::read(data_file).unwrap(), b"user data");
 }
 
 #[test]

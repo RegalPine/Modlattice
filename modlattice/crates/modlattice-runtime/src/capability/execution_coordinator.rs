@@ -18,13 +18,10 @@
 //! 读不回自己的 `execution_id` 说明冲突落在**共享身份**上（幂等键被并发方先占），
 //! 那是并发保护生效的正常结论，必须按冲突上浮，不得伪装成「记账链路断裂」。
 //!
-//! ## §11.1 十六字段之外的 `handler_id`
+//! ## 原子提交实际执行事实
 //!
-//! [`ExecutionFinalization::handler_id`] 携带实际执行的实现标识，但 §11.1 的执行记录
-//! 字段表**不含**该列，IMPL-06 §5 的 `executions` 表因此也没有。本桥接不擅自加列，
-//! 而是把它当作**形态凭据**校验后丢弃：实现身份的权威落点是
-//! `capability_registrations.handler_id`，按 `(capability_id, capability_version)` 可查回。
-//! 一个格式非法的 handler_id 会在这里被拒，而不是静默消失在库里。
+//! B03 追加迁移保存实际 `handler_id`。输出内容先可回读，终态／摘要／Handler／证据
+//! 由同一仓储事务提交，不再借当前注册表替代历史实现身份。
 
 use std::sync::Arc;
 
@@ -69,41 +66,10 @@ impl SqliteExecutionJournal {
             && existing.status == draft.status
             && existing.input_digest == draft.input_digest
             && existing.idempotency_key.as_deref() == draft.idempotency_key.as_deref()
-    }
-
-    /// 读回一条记录，缺失即依赖不可用（记账链路断裂不能当成「没有前次执行」）。
-    fn require(&self, execution_id: ExecutionId) -> CapabilityResult<ExecutionRecord> {
-        self.executions
-            .get(execution_id)
-            .map_err(|error| lift(&error))?
-            .ok_or_else(|| {
-                CapabilityError::new(
-                    CapabilityErrorKind::DependencyUnavailable,
-                    format!("执行记录 {execution_id} 不在库里，无法推进状态（§11.1）"),
-                )
-                .with_execution(execution_id)
-            })
-    }
-
-    /// 前置态守卫：库里状态不是期望值即冲突，绝不覆盖别人的推进结果。
-    fn ensure_expected(
-        current: ExecutionStatus,
-        expected: ExecutionStatus,
-        execution_id: ExecutionId,
-    ) -> CapabilityResult<()> {
-        if current == expected {
-            return Ok(());
-        }
-        Err(CapabilityError::conflict(
-            false,
-            format!(
-                "执行 {execution_id} 当前状态是 {}，不是期望的 {}，未写入",
-                current.as_str(),
-                expected.as_str()
-            ),
-        )
-        .with_execution(execution_id)
-        .with_detail("$.execution.status"))
+            // 执行类型与父链同属受理身份：同一 execution_id 重放若分类不同，
+            // 说明两次写入了不同的执行事实，必须按冲突上浮而非静默当作重放。
+            && existing.execution_type == draft.execution_type
+            && existing.parent_execution_id == draft.parent_execution_id
     }
 }
 
@@ -127,10 +93,13 @@ impl ExecutionJournal for SqliteExecutionJournal {
             output_digest: None,
             idempotency_key: draft.idempotency_key.clone(),
             trace_context: (!draft.trace_context.is_empty()).then(|| draft.trace_context.clone()),
-            // 阶段 6 新增字段：coordinator 层无执行类型上下文，默认 Generation。
-            // 后续由应用层在创建 draft 前通过 ExecutionContext 传入具体类型（S8 集成时完善）。
-            execution_type: modlattice_repository::ExecutionType::Generation,
-            parent_execution_id: None,
+            // 执行类型与父链来自受理期 draft（由能力定义派生／可信装配层显式设置），
+            // 不再在本层硬编码为 Generation/None（完整 P0 收口 B03）。
+            // 注：`draft.tenant_id` 不在 SQLite（Local Edition）落库——本地单租户无隔离面，
+            // 租户列与 RLS 属 Server Edition（B10 同步 PostgreSQL）；此处 SQLite 路径恒为 None。
+            execution_type: draft.execution_type,
+            parent_execution_id: draft.parent_execution_id,
+            handler_id: None,
         };
         match self.executions.insert(&record) {
             Ok(()) => Ok(()),
@@ -176,43 +145,35 @@ impl ExecutionJournal for SqliteExecutionJournal {
         from: ExecutionStatus,
         to: ExecutionStatus,
     ) -> CapabilityResult<()> {
-        let current = self.require(*execution_id)?;
-        Self::ensure_expected(current.status, from, *execution_id)?;
-        // 中间态既不结束也不产出，因此 completed_at / error_code 一律为空；
-        // 非法迁移（含跨终态）由适配器内的 `ensure_transition` 拒绝。
         self.executions
-            .update_status(*execution_id, to, None, None)
-            .map_err(|error| lift(&error).with_execution(*execution_id))
+            .advance_status(*execution_id, from, to)
+            .map_err(|error| match error {
+                RepositoryError::NotFound { .. } => CapabilityError::new(
+                    CapabilityErrorKind::DependencyUnavailable,
+                    "执行记录缺失，记账链路无法推进",
+                )
+                .with_execution(*execution_id),
+                _ => lift(&error).with_execution(*execution_id),
+            })
     }
 
     fn finalize(&self, update: &ExecutionFinalization) -> CapabilityResult<()> {
-        let execution_id = update.execution_id;
-        if let Some(text) = update.handler_id.as_deref() {
-            // 见模块头：§11.1 不含 handler_id 列，这里只做形态凭据校验。
-            HandlerId::parse(text).map_err(|error| {
-                CapabilityError::from_domain_error(&error)
-                    .with_execution(execution_id)
-                    .with_detail("$.execution.handler_id")
-            })?;
-        }
-        let current = self.require(execution_id)?;
-        Self::ensure_expected(current.status, update.expected_from, execution_id)?;
+        self.commit_finalization(update, None, &[])
+    }
+
+    fn commit_finalization(
+        &self,
+        update: &ExecutionFinalization,
+        output: Option<&serde_json::Value>,
+        evidence: &[EvidenceEntry],
+    ) -> CapabilityResult<()> {
+        let records: Vec<_> = evidence
+            .iter()
+            .map(SqliteEvidenceLedger::to_record)
+            .collect();
         self.executions
-            .update_status(
-                execution_id,
-                update.status,
-                update.error_code.as_deref(),
-                update.completed_at,
-            )
-            .map_err(|error| lift(&error).with_execution(execution_id))?;
-        // 输出摘要单独一次写入：终态与摘要分属两件事，写摘要不改状态，
-        // 因此不会撞上终态锁定（`attach_output` 的契约）。
-        if let Some(digest) = update.output_digest {
-            self.executions
-                .attach_output(execution_id, digest)
-                .map_err(|error| lift(&error).with_execution(execution_id))?;
-        }
-        Ok(())
+            .commit_finalization(update, output, &records)
+            .map_err(|error| lift(&error).with_execution(update.execution_id))
     }
 
     fn find_prior(
