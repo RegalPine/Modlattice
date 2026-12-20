@@ -3,6 +3,7 @@
 //! 沿追踪关系 BFS 传播，区分直接/传递/依赖/潜在/未知五种影响类型。
 
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use modlattice_repository::{Page, TraceKind, TraceRelationshipStatus, TraceRepository};
 use serde::{Deserialize, Serialize};
@@ -70,14 +71,14 @@ pub struct AffectedAsset {
 
 /// 影响分析器（ARCH-011 §11）。
 pub struct ImpactAnalyzer {
-    traces: Box<dyn TraceRepository>,
+    traces: Arc<dyn TraceRepository>,
     /// BFS 最大深度（默认 10）。
     max_depth: usize,
 }
 
 impl ImpactAnalyzer {
     /// 构造分析器。
-    pub fn new(traces: Box<dyn TraceRepository>) -> Self {
+    pub fn new(traces: Arc<dyn TraceRepository>) -> Self {
         Self {
             traces,
             max_depth: 10,

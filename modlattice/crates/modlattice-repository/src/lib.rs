@@ -39,6 +39,7 @@ pub mod capability_repository;
 pub mod content_store;
 pub mod credential_repository;
 pub mod delegation_repository;
+pub mod dispatch_repository;
 pub mod error;
 pub mod execution_repository;
 pub mod generation_repository;
@@ -46,6 +47,7 @@ pub mod journal_repository;
 pub mod mapping_repository;
 pub mod model_repository;
 pub mod principal_repository;
+pub mod project_baseline_repository;
 pub mod project_repository;
 pub mod prototype_repository;
 pub mod provenance_repository;
@@ -71,6 +73,7 @@ pub use capability_repository::{CapabilityRegistryRepository, RegisteredCapabili
 pub use content_store::{ContentStore, LoadedContent, canonical_content_text};
 pub use credential_repository::{CredentialRecord, CredentialRepository};
 pub use delegation_repository::{DelegationRecord, DelegationRepository};
+pub use dispatch_repository::{DispatchRepository, DispatchState, DispatchTask};
 pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{
     EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository,
@@ -86,6 +89,9 @@ pub use journal_repository::{
 pub use mapping_repository::{MappingRepository, ModelMappingRecord, PrototypeMappingRecord};
 pub use model_repository::ModelRepository;
 pub use principal_repository::{PrincipalRecord, PrincipalRepository};
+pub use project_baseline_repository::{
+    FrozenArtifactRecord, ProjectBaselineRecord, ProjectBaselineRepository,
+};
 pub use project_repository::{ProjectLifecycleStatusRecord, ProjectRecord, ProjectRepository};
 pub use prototype_repository::{
     CandidateDescriptor, DiscoveryRequest, PrototypeRegistryRepository, PrototypeSelection,

@@ -35,9 +35,10 @@ use modlattice_capability::{
     PermissionCheckPort, PolicyGate,
 };
 use modlattice_repository::{
-    BaselineRepository, CapabilityRegistryRepository, EvidenceRepository, ExecutionRepository,
-    GenerationRepository, MappingRepository, ModelRepository, PrototypeRegistryRepository,
-    RepositoryResult, SchemaRepository,
+    BaselineRepository, CapabilityRegistryRepository, ContentStore, DispatchRepository,
+    EvidenceRepository, ExecutionRepository, GenerationRepository, MappingRepository,
+    ModelRepository, ProjectBaselineRepository, ProjectRepository, PrototypeRegistryRepository,
+    RepositoryResult, SchemaRepository, TraceRepository,
 };
 use modlattice_security::AuthorizationService;
 use modlattice_storage_sqlite::SqliteStore;
@@ -117,6 +118,42 @@ impl RepositorySet {
     #[must_use]
     pub fn generations(&self) -> Arc<dyn GenerationRepository> {
         Arc::clone(&self.store) as Arc<dyn GenerationRepository>
+    }
+
+    /// 追溯边端口（B07 §3：追踪边由真实身份产生并可查询回读）。
+    #[must_use]
+    pub fn traces(&self) -> Arc<dyn TraceRepository> {
+        Arc::clone(&self.store) as Arc<dyn TraceRepository>
+    }
+
+    /// 项目端口（B07 §7：Project Baseline 真冻结落库）。
+    #[must_use]
+    pub fn projects(&self) -> Arc<dyn ProjectRepository> {
+        Arc::clone(&self.store) as Arc<dyn ProjectRepository>
+    }
+
+    /// Project Baseline 冻结端口（B07 §7：整条交付事实冻结落库、可回读）。
+    #[must_use]
+    pub fn project_baselines(&self) -> Arc<dyn ProjectBaselineRepository> {
+        Arc::clone(&self.store) as Arc<dyn ProjectBaselineRepository>
+    }
+
+    /// 持久派发队列端口（B08 §1／§2：异步受理任务落库、重启可回读）。
+    #[must_use]
+    pub fn dispatch(&self) -> Arc<dyn DispatchRepository> {
+        Arc::clone(&self.store) as Arc<dyn DispatchRepository>
+    }
+
+    /// 执行记录端口（B08 §1：Dispatcher 复用受理身份推进 ACCEPTED→…）。
+    #[must_use]
+    pub fn executions(&self) -> Arc<dyn ExecutionRepository> {
+        Arc::clone(&self.store) as Arc<dyn ExecutionRepository>
+    }
+
+    /// 受控内容存储端口（B08 §2：任务正文按内容寻址保存，不落 executions／日志）。
+    #[must_use]
+    pub fn content(&self) -> Arc<dyn ContentStore> {
+        Arc::clone(&self.store) as Arc<dyn ContentStore>
     }
 
     /// 模型资产用例（Schema 固定 + 修订写入 + 回读）：全平台唯一的资产写入入口。
@@ -273,6 +310,24 @@ impl CoreRuntime {
     #[must_use]
     pub fn generations(&self) -> Arc<dyn GenerationRepository> {
         self.repositories.generations()
+    }
+
+    /// 追溯边端口（B07 §3）。
+    #[must_use]
+    pub fn traces(&self) -> Arc<dyn TraceRepository> {
+        self.repositories.traces()
+    }
+
+    /// 项目端口（B07 §7）。
+    #[must_use]
+    pub fn projects(&self) -> Arc<dyn ProjectRepository> {
+        self.repositories.projects()
+    }
+
+    /// Project Baseline 冻结端口（B07 §7：供宿主/示例驱动真冻结落库与回读）。
+    #[must_use]
+    pub fn project_baselines(&self) -> Arc<dyn ProjectBaselineRepository> {
+        self.repositories.project_baselines()
     }
 
     /// 模型资产用例（供宿主直接驱动资产写入与回读）。

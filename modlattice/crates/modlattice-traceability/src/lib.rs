@@ -27,7 +27,11 @@ pub mod query;
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-traceability";
 
-pub use coverage::{CoverageAnalysisResult, CoverageAnalyzer, CoverageStatus};
+pub use coverage::{
+    CoverageAnalysisResult, CoverageAnalyzer, CoverageStatus, ProjectCoverage, RequirementCoverage,
+};
 pub use impact::{ImpactAnalysisResult, ImpactAnalyzer, ImpactType};
 pub use integrity::{IntegrityIssue, IntegrityIssueKind, TraceIntegrityChecker};
-pub use query::{CompletenessStatus, TraceQueryEngine, TraceQueryResult};
+pub use query::{
+    CompletenessStatus, Direction, TraceQueryBounds, TraceQueryEngine, TraceQueryResult,
+};

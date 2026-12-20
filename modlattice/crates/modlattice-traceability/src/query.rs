@@ -4,10 +4,12 @@
 //! 生成 I/O、验证证据、模型变更影响。
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use modlattice_kernel::EntityId;
 use modlattice_repository::{
-    Page, ProvenanceRepository, TraceEdge, TraceKind, TraceRelationshipStatus, TraceRepository,
+    Page, PageOf, ProvenanceCompleteness, ProvenanceRecord, ProvenanceRepository, RepositoryResult,
+    TraceEdge, TraceKind, TraceRelationshipStatus, TraceRepository,
 };
 
 /// 追踪查询结果（ARCH-011 §10.1）。
@@ -49,19 +51,87 @@ impl CompletenessStatus {
     }
 }
 
+/// 追踪查询限界（B07 §3：查询限制深度与访问规模，循环有界）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TraceQueryBounds {
+    /// 最大遍历深度（跳数）；达到上限即停止扩展并记入警告。
+    pub max_depth: usize,
+    /// 最大访问节点数（防爆炸）；超出即截断并记入警告。
+    pub max_nodes: usize,
+}
+
+impl Default for TraceQueryBounds {
+    fn default() -> Self {
+        Self {
+            max_depth: 16,
+            max_nodes: 1000,
+        }
+    }
+}
+
+/// 遍历方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// 正向：沿 `from_id == 当前节点` 出边。
+    Forward,
+    /// 反向：沿 `to_id == 当前节点` 入边。
+    Backward,
+}
+
+/// 空来源仓储：为 [`TraceQueryEngine::with_traces`] 提供占位端口。
+struct EmptyProvenance;
+
+impl ProvenanceRepository for EmptyProvenance {
+    fn record(&self, _provenance: &ProvenanceRecord) -> RepositoryResult<()> {
+        Ok(())
+    }
+    fn get(&self, _provenance_id: &str) -> RepositoryResult<Option<ProvenanceRecord>> {
+        Ok(None)
+    }
+    fn list_for_asset(
+        &self,
+        _asset_ref: &str,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ProvenanceRecord>> {
+        Ok(PageOf::empty(page))
+    }
+    fn chain_for_asset(
+        &self,
+        _asset_ref: &str,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ProvenanceRecord>> {
+        Ok(PageOf::empty(page))
+    }
+    fn check_completeness(&self, _asset_ref: &str) -> RepositoryResult<ProvenanceCompleteness> {
+        Ok(ProvenanceCompleteness::Untraced)
+    }
+}
+
 /// 追踪查询引擎（ARCH-011 §10.1 七种查询）。
 pub struct TraceQueryEngine {
-    traces: Box<dyn TraceRepository>,
-    provenance: Box<dyn ProvenanceRepository>,
+    traces: Arc<dyn TraceRepository>,
+    provenance: Arc<dyn ProvenanceRepository>,
 }
 
 impl TraceQueryEngine {
-    /// 构造查询引擎。
+    /// 构造查询引擎（持有 `Arc` 端口，与运行时装配同形）。
     pub fn new(
-        traces: Box<dyn TraceRepository>,
-        provenance: Box<dyn ProvenanceRepository>,
+        traces: Arc<dyn TraceRepository>,
+        provenance: Arc<dyn ProvenanceRepository>,
     ) -> Self {
         Self { traces, provenance }
+    }
+
+    /// 仅注入追踪仓储的构造：来源链查询（查询 4）将返回空，其余追踪查询可用。
+    ///
+    /// 适用于宿主只有 `TraceRepository` 端口、尚未装配 `ProvenanceRepository` 的场景
+    /// （如 B07 §3 示例工程回读）。
+    #[must_use]
+    pub fn with_traces(traces: Arc<dyn TraceRepository>) -> Self {
+        Self {
+            traces,
+            provenance: Arc::new(EmptyProvenance),
+        }
     }
 
     /// 查询 1：需求 → 模型（`DerivedFrom` / `RefinedFrom` 关系）。
@@ -379,6 +449,122 @@ impl TraceQueryEngine {
             relationships: edges,
             completeness_status: completeness,
             warnings: Vec::new(),
+        })
+    }
+
+    /// 有界、循环安全、可限项目作用域的可达闭包（B07 §3）。
+    ///
+    /// - **深度限界**：超过 `bounds.max_depth` 不再扩展，被截断的深度记入警告。
+    /// - **循环有界**：`visited` 集合保证有环图也能终止（自环/互环/长环）。
+    /// - **规模限界**：访问节点超过 `bounds.max_nodes` 即停止并警告。
+    /// - **项目/租户作用域**：`scope` 给定时，仅遍历落在集合内的节点；越界边
+    ///   记为警告而不计入关联资产，从而「跨项目/无来源」的边被识别而非伪造纳入。
+    pub fn trace_bounded(
+        &self,
+        root_ref: &str,
+        kinds: &[TraceKind],
+        direction: Direction,
+        bounds: TraceQueryBounds,
+        scope: Option<&BTreeSet<String>>,
+    ) -> Result<TraceQueryResult, String> {
+        let page = Page::first();
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        visited.insert(root_ref.to_string());
+        let mut related: BTreeSet<String> = BTreeSet::new();
+        let mut edges: Vec<TraceEdge> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        let mut queue: std::collections::VecDeque<(String, usize)> =
+            std::collections::VecDeque::new();
+        queue.push_back((root_ref.to_string(), 0));
+        let mut nodes_visited = 1usize;
+        let mut truncated_by_depth = false;
+
+        while let Some((current, depth)) = queue.pop_front() {
+            if depth >= bounds.max_depth {
+                truncated_by_depth = true;
+                continue;
+            }
+            for kind in kinds {
+                let result = match direction {
+                    Direction::Forward => self.traces.edges_from_with_status(
+                        &current,
+                        Some(*kind),
+                        Some(TraceRelationshipStatus::Active),
+                        page,
+                    ),
+                    Direction::Backward => self.traces.edges_to_with_status(
+                        &current,
+                        Some(*kind),
+                        Some(TraceRelationshipStatus::Active),
+                        page,
+                    ),
+                }
+                .map_err(|e| e.to_string())?;
+                for edge in result.items {
+                    let next = match direction {
+                        Direction::Forward => edge.to_id.clone(),
+                        Direction::Backward => edge.from_id.clone(),
+                    };
+                    // 项目作用域过滤：越界边记警告，不纳入、不继续扩展。
+                    if let Some(set) = scope
+                        && !set.contains(&next)
+                    {
+                        warnings.push(format!(
+                            "B07 §3: 边 {current} → {next} 越出项目作用域，未纳入追踪"
+                        ));
+                        continue;
+                    }
+                    // 循环有界：重复访问的节点跳过（记录边但不重复入队）。
+                    if visited.contains(&next) {
+                        edges.push(edge);
+                        related.insert(next);
+                        continue;
+                    }
+                    if nodes_visited >= bounds.max_nodes {
+                        warnings.push(format!(
+                            "B07 §3: 追踪遍历达节点上限 {}，结果被截断",
+                            bounds.max_nodes
+                        ));
+                        return Ok(TraceQueryResult {
+                            query_id: EntityId::now_v7().to_text(),
+                            root_asset_ref: root_ref.to_string(),
+                            related_assets: related.into_iter().collect(),
+                            relationships: edges,
+                            completeness_status: CompletenessStatus::Partial,
+                            warnings,
+                        });
+                    }
+                    visited.insert(next.clone());
+                    nodes_visited += 1;
+                    edges.push(edge);
+                    related.insert(next.clone());
+                    queue.push_back((next, depth + 1));
+                }
+            }
+        }
+
+        if truncated_by_depth {
+            warnings.push(format!(
+                "B07 §3: 追踪遍历达深度上限 {}，更深层未展开",
+                bounds.max_depth
+            ));
+        }
+
+        let completeness = if related.is_empty() {
+            CompletenessStatus::Missing
+        } else if !warnings.is_empty() {
+            CompletenessStatus::Partial
+        } else {
+            CompletenessStatus::Complete
+        };
+
+        Ok(TraceQueryResult {
+            query_id: EntityId::now_v7().to_text(),
+            root_asset_ref: root_ref.to_string(),
+            related_assets: related.into_iter().collect(),
+            relationships: edges,
+            completeness_status: completeness,
+            warnings,
         })
     }
 }

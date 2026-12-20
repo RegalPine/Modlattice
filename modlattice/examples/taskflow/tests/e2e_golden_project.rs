@@ -7,13 +7,20 @@
 use taskflow::e2e::GoldenProjectE2E;
 
 #[test]
-fn e2e_cannot_pass_without_real_verification_and_e18() {
+fn e2e_cannot_pass_without_real_verification() {
     let dir = tempfile::tempdir().unwrap();
     let mut e2e = GoldenProjectE2E::new(dir.path());
     let result = e2e.run();
+    // phase5 尚未接入真实 Worker Build/Test：整个 golden 验收必须判 false。
     assert!(!result.success, "未接线 Build/Test 不得通过验收");
     assert!(result.evidence_count < 18);
-    assert!(!dir.path().join("evidence/GP-E18.json").exists());
+    // 验证类证据（GP-E14~E16）必须缺席——不得用文件存在冒充 VERIFIED。
+    assert!(!dir.path().join("evidence/GP-E14.json").exists());
+    assert!(!dir.path().join("evidence/GP-E15.json").exists());
+    assert!(!dir.path().join("evidence/GP-E16.json").exists());
+    // §3 追踪与 §8 增量只消费 phase1→4 的真实资产、独立于 phase5，应已真实产出。
+    assert!(dir.path().join("evidence/GP-E17.json").exists());
+    assert!(dir.path().join("evidence/GP-E18.json").exists());
 }
 
 #[test]
@@ -80,20 +87,36 @@ fn e2e_evidence_files_written() {
 }
 
 #[test]
-fn e2e_failure_short_circuits_all_downstream_phases() {
+fn e2e_phase5_failure_does_not_suppress_independent_tail_stages() {
     let dir = tempfile::tempdir().unwrap();
     let mut e2e = GoldenProjectE2E::new(dir.path());
     let result = e2e.run();
 
-    let failed = result.phases.iter().position(|p| !p.success).unwrap();
-    assert_eq!(result.phases[failed].details["status"], "FAILED");
-    for phase in &result.phases[failed + 1..] {
-        assert!(!phase.success);
-        assert_eq!(phase.details["status"], "NOT_EXECUTED");
-        assert!(phase.evidence_ids.is_empty());
-    }
+    // phase5 未接真实 Worker Build/Test，必须诚实 FAILED（不得冒充 VERIFIED），验证证据缺席。
+    let phase5 = result
+        .phases
+        .iter()
+        .find(|p| p.phase == "phase5_verification")
+        .unwrap();
+    assert!(!phase5.success);
+    assert_eq!(phase5.details["status"], "FAILED");
+    assert!(phase5.evidence_ids.is_empty());
     assert!(!dir.path().join("evidence/GP-E16.json").exists());
-    assert!(!dir.path().join("evidence/GP-E17.json").exists());
+    // §3 追踪与 §8 增量只依赖 phase1→4 的真实资产，phase5 失败不得连带压制它们。
+    let trace = result
+        .phases
+        .iter()
+        .find(|p| p.phase == "traceability")
+        .unwrap();
+    let incremental = result
+        .phases
+        .iter()
+        .find(|p| p.phase == "incremental")
+        .unwrap();
+    assert!(trace.success, "phase5 失败不得压制 §3 追踪");
+    assert!(incremental.success, "phase5 失败不得压制 §8 增量");
+    // 但整体验收仍判失败——缺验证证据即不通过。
+    assert!(!result.success);
 }
 
 #[test]

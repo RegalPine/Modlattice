@@ -3,9 +3,11 @@
 //! `ProjectService` 提供 Project 创建、初始化、激活、归档、删除五个用例。
 //! 初始化失败时 Project 不标记为 ACTIVE（ARCH-010 §5.4 硬约束）。
 
+pub mod baseline;
 pub mod lifecycle;
 pub mod metadata;
 
+pub use baseline::{BaselineFreezeFailure, FreezeRequest, FrozenArtifact, ProjectBaseline};
 pub use lifecycle::{ProjectLifecycleStatus, TransitionError};
 pub use metadata::ProjectMetadata;
 

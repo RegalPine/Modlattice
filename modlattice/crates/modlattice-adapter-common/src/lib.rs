@@ -9,6 +9,8 @@
 //! - [`identity_context`]：从各协议身份入口构建可信 `ExecutionContext`。
 //! - [`request`]：统一能力请求模型，各协议外层 → `CapabilityRequest`。
 //! - [`result`]：统一能力结果模型，`CapabilityResult` → 各协议外层。
+//! - [`execution_bridge`]：中立同步有界预算／受理回执接口（四类预算 + 控制保留容量，
+//!   B08 §1／§3）；协议 crate 各自做 Tokio 包装，本层不引 async。
 //!
 //! ## 非职责
 //!
@@ -18,6 +20,7 @@
 
 pub mod error_mapping;
 pub mod error_response;
+pub mod execution_bridge;
 pub mod identity_context;
 pub mod request;
 pub mod result;

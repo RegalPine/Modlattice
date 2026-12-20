@@ -21,6 +21,9 @@ modlattice-capability = { path = "../modlattice-capability" }
 modlattice-application = { path = "../modlattice-application" }
 modlattice-security = { path = "../modlattice-security" }
 modlattice-traceability = { path = "../modlattice-traceability" }
+# B08 §1/§3：中立有界预算／回执接口（execution_bridge）由协议层与 runtime Dispatcher 共用，
+# 同一套四类预算语义不得各写一份。runtime 与 adapter-common 同属基础设施层，方向合法。
+modlattice-adapter-common = { path = "../modlattice-adapter-common" }
 # B06 §1/§3：Prototype Registry 与工程生成正式入口的能力侧薄适配（runtime→prototype/generation
 # 为 deps-check 已批准的共享装配边，见 ASSEMBLY_EDGES）。
 modlattice-prototype = { path = "../modlattice-prototype" }

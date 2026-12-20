@@ -19,7 +19,9 @@
 //!
 //! 阶段之间经 [`run_context::RunContext`] 传递资产坐标（来源／需求基线／各模型修订／
 //! 模型基线），而不是只传 `project_id` 后各阶段自造资产（完整 P0 收口 B04 第 6 条）。
-//! 增量演进（GP-E18）是同一编排的必需阶段；前置失败时不执行下游。
+//! 核心资产链（phase1→4）严格串联，任一未过即短路其全部下游；phase5／traceability／
+//! incremental 三个尾阶段只消费 phase1→4 的真实资产、彼此独立，故 phase5 对尚未接入的
+//! 真实 Worker Build/Test 诚实 fail-closed 时，仍不影响 §3 追踪与 §8 增量真实执行。
 
 #![allow(missing_docs)]
 
@@ -145,7 +147,6 @@ impl GoldenProjectE2E {
 
         self.evidence.begin_run();
         let mut phases = Vec::new();
-        let mut all_success = true;
         let stages: [(&str, PhaseRunner); 7] = [
             ("phase1_requirement", Self::run_phase1),
             ("phase2_modeling", Self::run_phase2),
@@ -155,8 +156,13 @@ impl GoldenProjectE2E {
             ("traceability", Self::collect_traceability),
             ("incremental", Self::run_incremental),
         ];
-        for (phase, execute) in stages {
-            if !all_success {
+        // 核心资产链 phase1→4 严格串联：任一未过即短路其全部下游（下游都消费这些真实资产）。
+        // 尾阶段 phase5 / traceability / incremental 只消费 phase1→4 落下的真实资产、彼此独立；
+        // phase5 对尚未接入的真实 Worker Build/Test 诚实 fail-closed，不得连带压制 §3 追踪与 §8 增量。
+        const CORE_CHAIN_LEN: usize = 4;
+        let mut core_ok = true;
+        for (phase, execute) in stages.into_iter().take(CORE_CHAIN_LEN) {
+            if !core_ok {
                 phases.push(PhaseResult {
                     phase: phase.into(),
                     success: false,
@@ -167,11 +173,11 @@ impl GoldenProjectE2E {
             }
             match execute(self) {
                 Ok(result) => {
-                    all_success = result.success;
+                    core_ok = result.success;
                     phases.push(result);
                 }
                 Err(error) => {
-                    all_success = false;
+                    core_ok = false;
                     phases.push(PhaseResult {
                         phase: phase.into(),
                         success: false,
@@ -181,10 +187,31 @@ impl GoldenProjectE2E {
                 }
             }
         }
+        for (phase, execute) in stages.into_iter().skip(CORE_CHAIN_LEN) {
+            if !core_ok {
+                phases.push(PhaseResult {
+                    phase: phase.into(),
+                    success: false,
+                    evidence_ids: vec![],
+                    details: serde_json::json!({"status": "NOT_EXECUTED", "reason": "核心资产链未通过"}),
+                });
+                continue;
+            }
+            match execute(self) {
+                Ok(result) => phases.push(result),
+                Err(error) => phases.push(PhaseResult {
+                    phase: phase.into(),
+                    success: false,
+                    evidence_ids: vec![],
+                    details: serde_json::json!({"status": "FAILED", "error": error.to_string()}),
+                }),
+            }
+        }
         let evidence_count = self.evidence.collected_count();
         let all_evidence_present =
             (1..=18).all(|index| self.evidence.has_evidence(&format!("GP-E{index:02}")));
         let asset_count = self.run.asset_count();
+        let all_stages_ok = phases.iter().all(|phase| phase.success);
 
         E2EResult {
             execution_id,
@@ -193,7 +220,7 @@ impl GoldenProjectE2E {
             phases,
             evidence_count,
             asset_count,
-            success: all_success && all_evidence_present,
+            success: all_stages_ok && all_evidence_present,
         }
     }
 
@@ -329,10 +356,26 @@ impl GoldenProjectE2E {
         })
     }
 
-    fn run_incremental(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let project_id = self.run.project_id.clone();
-        let execution_id = self.run.execution_id.clone();
-        let result = incremental::execute(&self.data_dir, &project_id, &execution_id)?;
+    /// 只跑增量演进（BASE-04 §12 十三步）：前置是 Phase 1/2 的真实资产与基线。
+    ///
+    /// 对外可见是为了让 B07 §8 验收测试能「跑到增量就停」并重开数据库回读旧数据是否
+    /// 全部保留，而不依赖 Phase 3~5 是否已接入真实 Worker Build/Test。
+    pub fn run_incremental(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
+        let Self {
+            host,
+            bootstrap_error,
+            run,
+            ..
+        } = self;
+        let Some(host) = host.as_ref() else {
+            return Err(std::io::Error::other(format!(
+                "核心宿主未装配，增量阶段无上游资产可消费：{}",
+                bootstrap_error.as_deref().unwrap_or("未知原因")
+            ))
+            .into());
+        };
+        let project_id = run.project_id.clone();
+        let result = incremental::execute(host, run)?;
         if result.incremental_evidence["all_steps_completed"] != true {
             return Err(std::io::Error::other("增量演进尚未完成，拒绝 GP-E18 成功证据").into());
         }
@@ -347,9 +390,21 @@ impl GoldenProjectE2E {
     }
 
     fn collect_traceability(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
-        let project_id = self.run.project_id.clone();
-        let execution_id = self.run.execution_id.clone();
-        let result = traceability::execute(&self.data_dir, &project_id, &execution_id)?;
+        let Self {
+            host,
+            bootstrap_error,
+            run,
+            ..
+        } = self;
+        let Some(host) = host.as_ref() else {
+            return Err(std::io::Error::other(format!(
+                "核心宿主未装配，追踪阶段无仓储可查：{}",
+                bootstrap_error.as_deref().unwrap_or("未知原因")
+            ))
+            .into());
+        };
+        let project_id = run.project_id.clone();
+        let result = traceability::execute(host, run)?;
         self.evidence
             .collect("GP-E17", &project_id, &result.traceability_report)?;
         Ok(PhaseResult {

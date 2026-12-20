@@ -7,4 +7,6 @@ pub mod recovery;
 pub mod writer;
 
 pub use recovery::{RecoveryAssessment, RecoveryManager, RestoreSafety, WorkspaceRecoveryStatus};
-pub use writer::{JournalEntry, JournalExecutionStatus, JournalOperationType, WorkspaceJournal};
+pub use writer::{
+    JournalEntry, JournalExecutionStatus, JournalOperationType, JournalReadReport, WorkspaceJournal,
+};

@@ -115,6 +115,16 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0011_prototype_and_mapping",
         sql: include_str!("../migrations/0011_prototype_and_mapping.sql"),
     },
+    Migration {
+        version: 12,
+        name: "0012_project_baseline_freeze",
+        sql: include_str!("../migrations/0012_project_baseline_freeze.sql"),
+    },
+    Migration {
+        version: 13,
+        name: "0013_durable_dispatch",
+        sql: include_str!("../migrations/0013_durable_dispatch.sql"),
+    },
 ];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。
@@ -393,6 +403,8 @@ mod tests {
             "prototype_versions",
             "prototype_mappings",
             "model_mappings",
+            // B08 持久派发队列。
+            "dispatch_queue",
         ] {
             assert!(
                 names.iter().any(|n| n == expected),

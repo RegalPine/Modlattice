@@ -128,6 +128,34 @@ impl ArtifactRegistry {
         Some(())
     }
 
+    /// 同步 Artifact 的路径元数据（B07 §2：改名后元数据跟随）。
+    ///
+    /// 身份 `artifact_id` 不依赖路径，故改名只换 `relative_path` 与路径索引，
+    /// 保留同一身份。目标路径已被其他 Artifact 占用时拒绝（不制造悬空覆盖）。
+    pub fn rename(&mut self, artifact_id: &ArtifactId, new_relative_path: &str) -> bool {
+        let Some(record) = self.by_id.get_mut(artifact_id) else {
+            return false;
+        };
+        let old_path = record.relative_path.clone();
+        if old_path == new_relative_path {
+            return true;
+        }
+        // 目标路径若已被别的 Artifact 登记 → 拒绝，避免覆盖他人索引。
+        if self
+            .by_path
+            .get(new_relative_path)
+            .is_some_and(|existing| existing != artifact_id)
+        {
+            return false;
+        }
+        self.by_path.remove(&old_path);
+        self.by_path
+            .insert(new_relative_path.to_string(), *artifact_id);
+        record.relative_path = new_relative_path.to_string();
+        record.updated_at = Timestamp::now_utc();
+        true
+    }
+
     /// 检测用户修改：上次生成哈希与当前观测哈希不一致。
     pub fn has_user_modification(&self, artifact_id: &ArtifactId) -> bool {
         if let Some(record) = self.by_id.get(artifact_id) {

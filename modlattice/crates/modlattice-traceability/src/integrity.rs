@@ -2,6 +2,8 @@
 //!
 //! 检查：悬挂引用 / 孤立关系 / 缺失来源 / Agent Proposed 未确认关系标记。
 
+use std::sync::Arc;
+
 use modlattice_repository::{
     Page, TraceKind, TraceOrigin, TraceRelationshipStatus, TraceRepository,
 };
@@ -57,12 +59,12 @@ pub struct IntegrityIssue {
 
 /// 追踪完整性检查器（ARCH-011 §12.3 / §14）。
 pub struct TraceIntegrityChecker {
-    traces: Box<dyn TraceRepository>,
+    traces: Arc<dyn TraceRepository>,
 }
 
 impl TraceIntegrityChecker {
     /// 构造检查器。
-    pub fn new(traces: Box<dyn TraceRepository>) -> Self {
+    pub fn new(traces: Arc<dyn TraceRepository>) -> Self {
         Self { traces }
     }
 

@@ -123,6 +123,9 @@ pub enum AttributionStatus {
 }
 
 /// 工作区变化记录（ARCH-010 §8.2）。
+///
+/// `path` 是变化的**明确目标路径字段**：调用方不得从 `change_id` 后缀反推
+/// （B07 §1）。重命名时 `path` 为新路径，`renamed_from` 为旧路径。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceChange {
     /// 变化 ID。
@@ -131,6 +134,10 @@ pub struct WorkspaceChange {
     pub project_id: ProjectId,
     /// 所属 Workspace。
     pub workspace_id: WorkspaceId,
+    /// 变化的目标相对路径（明确字段，非后缀推断）。
+    pub path: String,
+    /// 重命名来源路径：仅当 `change_type == RenameCandidate` 时为 `Some`。
+    pub renamed_from: Option<String>,
     /// Artifact ID。
     pub artifact_id: Option<String>,
     /// 变化类型。
@@ -167,6 +174,8 @@ impl WorkspaceChangeDetector {
                     change_id: format!("chg-{}", modlattice_kernel::EntityId::now_v7()),
                     project_id,
                     workspace_id,
+                    path: entry.relative_path.clone(),
+                    renamed_from: entry.renamed_from.clone(),
                     artifact_id: None,
                     change_type: entry.change_type,
                     previous_hash: entry.previous_hash,

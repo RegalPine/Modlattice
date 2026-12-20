@@ -20,6 +20,7 @@
 
 pub mod backup_store;
 pub mod content;
+pub mod dispatch_store;
 pub mod execution_store;
 pub mod generation_store;
 pub mod journal_store;

@@ -135,10 +135,12 @@ impl WorkspaceJournal {
     }
 
     /// 记录操作完成。
+    ///
+    /// B07 §4：主记录用**同一 `operation_id`** 串联 Started/Completed/Failed，
+    /// 靠 `execution_status` 区分阶段；不再写 `{id}-complete` 后缀（旧后缀仅兼容读取）。
     pub fn record_complete(&mut self, operation_id: &str) -> Result<(), std::io::Error> {
-        self.op_counter += 1;
         let entry = JournalEntry {
-            operation_id: format!("{operation_id}-complete"),
+            operation_id: operation_id.to_string(),
             project_id: self.project_id,
             workspace_id: self.workspace_id,
             operation_type: JournalOperationType::SyncComplete,
@@ -154,14 +156,16 @@ impl WorkspaceJournal {
     }
 
     /// 记录操作失败。
+    ///
+    /// 同 [`WorkspaceJournal::record_complete`]：复用同一 `operation_id`，以
+    /// `execution_status = Failed` 串联（B07 §4）。
     pub fn record_failure(
         &mut self,
         operation_id: &str,
         _reason: &str,
     ) -> Result<(), std::io::Error> {
-        self.op_counter += 1;
         let entry = JournalEntry {
-            operation_id: format!("{operation_id}-failed"),
+            operation_id: operation_id.to_string(),
             project_id: self.project_id,
             workspace_id: self.workspace_id,
             operation_type: JournalOperationType::SyncComplete,
@@ -191,35 +195,62 @@ impl WorkspaceJournal {
 
     /// 读取所有 Journal 条目。
     pub fn read_entries(path: &Path) -> Result<Vec<JournalEntry>, std::io::Error> {
+        Ok(Self::read_with_report(path)?.entries)
+    }
+
+    /// 带诊断地读取 Journal：区分**末尾撕裂行**（崩溃截断，可诊断）与
+    /// **中部坏行**（完整性问题，不应静默丢弃）（B07 §4）。
+    pub fn read_with_report(path: &Path) -> Result<JournalReadReport, std::io::Error> {
         if !path.exists() {
-            return Ok(Vec::new());
+            return Ok(JournalReadReport::default());
         }
 
         let content = std::fs::read_to_string(path)?;
-        let mut entries = Vec::new();
+        // 收集非空行的 (索引, 文本)。
+        let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+        let last_index = lines.len().saturating_sub(1);
 
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            match serde_json::from_str::<JournalEntry>(line) {
+        let mut entries = Vec::new();
+        let mut torn_tail = 0usize;
+        let mut corrupt_middle = 0usize;
+
+        for (idx, line) in lines.iter().enumerate() {
+            match serde_json::from_str::<JournalEntry>(line.trim()) {
                 Ok(entry) => entries.push(entry),
                 Err(_) => {
-                    // 撕裂行：容忍截断（ADR-009 已验证机制）。
-                    // 跳过该行，不污染后续记录。
-                    continue;
+                    // 仅末尾（最后一个物理行）的不可解析视为崩溃撕裂尾部；
+                    // 中部坏行意味着日志完整性受损。
+                    if idx == last_index {
+                        torn_tail += 1;
+                    } else {
+                        corrupt_middle += 1;
+                    }
                 }
             }
         }
 
-        Ok(entries)
+        Ok(JournalReadReport {
+            entries,
+            torn_tail,
+            corrupt_middle,
+        })
     }
 
     /// 获取 Journal 文件路径。
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// [`WorkspaceJournal::read_with_report`] 的诊断结果（B07 §4）。
+#[derive(Debug, Clone, Default)]
+pub struct JournalReadReport {
+    /// 成功解析的条目。
+    pub entries: Vec<JournalEntry>,
+    /// 末尾撕裂行数（崩溃截断，可诊断）。
+    pub torn_tail: usize,
+    /// 中部坏行数（完整性问题）。
+    pub corrupt_middle: usize,
 }
 
 #[cfg(test)]

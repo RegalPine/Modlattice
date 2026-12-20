@@ -33,8 +33,10 @@ pub struct RecoveryAssessment {
     pub status: WorkspaceRecoveryStatus,
     /// 未闭合的操作数。
     pub unclosed_operations: usize,
-    /// 撕裂行数。
+    /// 末尾撕裂行数（崩溃截断）。
     pub torn_lines: usize,
+    /// 中部坏行数（日志完整性受损，B07 §4）。
+    pub corrupt_middle_lines: usize,
     /// 诊断信息。
     pub diagnostics: Vec<String>,
 }
@@ -50,64 +52,59 @@ impl RecoveryManager {
     /// - 存在撕裂行 → NEEDS_RECOVERY
     /// - 以上均无 → Healthy
     pub fn assess(journal_path: &Path) -> RecoveryAssessment {
-        let entries = match WorkspaceJournal::read_entries(journal_path) {
-            Ok(e) => e,
+        let report = match WorkspaceJournal::read_with_report(journal_path) {
+            Ok(r) => r,
             Err(_) => {
                 return RecoveryAssessment {
                     status: WorkspaceRecoveryStatus::NeedsRecovery,
                     unclosed_operations: 0,
                     torn_lines: 0,
+                    corrupt_middle_lines: 0,
                     diagnostics: vec!["无法读取 Journal 文件".into()],
                 };
             }
         };
+        let entries = &report.entries;
 
-        // 统计撕裂行：读取原始文件行数与解析成功行数之差。
-        let raw_line_count = if journal_path.exists() {
-            std::fs::read_to_string(journal_path)
-                .map(|c| c.lines().filter(|l| !l.trim().is_empty()).count())
-                .unwrap_or(0)
-        } else {
-            0
-        };
-        let torn_lines = raw_line_count.saturating_sub(entries.len());
+        // 末尾撕裂行（崩溃截断）与中部坏行（完整性问题）分别计数（B07 §4）。
+        let torn_lines = report.torn_tail;
+        let corrupt_middle = report.corrupt_middle;
 
-        // 统计未闭合操作。
-        let started_ops: Vec<&str> = entries
-            .iter()
-            .filter(|e| e.execution_status == JournalExecutionStatus::Started)
-            .map(|e| e.operation_id.as_str())
-            .collect();
+        // 闭合集合：新形式（同一 operation_id 的 Completed/Failed）+ 旧后缀形式兼容。
+        let mut closed: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for entry in entries {
+            if entry.execution_status == JournalExecutionStatus::Completed
+                || entry.execution_status == JournalExecutionStatus::Failed
+            {
+                closed.insert(Self::base_operation_id(&entry.operation_id));
+            }
+        }
 
-        let completed_ops: Vec<String> = entries
-            .iter()
-            .filter(|e| {
-                e.execution_status == JournalExecutionStatus::Completed
-                    || e.execution_status == JournalExecutionStatus::Failed
-            })
-            .map(|e| e.operation_id.clone())
-            .collect();
+        // 未闭合：Started 且其 base operation_id 不在闭合集合中。
+        let mut unclosed_count = 0usize;
+        for entry in entries {
+            if entry.execution_status == JournalExecutionStatus::Started
+                && !closed.contains(&entry.operation_id)
+            {
+                unclosed_count += 1;
+            }
+        }
 
-        let unclosed: Vec<&&str> = started_ops
-            .iter()
-            .filter(|op_id| {
-                let complete_id = format!("{}-complete", op_id);
-                let failed_id = format!("{}-failed", op_id);
-                !completed_ops.contains(&complete_id) && !completed_ops.contains(&failed_id)
-            })
-            .collect();
-
-        let unclosed_count = unclosed.len();
-        let needs_recovery = unclosed_count > 0 || torn_lines > 0;
+        let needs_recovery = unclosed_count > 0 || torn_lines > 0 || corrupt_middle > 0;
 
         let mut diagnostics = Vec::new();
         if unclosed_count > 0 {
             diagnostics.push(format!(
-                "{unclosed_count} 个操作未闭合（Started 但无 Complete/Failed）"
+                "{unclosed_count} 个操作未闭合（Started 但无同 operation_id 的 Completed/Failed）"
             ));
         }
         if torn_lines > 0 {
-            diagnostics.push(format!("{torn_lines} 行撕裂（Journal 被截断）"));
+            diagnostics.push(format!("{torn_lines} 行末尾撕裂（Journal 被截断）"));
+        }
+        if corrupt_middle > 0 {
+            diagnostics.push(format!(
+                "{corrupt_middle} 行中部损坏（非截断，视为完整性问题）"
+            ));
         }
 
         RecoveryAssessment {
@@ -118,8 +115,20 @@ impl RecoveryManager {
             },
             unclosed_operations: unclosed_count,
             torn_lines,
+            corrupt_middle_lines: corrupt_middle,
             diagnostics,
         }
+    }
+
+    /// 从 operation_id 提取基础 ID：剥离旧 `-complete`/`-failed` 后缀（仅供旧形式兼容读取）。
+    fn base_operation_id(operation_id: &str) -> String {
+        if let Some(stripped) = operation_id.strip_suffix("-complete") {
+            return stripped.to_string();
+        }
+        if let Some(stripped) = operation_id.strip_suffix("-failed") {
+            return stripped.to_string();
+        }
+        operation_id.to_string()
     }
 
     /// 判断是否应阻断破坏性操作。

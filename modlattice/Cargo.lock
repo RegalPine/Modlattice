@@ -1485,6 +1485,7 @@ dependencies = [
 name = "modlattice-runtime"
 version = "0.1.0"
 dependencies = [
+ "modlattice-adapter-common",
  "modlattice-application",
  "modlattice-capability",
  "modlattice-generation",

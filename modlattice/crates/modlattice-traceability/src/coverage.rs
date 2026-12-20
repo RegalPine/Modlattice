@@ -3,6 +3,8 @@
 //! 五级覆盖状态：UNMAPPED / MODELED / IMPLEMENTED / TESTED / VERIFIED。
 //! 防虚假覆盖断言：只有测试定义无执行记录 ≠ VERIFIED。
 
+use std::sync::Arc;
+
 use modlattice_repository::{Page, TraceKind, TraceRelationshipStatus, TraceRepository};
 use serde::{Deserialize, Serialize};
 
@@ -80,12 +82,12 @@ pub struct CoverageEvidence {
 
 /// 覆盖分析器（ARCH-011 §12）。
 pub struct CoverageAnalyzer {
-    traces: Box<dyn TraceRepository>,
+    traces: Arc<dyn TraceRepository>,
 }
 
 impl CoverageAnalyzer {
     /// 构造分析器。
-    pub fn new(traces: Box<dyn TraceRepository>) -> Self {
+    pub fn new(traces: Arc<dyn TraceRepository>) -> Self {
         Self { traces }
     }
 
@@ -215,6 +217,74 @@ impl CoverageAnalyzer {
             warnings,
         })
     }
+
+    /// 项目级真实覆盖率（B07 §3：覆盖率由真实边与分母计算，不伪造需求）。
+    ///
+    /// - `requirement_refs` 是**真实需求集合**（分母），逐条用仓储回查覆盖状态；
+    /// - `infrastructure_refs` 是无需求来源的基础设施文件，单独分类计入
+    ///   `infrastructure_unsourced`，**不计入需求分母也不伪造为其覆盖**；
+    /// - 覆盖率 = 覆盖（≥MODELED）需求数 / 需求总数，来自真实边而非硬编码。
+    pub fn analyze_project(
+        &self,
+        requirement_refs: &[String],
+        infrastructure_refs: &[String],
+    ) -> Result<ProjectCoverage, String> {
+        let mut requirements = Vec::with_capacity(requirement_refs.len());
+        let mut covered = 0usize;
+        for req in requirement_refs {
+            let analysis = self.analyze(req)?;
+            if analysis.status != CoverageStatus::Unmapped {
+                covered += 1;
+            }
+            requirements.push(RequirementCoverage {
+                requirement_ref: req.clone(),
+                status: analysis.status,
+            });
+        }
+        // 基础设施文件：按定义即无需求来源，直接分类（不查追造边，
+        // 因它们不是可追踪的 UUID 资产），**不进需求分母也不伪造覆盖**。
+        let infrastructure_unsourced: Vec<String> = infrastructure_refs.to_vec();
+        let total = requirement_refs.len();
+        let rate = if total == 0 {
+            0.0
+        } else {
+            (covered as f64 / total as f64) * 100.0
+        };
+        Ok(ProjectCoverage {
+            total_requirements: total,
+            covered,
+            uncovered: total - covered,
+            coverage_rate_percent: rate,
+            requirements,
+            infrastructure_unsourced,
+        })
+    }
+}
+
+/// 单条需求的覆盖快照。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequirementCoverage {
+    /// 需求引用。
+    pub requirement_ref: String,
+    /// 覆盖状态。
+    pub status: CoverageStatus,
+}
+
+/// 项目级覆盖率结果（B07 §3）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectCoverage {
+    /// 真实需求总数（分母）。
+    pub total_requirements: usize,
+    /// 已覆盖（≥MODELED）需求数。
+    pub covered: usize,
+    /// 未覆盖需求数。
+    pub uncovered: usize,
+    /// 覆盖率百分比（0~100，由真实边计算）。
+    pub coverage_rate_percent: f64,
+    /// 逐需求覆盖明细。
+    pub requirements: Vec<RequirementCoverage>,
+    /// 无需求来源的基础设施文件（单独分类，不进分母）。
+    pub infrastructure_unsourced: Vec<String>,
 }
 
 #[cfg(test)]

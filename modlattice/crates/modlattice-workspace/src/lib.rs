@@ -55,18 +55,22 @@ pub use journal::{
     JournalEntry, JournalExecutionStatus, JournalOperationType, RecoveryAssessment,
     RecoveryManager, RestoreSafety, WorkspaceJournal, WorkspaceRecoveryStatus,
 };
-pub use project::{ProjectLifecycleStatus, ProjectMetadata, ProjectService, TransitionError};
+pub use project::{
+    BaselineFreezeFailure, FreezeRequest, FrozenArtifact, ProjectBaseline, ProjectLifecycleStatus,
+    ProjectMetadata, ProjectService, TransitionError,
+};
 pub use scanner::{ContentHasher, FileScanner, ScanResult, ScannedFile};
 pub use snapshot::{
     ChangeType, DiffAnalyzer, DiffEntry, DiffResult, SnapshotFile, SnapshotManager, SnapshotType,
     WorkspaceSnapshot,
 };
 pub use sync::{
-    AttributionStatus, ChangeRequest, ChangeRequestStatus, ChangeSource, ConflictResolver,
-    ConflictType, ImpactAnalyzer, ImpactDirection, ImpactItem, ImpactLevel, ImpactReport,
-    ResolutionStatus, ResolutionStrategy, SyncConflict, SyncConflictDetector, SyncOperation,
-    SyncOperationType, SyncPlanBuilder, SynchronizationContext, SynchronizationEngine,
-    SynchronizationPlan, WorkspaceChange, WorkspaceChangeDetector,
+    ArtifactMetadataSyncReport, AttributionStatus, ChangeRequest, ChangeRequestStatus,
+    ChangeSource, ConflictResolver, ConflictType, ImpactAnalyzer, ImpactDirection, ImpactItem,
+    ImpactLevel, ImpactReport, ResolutionGrant, ResolutionOutcome, ResolutionStatus,
+    ResolutionStrategy, SyncConflict, SyncConflictDetector, SyncOperation, SyncOperationType,
+    SyncPlanBuilder, SynchronizationContext, SynchronizationEngine, SynchronizationPlan,
+    WorkspaceChange, WorkspaceChangeDetector,
 };
 pub use workspace::{
     AccessPolicy, FileOperationResult, WorkspaceDescriptor, WorkspaceManager, WorkspaceRoot,
