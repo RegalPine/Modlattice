@@ -16,6 +16,8 @@
 //! - `gateway`：MCP Gateway 主入口——七步组件链装配点（ARCH-007 §6.1）。
 //! - `workflow`：工作流适配器——外部 Agent 发现与操作工作流（ARCH-007 §5.1~§5.2）。
 //! - `approval`：人工确认节点——工作流审批门控（ARCH-007 §5.3）。
+//! - `prompt`：MCP Prompts——工作流引导提示词（ARCH-014 §6.5）。
+//! - `generation_guard`：工程生成前置条件守卫——9 项检查（ARCH-014 §6.7）。
 //!
 //! ## 非职责
 //!
@@ -37,7 +39,9 @@ pub mod authorization;
 pub mod bridge;
 pub mod error;
 pub mod gateway;
+pub mod generation_guard;
 pub mod identity;
+pub mod prompt;
 pub mod protocol;
 pub mod record;
 pub mod resource;
@@ -52,7 +56,9 @@ pub const CRATE_NAME: &str = "modlattice-mcp";
 pub use approval::{ApprovalDecision, ApprovalGate, ApprovalItem, ApprovalRequest, ApprovalStatus};
 pub use error::{McpErrorMapping, to_json_rpc_error};
 pub use gateway::McpGateway;
+pub use generation_guard::{GenerationGuardResult, GuardCheck, run_generation_guards};
 pub use identity::{McpIdentityContext, McpIdentityResolver};
+pub use prompt::{PromptCatalog, PromptDefinition};
 pub use record::{ExecutionRecordBuilder, McpToolCallRecord};
 pub use resource::ResourceCatalog;
 pub use tool::{ToolRegistry, ToolResolver};

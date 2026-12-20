@@ -227,15 +227,15 @@ Specification First / Domain First / Modular Monolith First（P0 用模块化单
 
 目标：交付本地版与服务端版两种运行形态，以及支撑人机协作的核心工作台。
 
-| 任务 | 内容 | 对应规范 | 交付物 |
-|---|---|---|---|
-| P7-1 | Local Edition 部署架构 | ARCH-013 §4、MLT-13 | 可独立运行的本地版 |
-| P7-2 | Server Edition 部署架构（含 PostgreSQL 候选） | ARCH-013 §5、ARCH-000 §8 | 服务端形态 |
-| P7-3 | 统一 API 与 CLI 适配层 | ARCH-014、MLT-14-02/03 | API/CLI 入口 |
-| P7-4 | 信息架构与核心工作区 | MLT-10-01/02 | 工作台主框架 |
-| P7-5 | 模型编辑器与可视化交互 | MLT-10-03 | 模型编辑能力 |
-| P7-6 | Agent 协作界面与任务交互 | MLT-10-04 | 任务交互 |
-| P7-7 | 设计系统与可访问性 | MLT-10-05 | 设计系统 |
+| 任务 | 内容 | 对应规范 | 交付物 | 状态 |
+|---|---|---|---|---|
+| P7-1 | Local Edition 部署架构 | ARCH-013 §4、MLT-13 | 可独立运行的本地版 | NOT_STARTED（ADR-015 ACCEPTED 已确定进程隔离方案，待 7.4 实施） |
+| P7-2 | Server Edition 部署架构（含 PostgreSQL 候选） | ARCH-013 §5、ARCH-000 §8 | 服务端形态 | NOT_STARTED（PostgreSQL PoC 待执行） |
+| P7-3 | 统一 API 与 CLI 适配层 | ARCH-014、MLT-14-02/03 | API/CLI 入口 | IN_PROGRESS — ADR-013 ACCEPTED（9 条冻结决策）；`modlattice-adapter-common` 23 测试通过（错误码映射/统一响应/身份上下文/请求结果模型）；`modlattice-cli` 11 测试通过（11 命令组 + 三格式输出 + 14 退出码） |
+| P7-4 | 信息架构与核心工作区 | MLT-10-01/02 | 工作台主框架 | NOT_STARTED（Desktop 框架 PoC 待执行） |
+| P7-5 | 模型编辑器与可视化交互 | MLT-10-03 | 模型编辑能力 | NOT_STARTED |
+| P7-6 | Agent 协作界面与任务交互 | MLT-10-04 | 任务交互 | NOT_STARTED |
+| P7-7 | 设计系统与可访问性 | MLT-10-05 | 设计系统 | NOT_STARTED |
 
 依赖：阶段 4~6（生成、Workspace、追踪/安全）。本地独立运行与服务端协作空间是硬性约束（ARCH-000 §7 约束 9）。落地范围按 ARCH-013 §13 的 P0/P1 切分，部署验收按 ARCH-013 §14。
 

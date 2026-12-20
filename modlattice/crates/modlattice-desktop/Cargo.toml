@@ -1,0 +1,12 @@
+[package]
+name = "modlattice-desktop"
+description = "Desktop 工作台骨架（MLT-10-01~05）：设计系统 Token + 导航框架 + 页面模板"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

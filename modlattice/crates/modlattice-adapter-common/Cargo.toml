@@ -1,0 +1,14 @@
+[package]
+name = "modlattice-adapter-common"
+description = "三契约（REST/CLI/MCP）共享适配基础设施（MLT-ARCH-014）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-capability = { path = "../modlattice-capability" }
+serde = { workspace = true }
+serde_json = { workspace = true }

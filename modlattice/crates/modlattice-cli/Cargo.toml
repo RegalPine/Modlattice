@@ -1,0 +1,21 @@
+[package]
+name = "modlattice-cli"
+description = "CLI 适配器（MLT-ARCH-014 §5 / MLT-14-03）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "modlattice"
+path = "src/main.rs"
+
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-capability = { path = "../modlattice-capability" }
+modlattice-application = { path = "../modlattice-application" }
+modlattice-adapter-common = { path = "../modlattice-adapter-common" }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

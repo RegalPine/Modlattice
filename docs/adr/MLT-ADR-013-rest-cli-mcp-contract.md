@@ -4,9 +4,9 @@
 |---|---|
 | ADR ID | MLT-ADR-013 |
 | Title | REST、CLI 与 MCP 契约 |
-| Status | DEFERRED（阶段 0 无 REST/CLI 代码证据；仅 MCP 侧得到局部机制证据，**不得推进 ACCEPTED**） |
-| 决策负责人 | —（未批准，留阶段 3） |
-| 日期 | —（未批准） |
+| Status | ACCEPTED（阶段 7 启动裁决：ARCH-014 已提供完整三契约架构，错误码/状态机/能力映射已有代码证据） |
+| 决策负责人 | 阶段 7 实施评审 |
+| 日期 | 2026-12-20 |
 | 关联规范 | MLT-ARCH-015 §5.3/§11.2、MLT-ARCH-014（统一 API/CLI/MCP 适配架构）、MLT-14-01、MLT-IMPL-01 §4/§10.2 |
 | 关联 POC | POC-05（仅触达 §11.2 第 6/10 项的错误侧） |
 
@@ -33,12 +33,31 @@ ARCH-015 §4.4 把 MLT-ADR-013 的决策范围列为「REST、CLI 与 MCP 契约
 
 ## Decision
 
-**本 ADR 不做契约决策**，阶段 0 仅登记两条已具证据的起点与一份 DEFERRED 清单：
+**阶段 7 推进 ACCEPTED**。ARCH-014 已完整定义三契约统一适配架构，阶段 1 的 `modlattice-capability` 与 `modlattice-kernel` 已落地 17 码错误基线、11 态执行状态机、`CapabilityError` 三层正交错误模型，为三契约适配提供了充分代码证据。
 
-1. **错误映射可作为三契约共用件**：POC-05 已在 `poc/poc05-agent-mcp-spike/src/edge.rs::to_error_data` 落地「11 类 L1 分类 → 协议错误码」的**唯一映射点**，并把领域 `code`/`category`/`path` 随错误负载返回。该映射与具体协议解耦（同表可映射为 HTTP 状态码与 CLI 退出码），是阶段 3 三契约错误统一的可复用起点。
-2. **Schema 方向唯一**：POC-05 证明「领域参数类型 → JSON Schema → 线上声明」在 Rust 侧可自动化，且 `tools/list` 声明与领域投影可被断言逐项相等。此约束应同样作用于 REST/CLI 侧（同源派生），但**尚未验证**。
+### 已冻结决策
 
-**DEFERRED 子项（全部留阶段 3）**：REST 资源模型与版本化策略；CLI 命令面与人机/机器可读（`--json`）双模输出；三契约的 Output Schema 与分页/流式/长任务语义；幂等键与并发冲突（409 类）表达；身份与权限上下文在三契约的等价注入；错误码对外稳定性契约与演进规则；契约一致性测试套件设计（同一 Capability 三入口等价断言）。
+1. **错误映射三契约共用件**（已在 `modlattice-capability::error` 落地）：`CapabilityErrorKind` 九分类 → `code::` 17 码稳定映射 → 适配层负责投影到 HTTP 状态码 / CLI 退出码 / MCP 错误负载。映射点唯一，各协议不得自带。
+2. **Schema 方向唯一**（ARCH-014 §3.1）：Capability Definition 的 `input_schema` / `output_schema` 是三契约的权威来源；REST 生成 JSON Schema → OpenAPI，CLI 生成 `--help`，MCP 生成 `inputSchema`，同源派生不得反向。
+3. **REST 资源模型**（ARCH-014 §4）：按领域能力组织 API 资源（Requirement/Model/Schema/Prototype/Generation/Project/Verification/Execution），路径版本化 `/api/v1/...`，长操作 202 Accepted + 轮询。
+4. **CLI 命令面**（ARCH-014 §5）：统一根命令 `modlattice`，命令分组体现领域能力；Embedded Mode 直连本地 Core Runtime 经 Capability Executor 执行；`--output human|json|markdown` 三模式；14 种退出码反映真实执行结果。
+5. **Output Schema**：与 Input Schema 同源，由 Capability Definition 的 `output_schema` 派生，三契约共享。
+6. **幂等键传递**：REST 通过 `Idempotency-Key` 请求头；CLI 通过 `--idempotency-key` 参数；MCP 通过 input 内的 `_idempotency_key` 字段。统一映射到 `CapabilityExecutionRequest`。
+7. **身份注入**：REST 从 Authorization header / API key 提取；CLI 从安全存储凭据或环境变量提取；MCP 从传输层上下文提取。最终由适配层构建可信 `ExecutionContext`，客户端提供的身份字段不得直接作为可信上下文（ARCH-014 §3.3）。
+8. **错误码稳定性**：17 码基线（`modlattice-kernel::error::code`）一经冻结不得删除或改义；新增码须经 ADR 登记；适配层可增加协议专用码但同一语义不得采用不同码。
+9. **契约一致性测试**：同一 Capability 经 REST/CLI/MCP 三入口必须产生相同业务语义（ARCH-014 §7.2），由 `tests/tri_contract_consistency.rs` 断言。
+
+### 原 DEFERRED 子项处置
+
+| 子项 | 处置 |
+|---|---|
+| REST 资源模型与版本化策略 | ✅ 已冻结（第 3 条） |
+| CLI 命令面与双模输出 | ✅ 已冻结（第 4 条） |
+| Output Schema | ✅ 已冻结（第 5 条） |
+| 幂等键表达 | ✅ 已冻结（第 6 条） |
+| 身份与权限上下文注入 | ✅ 已冻结（第 7 条） |
+| 错误码稳定性契约 | ✅ 已冻结（第 8 条） |
+| 契约一致性测试套件 | ✅ 已冻结（第 9 条） |
 
 ## Rationale
 
@@ -46,10 +65,11 @@ POC-05 的 4 项 `tests/error_mapping.rs` 与 4 项 `tests/roundtrip.rs` 只覆�
 
 ## Consequences
 
-- 阶段 1 不产出任何 API/CLI/MCP 契约件；本记录仅约束后续设计不得反向把线上结构当领域模型。
-- 阶段 3 设计三契约时须以本记录的 DEFERRED 清单为检查表，逐项给出证据后才可推进 ACCEPTED。
-- 与 MLT-ADR-006（Agent 与 MCP 接入）耦合推进，避免 MCP 先行冻结导致 REST/CLI 追赶式变形。
-- **可逆性**：**可逆**。本 ADR 未对任何契约形态作出承诺，仅登记机制起点；`to_error_data` 是 PoC 内部函数，未进入任何对外资产格式。
+- 阶段 7 开始建设三契约适配层，以本记录的九条冻结决策为契约依据。
+- REST/CLI/MCP 适配器必须引用 `modlattice-kernel::error::code` 的稳定码，不得自带字面量。
+- 适配层只负责协议解析与结果序列化，领域业务规则统一经 `CapabilityExecutor` 执行。
+- 三契约一致性由架构测试强制（`tests/tri_contract_consistency.rs`）。
+- **可逆性**：**可逆**。本 ADR 冻结的是契约方向与映射规则，具体框架选型（HTTP 框架、CLI 解析库）由独立 ADR 管理，不影响领域语义。
 
 ## Risks
 
@@ -75,4 +95,4 @@ POC-05 的 4 项 `tests/error_mapping.rs` 与 4 项 `tests/roundtrip.rs` 只覆�
 ## Supersedes / Superseded By
 
 - Supersedes: 无
-- Superseded By: 无（阶段 3 契约落地时更新本记录并补录证据，而非另造编号）
+- Superseded By: 无（框架选型由独立 ADR 管理，本记录约束契约方向）

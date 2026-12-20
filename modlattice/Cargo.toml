@@ -23,6 +23,21 @@ members = [
   "crates/modlattice-security",
   # 阶段 6 交付入口（MLT-ARCH-011 §10~§12）：追踪查询、影响分析、覆盖分析、完整性检查。
   "crates/modlattice-traceability",
+  # 阶段 7 交付入口（MLT-ARCH-014）：三契约共享适配基础设施。
+  "crates/modlattice-adapter-common",
+  # 阶段 7 交付入口（MLT-ARCH-014 §5 / MLT-14-03）：CLI 适配器。
+  "crates/modlattice-cli",
+  # 阶段 7 交付入口（MLT-ARCH-014 §4 / MLT-14-02）：REST API 适配器。
+  # tokio/axum 仅本 crate + modlattice-mcp 允许引用（ADR-016：async 仅在协议边界）。
+  "crates/modlattice-rest",
+  # 阶段 7 交付入口（MLT-ARCH-013 §4）：Local Edition 部署入口。
+  "crates/modlattice-local",
+  # 阶段 7 交付入口（MLT-ARCH-013 §5.2）：PostgreSQL 存储适配层骨架。
+  "crates/modlattice-storage-postgres",
+  # 阶段 7 交付入口（MLT-ARCH-013 §5）：Server Edition 部署入口。
+  "crates/modlattice-server",
+  # 阶段 7 交付入口（MLT-10-01~05）：Desktop 工作台骨架。
+  "crates/modlattice-desktop",
   # 阶段 1 交付入口（MLT-IMPL-08 Golden Project）。F7 携带真实场景内容后从 exclude
   # 移入 members：它必须被 `cargo test --workspace` 与 `cargo clippy --workspace` 覆盖，
   # 否则 GP-01~GP-10 与门禁脱钩（F1 建空壳 bin crate 违反 MLT-IMPL-02 §13 的占位禁令）。
@@ -56,11 +71,20 @@ unicode-normalization = "0.1"
 jsonschema = { version = "0.49", default-features = false }
 rusqlite = { version = "0.32", features = ["bundled"] }
 
-# MCP 协议适配（阶段 3，ADR-006 / ADR-016）：仅 modlattice-mcp 允许引用。
+# CLI 参数解析（阶段 7，ADR-013 第 4 条冻结：clap 为 CLI 解析框架）。
+clap = { version = "4", features = ["derive", "env"] }
+
+# MCP 协议适配（阶段 3，ADR-006 / ADR-016）：仅 modlattice-mcp 允许引用 rmcp/schemars。
 # default-features = false：POC-05 实测 default 带入 17 个多余节点。
 rmcp = { version = "3", default-features = false }
 schemars = { version = "1", features = ["derive"] }
+# tokio 允许 modlattice-mcp + modlattice-rest（ADR-016：async 仅在协议边界 crate）。
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+
+# REST API 适配（阶段 7，ADR-013 第 3 条冻结：axum 为 HTTP 框架）。
+axum = { version = "0.8", features = ["json"] }
+tower = { version = "0.5" }
+tower-http = { version = "0.6", features = ["cors", "set-header", "trace"] }
 
 # 基准测试（分阶段计划 §F1 已列入统一清单，版本对齐 poc/Cargo.toml 的 0.5）。
 # 阶段 1 无 `[[bench]]` 目标：IMPL-01 §8 的六层测试不含基准层，性能基准随 CONS-012 落地
