@@ -50,20 +50,27 @@
 //!   `tests/text_rules_do_not_drift_between_model_and_schema.rs` 锁定，
 //!   「正式上移到 kernel」登记为阶段 2 收口项。
 //!
-//! ## 类型系统 interim 口径
+//! ## 类型系统口径（B05／ADR-024 收口）
 //!
-//! 阶段 1 的 P0 类型集合为 MLT-IMPL-05 §5.1 十类（[`PrimitiveType`]）；
+//! P0 类型集合 = MLT-IMPL-05 §5.1 十类基础类型（[`PrimitiveType`]）**加上**
 //! MLT-ARCH-004 §5.2 的 Number/Duration/Identifier/URI、§5.4 的 List/Set/Map、
-//! §5.6 的 Domain Type 与 MLT-04-03 的 Record/Union/Optional
-//! **显式登记为未覆盖缺口**，不实现、不写成已具备（ADR-018 §Decision 3、
-//! RISK-LEDGER R-4）。可扩展性由 [`TypeRegistry`] 与 [`TypeRef::Named`] 承担：
-//! 具名类型经注册表解析，新增类型不改核心运行时（§16 第 11 条）。
+//! §5.6 的 Domain Type，以及 MLT-04-03 的 Record/Union/Optional。这些组合形态不再是
+//! “未覆盖缺口”：[`ExtendedType`] 八类与 [`TypeRef`] 的 13 个变体都由 [`TypeResolver`]
+//! 给出**可验证语义**（完整 ISO-8601 时段、RFC 3986 URI-reference、按规则的
+//! UUID/ULID/业务编码、canonical 值去重的 Set、声明期关闭不可表示键的 Map、
+//! 两轴区分的 Optional、至少命中一个分支的 Union），并受深度/问题上限约束。
+//! [`crate::projection`] 提供 [`TypeRef`] → JSON Schema 2020-12 的投影与外部
+//! `$ref` 闸门；判定结论由 [`EngineStamp`] 归因到具体引擎与规则版本。
+//! 旧 `Base`/`Array`/`Named` 线形态与历史内容摘要不变（兼容性口径见 ADR-024、
+//! 锁定于 `tests/type_semantics_complete.rs` 与 `tests/canonical_serialization.rs`）。
+//! 运行时粗筛已迁回本 crate：Capability Handler 只委托 [`TypeResolver`]，不再自写判定。
 
 pub mod compatibility;
 pub mod definition;
 pub mod error;
 pub mod loader;
 pub mod parser;
+pub mod projection;
 pub mod resolver;
 pub mod serialization;
 pub mod types;
@@ -91,9 +98,10 @@ pub use definition::{
 pub use types::{
     ConstraintDefinition, ConstraintKey, ConstraintKind, ConstraintTarget, ExtendedType,
     ExtensionDefinition, ExtensionKey, ExtensionPayload, FIELD_NAMESPACE, FieldDefinition,
-    FieldIdentity, FieldKey, MachineCheckable, PrimitiveType, RelationshipCardinality,
-    RelationshipDefinition, RelationshipDefinitionBuilder, RelationshipKey, RelationshipKind,
-    RuleIdentity, TypeDefinition, TypeKey, TypeRef, TypeRegistry,
+    FieldIdentity, FieldKey, IdentifierRule, MachineCheckable, NumberBound, PrimitiveType,
+    RecordField, RelationshipCardinality, RelationshipDefinition, RelationshipDefinitionBuilder,
+    RelationshipKey, RelationshipKind, RuleIdentity, TypeDefinition, TypeKey, TypeRef,
+    TypeRegistry, UnknownFieldPolicy,
 };
 
 // —— 加载 ——
@@ -110,11 +118,17 @@ pub use resolver::{
 
 // —— 验证 ——
 pub use validation::{
-    EvaluationStrategy, IssueLocation, JsonSchemaValidator, LayerResult, RuleType, SchemaValidator,
-    Severity, StructuralFailure, ValidationEngine, ValidationIssue, ValidationLayer,
-    ValidationRequest, ValidationResult, ValidationResultBuilder, ValidationRule,
+    EngineStamp, EvaluationStrategy, IssueLocation, JsonSchemaValidator, LayerResult, RuleType,
+    SchemaValidator, Severity, StructuralFailure, ValidationEngine, ValidationIssue,
+    ValidationLayer, ValidationRequest, ValidationResult, ValidationResultBuilder, ValidationRule,
     ValidationRuleImplementation, ValidationRuleSet, ValidationStatus, normalize_instance_path,
     rule_fn,
+};
+
+// —— JSON Schema 投影（B05 第 8 条）——
+pub use projection::{
+    JsonSchemaProjector, PROJECTION_ENGINE, PROJECTION_VERSION, TYPE_RULE_ENGINE_VERSION,
+    assert_internal_refs_only, extended_hint,
 };
 
 // —— 序列化与契约 ——

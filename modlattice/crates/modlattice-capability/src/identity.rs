@@ -15,8 +15,14 @@
 //!
 //! 阶段 1 的 `model.revision.create`、`model.discover` 与全部 `taskflow.*` 一律登记为
 //! [`CapabilityProvenance::ImplementationOnly`]，即「实施专用能力，未进 BASE-03 矩阵」。
-//! 待评审映射见 `modlattice/docs/decisions/capability-mapping.md`。
-//! 把它们伪装成 `Formal` 即静默改写权威能力目录，属本模块刻意阻断的路径
+//! 当时的待评审映射见 `modlattice/docs/decisions/capability-mapping.md`（§1～§4 为历史
+//! 处置，§6 为 B05 裁决结果）。
+//!
+//! **B05 后的口径**（MLT-ADR-023）：矩阵已新增 CAP-MOD-13 并显式登记运行时 ID 映射，
+//! 而已登记的 `(id, version)` 定义**不原地改写**（IMPL-05 §4.2 契约不可变），因此这些
+//! 能力的 `provenance` 仍为 `ImplementationOnly`。不得拿它当作「矩阵未收录」的证据，
+//! 也不得为了看起来正式而就地改成 `Formal`——把实施专用能力伪装成 `Formal` 即静默改写
+//! 权威能力目录，属本模块刻意阻断的路径
 //! （见 `implementation_only_capability_cannot_claim_a_matrix_ref`）。
 
 use std::fmt;
@@ -207,7 +213,8 @@ impl From<CapabilityMatrixRef> for String {
 pub enum CapabilityProvenance {
     /// 已登记进 MLT-BASE-03 能力矩阵的正式能力，携带矩阵编号。
     Formal(CapabilityMatrixRef),
-    /// 阶段 1 实施专用能力：契约可用，但**未进**权威能力目录，待评审映射。
+    /// 未进权威矩阵的实施专用能力：契约可用，映射状态看本枚举所属
+    /// `Definition` 的登记批次（B05 后的现行口径见模块文档）。
     ImplementationOnly,
 }
 

@@ -40,7 +40,9 @@ use std::sync::Arc;
 use modlattice_kernel::{
     ActorId, ContentDigest, EntityId, ExecutionContext, ModelId, ProjectId, RevisionId, Timestamp,
 };
-use modlattice_model::{AuditStamp, Model, ModelContent, ModelIdentity, ModelName, ModelTypeKey};
+use modlattice_model::{
+    AuditStamp, Model, ModelContent, ModelIdentity, ModelLayer, ModelName, ModelTypeKey,
+};
 use modlattice_repository::{
     CommitReceipt, ConflictKind, ExecutionRepository, ModelFilter, ModelRecord, ModelRepository,
     ModelSort, ModelSummary, Page, PendingRevision, RepositoryError,
@@ -87,6 +89,92 @@ impl ModelOutcome {
             "validation": validation_json(&self.validation)?,
         }))
     }
+}
+
+/// 一条已登记模型类型的字典条目（`schema.types.discover` 输出）。
+///
+/// 这里只给**声明面**事实：类型键、层级、钉定 Schema 坐标、该契约登记的具名类型。
+/// 不掺入资产实例计数——一旦掺了，与 `model.discover` 的区分就只剩字段名了（CAP-MOD-03
+/// 与 CAP-SCH-05 的权限面不同，混用等于把「能看资产」当成「能看类型字典」）。
+#[derive(Debug, Clone)]
+pub struct ModelTypeDescriptor {
+    /// 模型类型键。
+    pub type_key: String,
+    /// 所属层级稳定文本。
+    pub layer: String,
+    /// 展示名（可随文案变，不参与身份）。
+    pub display_name: String,
+    /// 钉定的 Schema 身份。
+    pub schema_id: String,
+    /// 钉定的 Schema 版本。
+    pub schema_version: String,
+    /// 该契约登记的具名类型。
+    pub declared_types: Vec<TypeSpecSummary>,
+}
+
+impl ModelTypeDescriptor {
+    /// 输出契约形态（与资产搜索的 `items[]` 字段集互不包含）。
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "type_key": self.type_key,
+            "layer": self.layer,
+            "display_name": self.display_name,
+            "schema": { "schema_id": self.schema_id, "version": self.schema_version },
+            "declared_types": self
+                .declared_types
+                .iter()
+                .map(TypeSpecSummary::to_json)
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// 契约内一个具名类型声明的摘要。
+#[derive(Debug, Clone)]
+pub struct TypeSpecSummary {
+    /// 类型键。
+    pub key: String,
+    /// 显示名。
+    pub name: String,
+    /// 基础类型稳定文本（PrimitiveType 词表）。
+    pub base: String,
+    /// 字段属性键（仅 `base == object` 时有意义）。
+    pub fields: Vec<String>,
+}
+
+impl TypeSpecSummary {
+    /// 输出契约形态（`declared_types[]` 的条目）：`fields` 恒为数组，
+    /// 缺省会被调用方读成「该类型没有字段」而不是「未展开字段」。
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "key": self.key,
+            "name": self.name,
+            "base": self.base,
+            "fields": self.fields,
+        })
+    }
+}
+
+/// 层级文本解析：只接 `ModelLayer::ALL` 的稳定词表，不猜大小写与别名。
+///
+/// 未知层级名返回输入错误而不是「空结果」：后者会把拼错的过滤条件伪装成
+/// 「该层还没登记类型」（与 `discover_models` 对未登记类型键同一纪律）。
+fn parse_layer(text: &str) -> TaskFlowResult<ModelLayer> {
+    ModelLayer::ALL
+        .into_iter()
+        .find(|layer| layer.as_str() == text)
+        .ok_or_else(|| {
+            TaskFlowError::InvalidInput(format!(
+                "未知模型层级 `{text}`（候选：{}）",
+                ModelLayer::ALL
+                    .iter()
+                    .map(|layer| layer.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            ))
+        })
 }
 
 /// CreateProject 的产出（业务对象 + 承载它的资产事实 + 验证结论）。
@@ -234,8 +322,11 @@ impl TaskFlowServices {
         })
     }
 
-    /// 按类型发现模型（`model.discover` 的用例后端，§7.1「是模型搜索还是类型发现」
-    /// 的待裁决项在此取「按类型分页搜索」这一实现语义并在报告里登记）。
+    /// 按类型分页搜索模型实例（`model.discover` 的用例后端，对应 CAP-MOD-03）。
+    ///
+    /// §7.1 曾待裁决的「模型搜索还是类型发现」已于 B05 定为**只做实例检索**
+    /// （MLT-ADR-023 §Decision 2）；类型字典走 [`Self::discover_model_types`]，
+    /// 两者不得在一个方法里用参数分支。
     pub fn discover_models(&self, model_type: Option<&str>) -> TaskFlowResult<Vec<ModelSummary>> {
         let mut filter = ModelFilter::empty();
         if let Some(key) = model_type {
@@ -251,6 +342,57 @@ impl TaskFlowServices {
             Page::first(),
         )?;
         Ok(page.items)
+    }
+
+    /// 查询已登记的模型类型字典（`schema.types.discover` 的用例后端，CAP-SCH-05）。
+    ///
+    /// 与 [`Self::discover_models`] 是两个能力面，故意不共用形状：后者返回**资产实例**
+    /// （`model_id` / `current_revision`），本方法返回**类型声明**（`type_key` / 钉定
+    /// Schema 坐标 / 具名类型清单）。IMPL-08 §7.1 的「模型搜索还是类型发现」二义
+    /// 就靠拆成两个入口消除，而不是靠同一个能力加参数。
+    ///
+    /// `layer` 给出时按层级过滤（包含未登记层级名则失败），缺省返回全量字典。
+    pub fn discover_model_types(
+        &self,
+        layer: Option<&str>,
+    ) -> TaskFlowResult<Vec<ModelTypeDescriptor>> {
+        let wanted = match layer {
+            Some(text) => Some(parse_layer(text)?),
+            None => None,
+        };
+        let entries: Vec<&modlattice_model::ModelTypeDefinition> = match wanted {
+            Some(layer) => self.assets.types.list_by_layer(layer),
+            None => self.assets.types.list_all(),
+        };
+        entries
+            .iter()
+            .map(|entry| {
+                // 类型已登记但契约没装载，是装配不完整而不是「无类型」：必须响。
+                let loaded = self.assets.loaded(entry.key.as_str())?;
+                let definition = &loaded.definition;
+                Ok(ModelTypeDescriptor {
+                    type_key: entry.key.as_str().to_string(),
+                    layer: entry.layer.as_str().to_string(),
+                    display_name: entry.display_name.clone(),
+                    schema_id: definition.schema_id().to_text(),
+                    schema_version: definition.version().to_string(),
+                    declared_types: definition
+                        .type_definitions
+                        .iter()
+                        .map(|specified| TypeSpecSummary {
+                            key: specified.key.as_str().to_string(),
+                            name: specified.name.clone(),
+                            base: specified.base.as_str().to_string(),
+                            fields: specified
+                                .fields
+                                .iter()
+                                .map(|field| field.key.as_str().to_string())
+                                .collect(),
+                        })
+                        .collect(),
+                })
+            })
+            .collect()
     }
 
     // ────────────────────────────── §6 正式用例 ──────────────────────────────

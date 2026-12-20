@@ -19,8 +19,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use modlattice_capability::{
     CapabilityExecutionRequest, CapabilityExecutionResult, CapabilityHandler, CapabilityId,
@@ -46,7 +46,41 @@ use modlattice_runtime::capability::{
 };
 use serde_json::Value;
 
-const VERSION: &str = "1.0.0";
+/// 能力契约版本：从三张登记表推导，不在测试里手写常量。
+///
+/// B05 第 2 条把 `model.validate.semantic` 提到 1.1.0（判定收紧），其余仍 1.0.0。
+/// 测试若写死版本，契约演进时会得到「未登记版本」这种与真实原因无关的报错，
+/// 掩盖契约漂移本身（MLT-BASE-03：协议不接受 `latest`，必须显式解析到具体版本）。
+fn version_of(id: &str) -> CapabilityVersion {
+    static TABLE: OnceLock<Vec<(&'static str, CapabilityVersion)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut rows: Vec<(&'static str, CapabilityVersion)> = Vec::new();
+        for spec in requirement_catalogue() {
+            rows.push((
+                spec.id,
+                spec.definition().expect("契约定义必须可构造").version(),
+            ));
+        }
+        for spec in model_catalogue() {
+            rows.push((
+                spec.id,
+                spec.definition().expect("契约定义必须可构造").version(),
+            ));
+        }
+        for spec in taskflow_scene_catalogue() {
+            rows.push((
+                spec.id,
+                spec.definition().expect("契约定义必须可构造").version(),
+            ));
+        }
+        rows
+    });
+    table
+        .iter()
+        .find(|(row, _)| *row == id)
+        .map(|(_, version)| *version)
+        .unwrap_or_else(|| panic!("能力 {id} 未登记，无法推导契约版本"))
+}
 
 // ────────────────────────────── 临时数据目录 ──────────────────────────────
 
@@ -173,18 +207,19 @@ impl SceneHost {
 
     fn activate(runtime: &CoreRuntime, id: &str) {
         let capability = CapabilityId::parse(id).unwrap();
+        let version = version_of(id);
         runtime
             .registration()
             .transition(
                 &capability,
-                CapabilityVersion::parse(VERSION).unwrap(),
+                version,
                 CapabilityStatus::Draft,
                 CapabilityStatus::Registered,
             )
             .expect("Draft -> Registered 合法");
         runtime
             .registration()
-            .activate(&capability, CapabilityVersion::parse(VERSION).unwrap())
+            .activate(&capability, version)
             .expect("Registered -> Active 合法");
     }
 
@@ -212,8 +247,9 @@ impl SceneHost {
         body: Value,
         key: &str,
     ) -> CapabilityExecutionResult {
+        let text = version_of(capability_id).to_text();
         let request =
-            CapabilityExecutionRequest::new(capability_id, VERSION, body, Some(key.to_string()))
+            CapabilityExecutionRequest::new(capability_id, &text, body, Some(key.to_string()))
                 .expect("能力 ID 与契约版本必须合法");
         self.runtime
             .execute(&self.context(), &request)
@@ -951,7 +987,7 @@ fn scene_delegates_only_to_verified_p2x_core_capabilities() {
             .handlers()
             .resolve(
                 &CapabilityId::parse(spec.delegates_to).unwrap(),
-                CapabilityVersion::parse(VERSION).unwrap(),
+                version_of(spec.delegates_to),
             )
             .unwrap_or_else(|err| {
                 panic!("核心能力 {} 必须已绑定 Handler：{err}", spec.delegates_to)

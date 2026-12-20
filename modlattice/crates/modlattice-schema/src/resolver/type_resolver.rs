@@ -84,6 +84,31 @@ pub struct TypeRules {
 }
 
 impl TypeRules {
+    /// 全部生效规则的 `Rule ID + Version`（B05 第 8 条：结论必须自报规则版本）。
+    ///
+    /// 从字段实取而不是另写一份清单，避免「文档里的规则版本」与引擎不一致。
+    #[must_use]
+    pub fn identities(&self) -> Vec<RuleIdentity> {
+        [
+            &self.unknown_type,
+            &self.type_mismatch,
+            &self.required_field,
+            &self.enum_value,
+            &self.array_element,
+            &self.unsupported_extension,
+            &self.text_format,
+            &self.collection,
+            &self.number_bounds,
+            &self.record_field,
+            &self.union_branch,
+            &self.optional_axis,
+            &self.depth_limit,
+        ]
+        .into_iter()
+        .map(|rule| rule.identity().clone())
+        .collect()
+    }
+
     /// 构造并校验全部规则标识。
     pub fn new() -> SchemaResult<Self> {
         use modlattice_kernel::error::code;
@@ -346,7 +371,7 @@ impl<'a> TypeResolver<'a> {
         }
         match type_ref {
             TypeRef::Base { base } => {
-                // 匆名对象没有字段声明：结构由 JSON Schema 载体负责（§2.4），
+                // 匿名对象没有字段声明：结构由 JSON Schema 载体负责（§2.4），
                 // 本层只判定形态，不虚报字段级结论。
                 self.check_shape(*base, value, path, issues);
             }
@@ -406,7 +431,7 @@ impl<'a> TypeResolver<'a> {
                     ));
                 }
                 if let Some(bound) = min
-                    && number < *bound
+                    && number < bound.get()
                 {
                     issues.push(self.issue(
                         &self.rules.number_bounds,
@@ -415,7 +440,7 @@ impl<'a> TypeResolver<'a> {
                     ));
                 }
                 if let Some(bound) = max
-                    && number > *bound
+                    && number > bound.get()
                 {
                     issues.push(self.issue(
                         &self.rules.number_bounds,
@@ -472,13 +497,23 @@ impl<'a> TypeResolver<'a> {
                     return;
                 }
                 if !schemes.is_empty() {
-                    let scheme = text.split(':').next().unwrap_or_default().to_lowercase();
-                    if !schemes.iter().any(|allowed| allowed == &scheme) {
-                        issues.push(self.issue(
+                    // 相对引用没有 scheme，不得把首段误当 scheme（B05 第 6 条）。
+                    match uri_scheme(text) {
+                        Some(scheme) => {
+                            let scheme = scheme.to_lowercase();
+                            if !schemes.iter().any(|allowed| allowed == &scheme) {
+                                issues.push(self.issue(
+                                    &self.rules.text_format,
+                                    format!("scheme `{scheme}` 不在声明的允许集 {schemes:?} 内"),
+                                    path,
+                                ));
+                            }
+                        }
+                        None => issues.push(self.issue(
                             &self.rules.text_format,
-                            format!("scheme `{scheme}` 不在声明的允许集 {schemes:?} 内"),
+                            format!("`{text}` 是相对引用，没有 scheme，无法满足允许集 {schemes:?}"),
                             path,
-                        ));
+                        )),
                     }
                 }
             }
@@ -513,9 +548,7 @@ impl<'a> TypeResolver<'a> {
                             ));
                             continue;
                         };
-                        if !seen.insert(key)
-                            && issues.len() < self.max_issues
-                        {
+                        if !seen.insert(key) && issues.len() < self.max_issues {
                             issues.push(self.issue(
                                 &self.rules.collection,
                                 format!("set 下标 {index} 与已有元素规范化后相等，集合不得重复"),
@@ -529,7 +562,10 @@ impl<'a> TypeResolver<'a> {
                     self.check_at(of, item, &element_path, depth + 1, issues);
                 }
             }
-            TypeRef::Map { key, value: value_ref } => {
+            TypeRef::Map {
+                key,
+                value: value_ref,
+            } => {
                 let Some(object) = value.as_object() else {
                     issues.push(self.issue(
                         &self.rules.type_mismatch,
@@ -540,9 +576,17 @@ impl<'a> TypeResolver<'a> {
                 };
                 // 键类型在定义阶段已保证可表示为字符串（`TypeRef::check_declaration`）；
                 // 这里把声明的键类型真的跑上，否则「声明了键类型」只是装样。
+                // 定位约定：值走 `$.name`（与普通对象成员一致），键本身走 `$[#name]`，
+                // 两者不互相伪装，否则「键不合法」与「该位置的值不合法」无法区分。
                 for (name, item) in object {
-                    let key_path = format!("{path}{{{name}}}");
-                    self.check_at(key, &Value::String(name.clone()), &key_path, depth + 1, issues);
+                    let key_path = format!("{path}[#{name}]");
+                    self.check_at(
+                        key,
+                        &Value::String(name.clone()),
+                        &key_path,
+                        depth + 1,
+                        issues,
+                    );
                     let value_path = format!("{path}.{name}");
                     self.check_at(value_ref, item, &value_path, depth + 1, issues);
                 }
@@ -569,7 +613,26 @@ impl<'a> TypeResolver<'a> {
                             format!("record 缺少必填字段 `{}`", field.key),
                             &field_path,
                         )),
-                        None => {}
+                        None => {
+                            // 两轴不互相蕴含：字段声明为不必填但类型是
+                            // `Optional { absent_allowed: false }` 时，缺省仍违规（B05 第 4 条）。
+                            if matches!(
+                                &field.type_ref,
+                                TypeRef::Optional {
+                                    absent_allowed: false,
+                                    ..
+                                }
+                            ) {
+                                issues.push(self.issue(
+                                    &self.rules.optional_axis,
+                                    format!(
+                                        "record 属性 `{}` 的 optional 声明不允许缺省（absentAllowed=false，可空与可缺省是两条轴）",
+                                        field.key
+                                    ),
+                                    &field_path,
+                                ));
+                            }
+                        }
                         Some(item) => {
                             self.check_at(&field.type_ref, item, &field_path, depth + 1, issues)
                         }
@@ -590,7 +653,14 @@ impl<'a> TypeResolver<'a> {
             TypeRef::Union {
                 branches,
                 discriminator,
-            } => self.check_union(branches, discriminator.as_deref(), value, path, depth, issues),
+            } => self.check_union(
+                branches,
+                discriminator.as_deref(),
+                value,
+                path,
+                depth,
+                issues,
+            ),
             TypeRef::Optional {
                 of,
                 nullable,
@@ -623,11 +693,7 @@ impl<'a> TypeResolver<'a> {
         issues: &mut Vec<ValidationIssue>,
     ) {
         let Ok(definition) = self.registry.resolve(key) else {
-            issues.push(self.issue(
-                &self.rules.unknown_type,
-                format!("未知类型 `{key}`"),
-                path,
-            ));
+            issues.push(self.issue(&self.rules.unknown_type, format!("未知类型 `{key}`"), path));
             return;
         };
         // 扩展承载判定：首段为 `ext` 的类型键必须在 extensionDefinitions 里
@@ -725,15 +791,32 @@ impl<'a> TypeResolver<'a> {
             && let Some(text) = value.get(key).and_then(Value::as_str)
         {
             for (index, branch) in branches.iter().enumerate() {
-                if branch.describe().contains(text) || format!("branch-{index}") == text {
-                    let branch_path = format!("{path}[union#{index}]");
+                // 判别器只能匹配「可命名的分支」：具名类型键（全名或末段）、
+                // 分支的可读描述，以及 `branch-<下标>` 占位。匹配不上时报问题而不是猜。
+                let named_key = match branch {
+                    TypeRef::Named { key } => Some(key.as_str().to_string()),
+                    _ => None,
+                };
+                let hit = format!("branch-{index}") == text
+                    || branch.describe() == text
+                    || named_key.as_deref() == Some(text)
+                    || named_key
+                        .as_deref()
+                        .and_then(|k| k.rsplit('.').next())
+                        .is_some_and(|last| last == text);
+                if hit {
+                    // 判别器已确定分支：路径里写分支身份，否则「哪个分支里错了」丢失。
+                    let branch_path = format!("{path}[union:{}]", branch.describe());
                     self.check_at(branch, value, &branch_path, depth + 1, issues);
                     return;
                 }
             }
             issues.push(self.issue(
                 &self.rules.union_branch,
-                format!("判别器 `{key}={text}` 没有对应分支（共 {} 个候选）", branches.len()),
+                format!(
+                    "判别器 `{key}={text}` 没有对应分支（共 {} 个候选）",
+                    branches.len()
+                ),
                 path,
             ));
             return;
@@ -748,6 +831,7 @@ impl<'a> TypeResolver<'a> {
             } else {
                 branch_reports.push(serde_json::json!({
                     "branch": index,
+                    "path": branch_path,
                     "type": branch.describe(),
                     "problems": found.iter().map(|issue| issue.message.clone()).collect::<Vec<_>>(),
                 }));
@@ -767,6 +851,7 @@ impl<'a> TypeResolver<'a> {
                     if issues.len() >= self.max_issues {
                         return;
                     }
+                    // 分支问题必须带该分支的实例路径，否则定位串对不上（§7.2 尾句）。
                     issues.push(self.issue(
                         &self.rules.union_branch,
                         format!(
@@ -775,7 +860,7 @@ impl<'a> TypeResolver<'a> {
                             report["type"].as_str().unwrap_or_default(),
                             problem.as_str().unwrap_or_default()
                         ),
-                        &report["branch"].as_str().unwrap_or_default().to_string(),
+                        report["path"].as_str().unwrap_or(path),
                     ));
                 }
             }
@@ -804,144 +889,44 @@ impl<'a> TypeResolver<'a> {
         self.check_at(type_ref, value, path, depth, &mut scoped);
         scoped
     }
+}
 
 impl<'a> TypeResolver<'a> {
-    /// 绑定注册表与扩展清单。
-    pub fn new(
-        registry: &'a TypeRegistry,
-        extensions: &'a [ExtensionDefinition],
-    ) -> SchemaResult<Self> {
-        Ok(Self {
-            registry,
-            extensions,
-            rules: TypeRules::new()?,
-        })
-    }
-
-    /// 带自定义规则标识构造（规则升级时换版本号，不动解析逻辑）。
-    pub fn with_rules(
-        registry: &'a TypeRegistry,
-        extensions: &'a [ExtensionDefinition],
-        rules: TypeRules,
-    ) -> Self {
-        Self {
-            registry,
-            extensions,
-            rules,
-        }
-    }
-
-    /// 校验一个值是否符合类型引用（递归，返回全部问题）。
-    pub fn check(&self, type_ref: &TypeRef, value: &Value, path: &str) -> Vec<ValidationIssue> {
-        let mut issues = Vec::new();
-        match type_ref {
-            TypeRef::Base { base } => {
-                // 匿名对象没有字段声明：结构由 JSON Schema 载体负责（§2.4），
-                // 本层只判定形态，不虚报字段级结论。
-                self.check_shape(*base, value, path, &mut issues);
-            }
-            TypeRef::Array { of } => {
-                let Some(items) = value.as_array() else {
-                    issues.push(self.issue(
-                        &self.rules.type_mismatch,
-                        format!("应为数组，实际是 {}", describe(value)),
-                        path,
-                    ));
-                    return issues;
-                };
-                for (index, item) in items.iter().enumerate() {
-                    // 集合元素类型错误：路径必须落到具体下标（§7.2 尾句）。
-                    let element_path = format!("{path}[{index}]");
-                    let nested = self.check(of, item, &element_path);
-                    if nested.is_empty() {
-                        continue;
-                    }
-                    issues.push(self.issue(
-                        &self.rules.array_element,
-                        format!("数组元素类型不符：{}", nested[0].message),
-                        &element_path,
-                    ));
-                    issues.extend(nested);
-                }
-            }
-            TypeRef::Named { key } => {
-                match self.registry.resolve(key) {
-                    Ok(definition) => {
-                        // 扩展承载判定：首段为 `ext` 的类型键必须在 extensionDefinitions 里
-                        // 同名登记（§7.2「不支持的类型扩展」）。登记制而不是硬编码白名单，
-                        // 因此新增一类扩展只改定义、不改本函数。
-                        if self.extension_gate_needed(key)
-                            && ExtensionDefinition::requires_support(key.as_str(), self.extensions)
-                                .is_err()
-                        {
-                            issues.push(self.issue(
-                                &self.rules.unsupported_extension,
-                                format!("类型 `{}` 依赖未声明的扩展", key),
-                                path,
-                            ));
-                            return issues;
-                        }
-                        self.check_shape(definition.base, value, path, &mut issues);
-                        if !issues.is_empty() {
-                            // 形态已经不对，继续走字段级检查只会产出噪音。
-                            return issues;
-                        }
-                        match definition.base {
-                            crate::types::PrimitiveType::Object if value.is_object() => {
-                                issues.extend(self.check_object(definition.key(), value, path));
-                            }
-                            crate::types::PrimitiveType::Enum => {
-                                if let Some(text) = value.as_str()
-                                    && !definition.enum_values.iter().any(|v| v == text)
-                                {
-                                    issues.push(self.issue(
-                                        &self.rules.enum_value,
-                                        format!(
-                                            "`{text}` 不在类型 `{}` 的候选值内（{:?}）",
-                                            definition.key(),
-                                            definition.enum_values
-                                        ),
-                                        path,
-                                    ));
-                                }
-                            }
-                            crate::types::PrimitiveType::Array => {
-                                // 借道 `TypeRef::Array` 分支，元素下标路径只有一处实现
-                                // （§7.2 尾句要求集合错误落到具体下标）。
-                                if let Some(of) = &definition.element_type {
-                                    let reference = crate::types::TypeRef::array(of.clone());
-                                    issues.extend(self.check(&reference, value, path));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    Err(_) => issues.push(self.issue(
-                        &self.rules.unknown_type,
-                        format!("未知类型 `{key}`"),
-                        path,
-                    )),
-                }
-            }
-        }
-        issues
-    }
-
     /// 该类型键是否属于「扩展承载」（首段为 `ext`）。
     fn extension_gate_needed(&self, key: &TypeKey) -> bool {
         key.as_str().split('.').next() == Some("ext")
     }
 
     /// 校验一个对象是否满足具名类型的字段声明（必填 + 逐字段类型）。
+    ///
+    /// 公开入口取 depth=0；内部递归走 [`TypeResolver::check_object_at`]，
+    /// 这样嵌套对象不会重置深度上限（B05 第 7 条）。
     pub fn check_object(&self, key: &TypeKey, object: &Value, path: &str) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
+        self.check_object_at(key, object, path, 0, &mut issues);
+        issues
+    }
+
+    /// 字段级检查（深度感知）：必填缺失带 `FieldIdentity`，逐字段类型递归下探。
+    fn check_object_at(
+        &self,
+        key: &TypeKey,
+        object: &Value,
+        path: &str,
+        depth: usize,
+        issues: &mut Vec<ValidationIssue>,
+    ) {
         let Ok(definition) = self.registry.resolve(key) else {
-            return vec![self.issue(&self.rules.unknown_type, format!("未知类型 `{key}`"), path)];
+            issues.push(self.issue(&self.rules.unknown_type, format!("未知类型 `{key}`"), path));
+            return;
         };
         let Some(map) = object.as_object() else {
-            return issues;
+            return;
         };
         for field in definition.fields() {
+            if issues.len() >= self.max_issues {
+                return;
+            }
             let field_path = format!("{}.{}", path, field.key());
             match map.get(field.key()) {
                 None if field.required => issues.push(
@@ -952,17 +937,39 @@ impl<'a> TypeResolver<'a> {
                     )
                     .with_field(field.identity()),
                 ),
-                None => {}
+                None => {
+                    // 同上：`required=false` 不等于类型允许缺省。
+                    if matches!(
+                        &field.type_ref,
+                        TypeRef::Optional {
+                            absent_allowed: false,
+                            ..
+                        }
+                    ) {
+                        issues.push(
+                            self.issue(
+                                &self.rules.optional_axis,
+                                format!(
+                                    "字段 `{}` 的 optional 声明不允许缺省（absentAllowed=false，可空与可缺省是两条轴）",
+                                    field.key()
+                                ),
+                                &field_path,
+                            )
+                            .with_field(field.identity()),
+                        );
+                    }
+                }
                 Some(value) => {
+                    let mut nested = Vec::new();
+                    self.check_at(&field.type_ref, value, &field_path, depth + 1, &mut nested);
                     issues.extend(
-                        self.check(&field.type_ref, value, &field_path)
+                        nested
                             .into_iter()
                             .map(|issue| issue.with_field(field.identity())),
                     );
                 }
             }
         }
-        issues
     }
 
     /// 形态判定 + 日期/时间格式（§7.2 的「类型不匹配」含格式不符）。
@@ -1065,6 +1072,201 @@ fn is_calendar_date(text: &str) -> bool {
         _ => 28,
     };
     (1..=days).contains(&day)
+}
+
+/// 按顺序消费 `数字 + 单位` 序列（ISO 8601 分量语法）。
+///
+/// 要求：每个单位至多出现一次且必须按 `units` 给定顺序；数字非空；
+/// 允许小数的单位必须显式开启（`fractional`）且只能落在最小单位上。
+fn matches_ordered_units(text: &str, units: &[char], fractional: &[char]) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut pos = 0usize;
+    let mut next_unit = 0usize;
+    let mut used = 0usize;
+    while pos < bytes.len() {
+        let num_start = pos;
+        let mut dotted = false;
+        while pos < bytes.len() {
+            let byte = bytes[pos];
+            if byte.is_ascii_digit() {
+                pos += 1;
+                continue;
+            }
+            if byte == b'.' && !dotted {
+                dotted = true;
+                pos += 1;
+                continue;
+            }
+            break;
+        }
+        if pos == num_start {
+            return false;
+        }
+        let Some(&marker) = bytes.get(pos) else {
+            return false;
+        };
+        let marker = char::from(marker);
+        let Some(index) = units.iter().position(|unit| *unit == marker) else {
+            return false;
+        };
+        if index < next_unit {
+            return false;
+        }
+        if dotted && !fractional.contains(&marker) {
+            return false;
+        }
+        next_unit = index + 1;
+        pos += 1;
+        used += 1;
+    }
+    used > 0
+}
+
+/// 完整 ISO-8601 时段判定（ARCH-004 §5.2）：`PnYnMnD[TnHnMnS]` 或 `PnW`。
+///
+/// 运行时粗筛以前只看 `starts_with('P')`，`P`、`PT`、`P1D2H`、`PX` 全部混过；
+/// 本函数至少要求一个真实分量、固定顺序与数字合法性（阶段 1 不支持负号分量 `-P1D`）。
+#[must_use]
+pub fn is_iso8601_duration(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('P') else {
+        return false;
+    };
+    if rest.is_empty() {
+        return false;
+    }
+    if let Some(digits) = rest.strip_suffix('W') {
+        // 周形式 `PnW` 与其他分量互斥（ISO 8601 §4.4.3.2）。
+        return !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    }
+    let (date_part, time_part) = match rest.split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (rest, None),
+    };
+    if !date_part.is_empty() && !matches_ordered_units(date_part, &['Y', 'M', 'D'], &[]) {
+        return false;
+    }
+    match time_part {
+        Some(time) => matches_ordered_units(time, &['H', 'M', 'S'], &['S']),
+        None => !date_part.is_empty(),
+    }
+}
+
+/// RFC 3986 §4.1 URI-reference（绝对 URI 或相对引用）判定。
+#[must_use]
+pub fn is_uri_reference(text: &str) -> bool {
+    iri_string::types::UriReferenceStr::new(text).is_ok()
+}
+
+/// 取 URI 的 scheme（RFC 3986 §3.1：`ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )`）。
+fn uri_scheme(text: &str) -> Option<&str> {
+    let (head, _) = text.split_once(':')?;
+    // scheme 只允许 ASCII，因此按字节判定：空 scheme（如 `:x`）在 `split_first` 处即被拒。
+    let (first, rest) = head.as_bytes().split_first()?;
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    rest.iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        .then_some(head)
+}
+
+/// 合法 UUID 文本（8-4-4-4-12 十六进制，大小写均可）。
+#[must_use]
+pub fn is_uuid_text(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let shape_ok = bytes.len() == 36
+        && [8, 13, 18, 23].iter().all(|&i| bytes[i] == b'-')
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_hexdigit());
+    shape_ok && uuid::Uuid::parse_str(text).is_ok()
+}
+
+/// 合法 ULID 文本：26 位 Crockford Base32（排除 `I/L/O/U`），首字符限 `0-7` 以避免 128 位溢出。
+#[must_use]
+pub fn is_ulid_text(text: &str) -> bool {
+    const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let bytes = text.as_bytes();
+    if bytes.len() != 26 {
+        return false;
+    }
+    // 26 × 5 = 130 bit，128 bit 实体的高 3 位必须为 0。
+    if !b"01234567".contains(&bytes[0]) {
+        return false;
+    }
+    let upper = text.to_ascii_uppercase();
+    upper
+        .as_bytes()
+        .iter()
+        .all(|b| ALPHABET.binary_search(b).is_ok())
+}
+
+/// 按声明规则校验标识符，返回问题描述（`None` = 通过）。
+fn check_identifier(rule: &crate::types::IdentifierRule, text: &str) -> Option<String> {
+    use crate::types::IdentifierRule;
+    match rule {
+        IdentifierRule::Uuid => {
+            if is_uuid_text(text) {
+                None
+            } else {
+                Some(format!("`{text}` 不是合法 UUID（8-4-4-4-12 十六进制）"))
+            }
+        }
+        IdentifierRule::Ulid => {
+            if is_ulid_text(text) {
+                None
+            } else {
+                Some(format!("`{text}` 不是合法 ULID（26 位 Crockford Base32）"))
+            }
+        }
+        IdentifierRule::BusinessCode {
+            prefix,
+            min_len,
+            max_len,
+        } => {
+            let empty = text.is_empty();
+            // 业务编码的词法与 MLT-03-04 的标识符口径一致：字母数字 + `-_.`。
+            let lexical_ok = !empty
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+            if lexical_ok {
+                if let Some(want) = prefix
+                    && !text.starts_with(want.as_str())
+                {
+                    return Some(format!("`{text}` 不以前缀 `{want}` 开头"));
+                }
+                let len = text.chars().count();
+                if let Some(min) = min_len
+                    && len < *min
+                {
+                    return Some(format!("`{text}` 长度 {len} 小于声明下界 {min}"));
+                }
+                if let Some(max) = max_len
+                    && len > *max
+                {
+                    return Some(format!("`{text}` 长度 {len} 超过声明上界 {max}"));
+                }
+                return None;
+            }
+            Some(if empty {
+                "标识符不得为空文本".to_string()
+            } else {
+                format!("`{text}` 含业务编码不允许的字符（仅字母数字与 `-_.`）")
+            })
+        }
+    }
+}
+
+/// Set 去重用的元素规范化键（ADR-017 canonical v1）。
+///
+/// 不拿 `to_string()` 当相等：`1` 与 `1.0`、字段不同顺序的同值对象必须能判等。
+fn canonical_element_key(value: &Value) -> Option<String> {
+    modlattice_kernel::canonical::serialize(value).ok()
 }
 
 #[cfg(test)]

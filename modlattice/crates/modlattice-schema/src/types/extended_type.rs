@@ -13,8 +13,13 @@
 //!
 //! **使用位置**：`FieldDefinition.extendedType: Option<ExtendedType>`（可选，缺省即
 //! 由 `PrimitiveType` 单独判定）；语义验证层 [`crate::validation`] 在 `PrimitiveType`
-//! 判定通过后再走 `ExtendedType` 细粒度判定。P2-7 只落类型词表与判定 hook，具体规则
-//! 属 `model.validate.semantic` 能力侧（`modlattice-runtime::capability::model`）。
+//! 判定通过后再走 `ExtendedType` 细粒度判定。
+//!
+//! **B05／ADR-024 §Decision 3 的口径变更**：八类的判定规则**完整住在 [`crate::TypeResolver`]**
+//! （`check_extended`），不再是“只落词表与 hook、具体规则归 runtime 能力侧”。
+//! 曾经的运行时粗筛（Duration 只看 `P` 开头、Uri 只看含冒号、Identifier/DomainType
+//! 只看文本非空）已删除：能力 Handler 只能委托领域引擎，否则同一声明在 REST/CLI/MCP
+//! 三个入口会得到不同结论（违反 MLT-BASE-03 的同一口径要求）。
 
 use serde::{Deserialize, Serialize};
 
@@ -26,11 +31,13 @@ use crate::error::{SchemaFailure, SchemaResult};
 pub enum ExtendedType {
     /// 通用数值（覆盖 integer + decimal + 科学计数；ARCH-004 §5.2）。
     Number,
-    /// 时段（ISO-8601 duration 文本；P2-7 只做形态判定，不做算术）。
+    /// 时段（ISO-8601 duration 文本）：完整语法判定，含周形与分数秒；不做时长算术。
     Duration,
     /// 标识符（UUID / ULID / 业务编码；主键与外键场景）。
+    /// 具体规则由 [`crate::IdentifierRule`] 声明，不以“文本非空”代替。
     Identifier,
-    /// URI 定位符（RFC 3986 绝对/相对 URI；P2-7 只做 `scheme:` 前缀判定）。
+    /// URI 定位符（RFC 3986 URI-reference，绝对与相对均合法）。
+    /// 判定走完整语法解析，不是 `scheme:` 前缀探针。
     Uri,
     /// 有序可重复集合（PrimitiveType::Array 的语义超集）。
     List,

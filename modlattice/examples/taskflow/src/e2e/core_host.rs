@@ -14,7 +14,15 @@
 //! 三组能力全部 `publish` → `Draft→Registered→Active`，阶段函数只能经
 //! [`CoreHost::call`]（真正的 Executor 入口）取资产，因此示例与产品走的是同一条执行链，
 //! 而不是平行流程（IMPL-08 §12）。
+//!
+//! ## 契约版本不得写死
+//!
+//! 宿主按 `publish` 时的 Definition 记录每个能力的契约版本（B05 第 2 条后
+//! `model.validate.semantic` 已是 1.1.0，其余仍 1.0.0）。调用侧若统一用常量 1.0.0，
+//! 契约提升会让装配直接失败——这正是「不回落最新、不静默代选」（MLT-BASE-03）要的效果，
+//! 所以修正方式是按登记表推导，而不是把版本常量改大。
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -32,14 +40,13 @@ use modlattice_runtime::capability::{
 };
 use serde_json::Value;
 
-/// 能力契约版本（与三组目录的 `*_CAPABILITY_VERSION` 同值）。
-pub const HOST_CAPABILITY_VERSION: &str = "1.0.0";
-
 /// 已装配并激活全部核心＋场景能力的宿主。
 pub struct CoreHost {
     runtime: CoreRuntime,
     actor: ActorId,
     workspace: WorkspaceId,
+    /// 能力 ID → 契约版本（取自 `publish` 的 Definition，唯一真相源）。
+    versions: HashMap<&'static str, CapabilityVersion>,
 }
 
 impl CoreHost {
@@ -49,6 +56,7 @@ impl CoreHost {
     /// 与其在阶段里静默降级为「自造资产」，不如在装配处失败。
     pub fn open(data_dir: &Path, actor: ActorId) -> Result<Self, CapabilityError> {
         let runtime = CoreRuntime::local_with_policy_gate(data_dir)?;
+        let mut versions: HashMap<&'static str, CapabilityVersion> = HashMap::new();
         for spec in requirement_catalogue() {
             let handler: Arc<dyn CapabilityHandler> =
                 Arc::new(RequirementModelingHandler::with_store(
@@ -57,16 +65,20 @@ impl CoreHost {
                     Arc::clone(runtime.requirement_baselines()),
                 ));
             let definition = spec.definition()?;
+            let version = definition.version();
             runtime.publish(&definition, handler)?;
-            activate(&runtime, spec.id)?;
+            activate(&runtime, spec.id, version)?;
+            versions.insert(spec.id, version);
         }
         for spec in model_catalogue() {
             let handler: Arc<dyn CapabilityHandler> = Arc::new(
                 ModelMappingHandler::with_baselines(spec, Arc::clone(runtime.baselines())),
             );
             let definition = spec.definition()?;
+            let version = definition.version();
             runtime.publish(&definition, handler)?;
-            activate(&runtime, spec.id)?;
+            activate(&runtime, spec.id, version)?;
+            versions.insert(spec.id, version);
         }
         let invoker = runtime.scene_invoker();
         for spec in taskflow_scene_catalogue() {
@@ -75,13 +87,26 @@ impl CoreHost {
                 Arc::clone(&invoker),
             ));
             let definition = spec.definition()?;
+            let version = definition.version();
             runtime.publish(&definition, handler)?;
-            activate(&runtime, spec.id)?;
+            activate(&runtime, spec.id, version)?;
+            versions.insert(spec.id, version);
         }
         Ok(Self {
             runtime,
             actor,
             workspace: WorkspaceId::new(EntityId::now_v7()),
+            versions,
+        })
+    }
+
+    /// 能力在本宿主登记的契约版本；未登记即拒绝，不按猜测版本调用。
+    pub fn version_of(&self, capability: &str) -> Result<CapabilityVersion, CapabilityError> {
+        self.versions.get(capability).copied().ok_or_else(|| {
+            CapabilityError::new(
+                modlattice_capability::CapabilityErrorKind::DependencyUnavailable,
+                format!("能力 {capability} 未经本宿主 publish/activate，不存在可调用的契约版本"),
+            )
         })
     }
 
@@ -113,9 +138,10 @@ impl CoreHost {
         body: Value,
         idempotency_key: &str,
     ) -> Result<CapabilityExecutionResult, CapabilityError> {
+        let version = self.version_of(capability)?.to_text();
         let request = CapabilityExecutionRequest::new(
             capability,
-            HOST_CAPABILITY_VERSION,
+            &version,
             body,
             Some(idempotency_key.to_string()),
         )?;
@@ -156,9 +182,12 @@ impl CoreHost {
 ///
 /// 注册服务返回 `ApplicationError`，其 `source` 就是承载 L1 分类与 L2 稳定码的领域
 /// 错误，因此走 `From<DomainError>` 直通上抛，不做二次映射（ADR-002）。
-fn activate(runtime: &CoreRuntime, id: &str) -> Result<(), CapabilityError> {
+fn activate(
+    runtime: &CoreRuntime,
+    id: &str,
+    version: CapabilityVersion,
+) -> Result<(), CapabilityError> {
     let capability = CapabilityId::parse(id)?;
-    let version = CapabilityVersion::parse(HOST_CAPABILITY_VERSION)?;
     runtime
         .registration()
         .transition(

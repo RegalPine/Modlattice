@@ -214,8 +214,8 @@ B02 按根 `docs/adr/index.md` 的唯一编号登记补齐阶段 4 历史编号�
 | MLT-ADR-020 | Generation Journal 内存承载历史记录（现由 ADR-009 JSONL 方向替代） |
 | MLT-ADR-021 | rmcp 版本冻结（原实施目录 ADR-019） |
 | MLT-ADR-022 | Embedded stdio 与 Remote MCP P0（原实施目录 ADR-020） |
-| MLT-ADR-023 | 独立 model.revision.create 与模型实例／类型发现语义（B05 预留） |
-| MLT-ADR-024 | 类型、生成前置、Ownership 与能力入口统一（B05 预留） |
+| MLT-ADR-023 | 独立 model.revision.create 与模型实例／类型发现语义（B05 建档，ACCEPTED；三协议接线待 B08） |
+| MLT-ADR-024 | 类型、生成前置、Ownership 与能力入口统一（B05 建档，ACCEPTED 限类型全集语义；生成前置与 Ownership 执行落地待 B06） |
 
 根与实施目录共用唯一登记表，实施 ADR-006 为标明所属主记录的历史补充，不能作为第二份同编号主记录。历史 PoC 仍按其原始 PROPOSED／DEFERRED 分级；后续实施 ACCEPTED 必须单独关联 Implementation Evidence。Embedded 和 Remote 都属于现行完整 P0。缺 PG／Linux／Desktop 实测时对应维度保持 BLOCKED，不把选型声明当验证。
 

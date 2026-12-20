@@ -4,7 +4,9 @@
 //! 光有 trait 定义不算证据——本文件现场写**第二个实现**注入引擎，并证明：
 //! 1. 结论与产出引擎标识都随注入实现变化（说明引擎没有把 `jsonschema` 钉进领域模型）；
 //! 2. 领域层词汇里没有 `jsonschema::ValidationError` 的踪影（泄漏检查）；
-//! 3. 换引擎不影响其它三层的判定，分层是引擎无关的。
+//! 3. 换引擎不影响其它三层的判定，分层是引擎无关的；
+//! 4. B05／ADR-024 §Decision 3：`ExtendedType` 全集的判定归属领域引擎（`TypeResolver`），
+//!    既不在载体里也不在运行时粗筛里，因此**不随结构引擎替换而漂**。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -15,8 +17,10 @@ use std::sync::Arc;
 use common::{model_id, revision_id, stamp, task_definition, valid_instance};
 use modlattice_kernel::error::code;
 use modlattice_schema::{
-    JsonSchemaValidator, SchemaFailure, SchemaResult, SchemaValidator, StructuralFailure, TypeKey,
-    ValidationEngine, ValidationLayer, ValidationRequest, ValidationStatus,
+    FieldDefinition, JSON_SCHEMA_DIALECT, JsonSchemaValidator, PrimitiveType, SchemaDefinition,
+    SchemaFailure, SchemaResult, SchemaValidator, StructuralFailure, TypeDefinition, TypeKey,
+    TypeRef, ValidationEngine, ValidationLayer, ValidationRequest, ValidationResult,
+    ValidationStatus,
 };
 
 /// 第二个引擎实现：只认「title 必须是非空字符串」这一条，用于证明可替换。
@@ -220,6 +224,147 @@ fn the_engine_type_never_leaks_into_the_domain_vocabulary() {
     }
     assert!(scanned > 20, "扫描文件数异常：{scanned}");
     assert!(offenders.is_empty(), "{offenders:?}");
+}
+
+/// B05 语料：带 `Duration` 与 `Set` 字段的定义——两者都是结构载体看不出问题的形态。
+fn extended_definition() -> SchemaDefinition {
+    let id = common::schema_id(1);
+    let declared = |key: &str, type_ref: TypeRef, required: bool| {
+        FieldDefinition::new(
+            id,
+            "taskflow.task",
+            key,
+            key,
+            type_ref,
+            required,
+            "",
+            Vec::new(),
+        )
+        .unwrap()
+    };
+    let task = TypeDefinition::new(
+        "taskflow.task",
+        PrimitiveType::Object,
+        "任务",
+        "",
+        vec![
+            declared("title", TypeRef::base(PrimitiveType::String), true),
+            declared("sla", TypeRef::Duration, false),
+            declared(
+                "tags",
+                TypeRef::Set {
+                    of: Box::new(TypeRef::base(PrimitiveType::String)),
+                    min_items: None,
+                    max_items: None,
+                },
+                false,
+            ),
+        ],
+        Vec::new(),
+        None,
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    let mut definition = SchemaDefinition::draft("taskflow.task", "扩展类型语料", "1.0.0").unwrap();
+    definition.type_definitions = vec![task];
+    // 载体只声明「string / array of string」：Duration 的完整 ISO-8601 语法与 Set 的
+    // 按值去重都不是 JSON Schema 该判的事。若判定其实长在载体或引擎上，下面两条
+    // 用例就会退化成「换引擎后没结论」，而这正是 ADR-024 §Decision 3 要禁的粗筛回潮。
+    definition.json_schema = serde_json::json!({
+        "$schema": JSON_SCHEMA_DIALECT,
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "sla": {"type": "string"},
+            "tags": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["title"],
+    });
+    definition
+}
+
+/// 领域引擎给出的判定（规则锚点 ＠ 实例路径），载体侧的问题不带规则锚点因此被排除。
+fn domain_verdicts(result: &ValidationResult) -> Vec<String> {
+    let structural = result
+        .layer(ValidationLayer::Structural)
+        .expect("结构层必然有结论");
+    let mut verdicts: Vec<String> = structural
+        .issues
+        .iter()
+        .filter_map(|issue| {
+            issue
+                .rule_reference
+                .as_ref()
+                .map(|rule| format!("{}@{}", rule.rule_id.as_str(), issue.location.instance_path))
+        })
+        .collect();
+    verdicts.sort();
+    verdicts
+}
+
+#[test]
+fn extended_type_verdicts_survive_swapping_the_structural_engine() {
+    let definition = extended_definition();
+    // `PT7D` 是 Duration 最典型的错拼（天不能跟在 `T` 后面，应为 `P7D`），但载体只说
+    // 「这是个字符串」；`tags` 的重复元素也一样。两者都只能由领域引擎判出来。
+    let instance = serde_json::json!({
+        "title": "换引擎不影响判定",
+        "sla": "PT7D",
+        "tags": ["cli", "cli"],
+    });
+    let stand_in = ValidationEngine::new(Arc::new(TitleOnlyValidator))
+        .validate(&request_of(&definition, &instance))
+        .unwrap();
+    // 第二引擎对 Set 与 Duration 完全失明，结构层仍须失败（判定来自领域引擎）。
+    assert_eq!(
+        stand_in.layer(ValidationLayer::Structural).unwrap().status,
+        ValidationStatus::Failed
+    );
+    let verdicts = domain_verdicts(&stand_in);
+    assert_eq!(
+        verdicts,
+        vec![
+            "rule.schema.collection.cardinality@$.tags[1]",
+            "rule.schema.text.format@$.sla",
+        ],
+        "判定必须逐条定位到出问题的字段路径（ADR-024 §Decision 4）"
+    );
+    // 换回内置引擎：领域判定逐条相同——差异只允许出现在载体那一侧。
+    let built_in = ValidationEngine::new(Arc::new(JsonSchemaValidator::new()))
+        .validate(&request_of(&definition, &instance))
+        .unwrap();
+    assert_eq!(
+        domain_verdicts(&built_in),
+        verdicts,
+        "同一实例的类型判定必须与注入的结构引擎无关"
+    );
+}
+
+#[test]
+fn a_legal_extended_instance_gets_no_domain_verdict_under_either_engine() {
+    // 正例控制：上一条的失败若来自夹具本身写坏（而非去重判定），它会「因为别的
+    // 原因」通过。这里要求合法形态在两个引擎下都拿不到领域判定。
+    let definition = extended_definition();
+    let instance = serde_json::json!({
+        "title": "合法形态",
+        // 周形与分数秒都是完整语法的一部分（ADR-024 §Decision 4）。
+        "sla": "P1W",
+        "tags": ["cli", "gate"],
+    });
+    for engine in [
+        ValidationEngine::new(Arc::new(TitleOnlyValidator)),
+        ValidationEngine::new(Arc::new(JsonSchemaValidator::new())),
+    ] {
+        let result = engine
+            .validate(&request_of(&definition, &instance))
+            .unwrap();
+        assert!(
+            domain_verdicts(&result).is_empty(),
+            "{:?}",
+            domain_verdicts(&result)
+        );
+    }
 }
 
 /// 递归收集 `.rs` 文件路径。

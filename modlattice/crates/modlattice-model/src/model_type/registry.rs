@@ -175,6 +175,18 @@ impl ModelTypeRegistry {
         matched
     }
 
+    /// 列出全部已登记类型（跨层级，键升序）。
+    ///
+    /// `schema.types.discover`（MLT-BASE-03 CAP-SCH-05）需要的是**类型字典**而不是
+    /// 按层筛选，故与 [`Self::list_by_layer`] 分开提供：调用方若拿层级过滤当
+    /// 「全部」，新增层级时会静默漏项。
+    #[must_use]
+    pub fn list_all(&self) -> Vec<&ModelTypeDefinition> {
+        let mut entries: Vec<&ModelTypeDefinition> = self.entries.values().collect();
+        entries.sort_by(|left, right| left.key.cmp(&right.key));
+        entries
+    }
+
     /// 已登记条目总数。
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -289,6 +301,35 @@ mod tests {
             vec!["domain.entity".to_string(), "domain.relation".to_string()]
         );
         assert_eq!(registry.len(), 3);
+    }
+
+    #[test]
+    fn list_all_is_the_type_dictionary_and_is_not_a_layer_filter() {
+        let mut registry = ModelTypeRegistry::new();
+        for (text, layer) in [
+            ("zeta.task", ModelLayer::Domain),
+            ("alpha.requirement", ModelLayer::Requirement),
+            ("mid.api", ModelLayer::Software),
+        ] {
+            registry
+                .register(ModelTypeDefinition::new(key(text), layer, text))
+                .unwrap();
+        }
+        let all: Vec<String> = registry
+            .list_all()
+            .into_iter()
+            .map(|entry| entry.key.to_string())
+            .collect();
+        // 跳层级且按键升序：与登记顺序无关。
+        assert_eq!(
+            all,
+            vec![
+                "alpha.requirement".to_string(),
+                "mid.api".to_string(),
+                "zeta.task".to_string()
+            ]
+        );
+        assert_eq!(registry.list_by_layer(ModelLayer::Domain).len(), 1);
     }
 
     #[test]

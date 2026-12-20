@@ -27,7 +27,7 @@ pub use rule::{
     ValidationRuleSet, rule_fn,
 };
 pub use validation_issue::{IssueLocation, ValidationIssue};
-pub use validation_result::{LayerResult, ValidationResult, ValidationResultBuilder};
+pub use validation_result::{EngineStamp, LayerResult, ValidationResult, ValidationResultBuilder};
 pub use validator::{
     JsonSchemaValidator, SchemaValidator, StructuralFailure, normalize_instance_path,
 };

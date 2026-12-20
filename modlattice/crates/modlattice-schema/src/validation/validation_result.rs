@@ -2,24 +2,62 @@
 //!
 //! §9.2 的八个字段全部在此：`ValidationId / ModelId / RevisionId / SchemaReference /
 //! Status / Issues[] / StartedAt / CompletedAt`，另加 §9.1 强制的**逐层执行状态**
-//! `layer_results`（恒定四条）。
+//! `layer_results`（恒定四条），以及 B05／ADR-024 新增的**判定来源戳** `engine`
+//!（引擎名+版本、JSON Schema 方言、生效规则版本清单）。规范侧的同步登记在
+//! MLT-IMPL-05 §9.2 与 MLT-IMPL-08。
 //!
-//! ## 两条不变式
+//! ## 三条不变式
 //!
 //! 1. **结果必须绑定具体 Revision**（§9.2 + IMPL-01 §7.4 第 2 条）：`revision_id` 是必填项，
-//!    不存在「针对整个模型」的模糊结论——同一模型的两个 Revision 可以有不同结论。
+//!    不存在「针对整个模型」的模糊结论——同一模型的两个 Revision 可以有不同结论 。
 //! 2. **未执行的检查不得记为通过**（§9.2）：整体 `status` 由 [`ValidationResult::aggregate`]
 //!    从四层状态推导，任一非 `PASSED` 都不会得到 `PASSED`；因此「跳过 Reference 层」的
 //!    结果对外表述为 `PARTIAL`，不是「验证通过」。
+//! 3. **结论必须可归因到具体版本**（B05 第 8 条）：新产生的结果自带 [`EngineStamp`]；
+//!    B05 之前落库的历史行 `engine = None`，读方必须能区分「没记录」与「记录为通过」，
+//!    所以上限是 `Option` 而不是给旧行编造一个当前版本。
 
 use modlattice_kernel::{Timestamp, ValidationId};
 use modlattice_model::{ModelId, RevisionId, SchemaReference};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SchemaFailure, SchemaResult};
+use crate::resolver::TypeRules;
+use crate::types::RuleIdentity;
 use crate::validation::{
     IssueLocation, Severity, ValidationIssue, ValidationLayer, ValidationStatus,
 };
+use crate::{JSON_SCHEMA_DIALECT, PROJECTION_ENGINE, PROJECTION_VERSION, TYPE_RULE_ENGINE_VERSION};
+
+/// 判定来源戳（B05 第 8 条）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EngineStamp {
+    /// 结构层引擎标识（ADR-003：引擎可整体替换，结论必须自报是谁产的）。
+    pub engine: String,
+    /// 引擎版本。
+    pub engine_version: String,
+    /// JSON Schema 方言。
+    pub dialect: String,
+    /// 生效规则集（Rule ID + Version，§9.3）。
+    pub rules: Vec<RuleIdentity>,
+}
+
+impl EngineStamp {
+    /// 当前生效的戳（规则清单从 [`TypeRules`] 实取，不另写一份）。
+    #[must_use]
+    pub fn current() -> Self {
+        let rules = TypeRules::new()
+            .map(|rules| rules.identities())
+            .unwrap_or_default();
+        Self {
+            engine: format!("{PROJECTION_ENGINE} + modlattice-schema/type-resolver"),
+            engine_version: format!("{TYPE_RULE_ENGINE_VERSION}+{PROJECTION_VERSION}"),
+            dialect: JSON_SCHEMA_DIALECT.to_string(),
+            rules,
+        }
+    }
+}
 
 /// 单层执行结果。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +134,10 @@ pub struct ValidationResult {
     pub completed_at: Timestamp,
     /// 逐层执行状态（§9.1，恒定四条）。
     pub layer_results: Vec<LayerResult>,
+    /// 判定来源戳（B05 第 8 条）。`None` 只有一种合法含义：本次没有任何层真正执行，
+    /// 因此没有引擎结论可归因；B05 之前落库的历史行同样读为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineStamp>,
 }
 
 impl ValidationResult {
@@ -173,6 +215,7 @@ pub struct ValidationResultBuilder {
     started_at: Timestamp,
     completed_at: Option<Timestamp>,
     layers: Vec<LayerResult>,
+    engine: Option<EngineStamp>,
 }
 
 impl ValidationResultBuilder {
@@ -191,6 +234,7 @@ impl ValidationResultBuilder {
             started_at,
             completed_at: None,
             layers: Vec::new(),
+            engine: None,
         }
     }
 
@@ -214,6 +258,13 @@ impl ValidationResultBuilder {
         self
     }
 
+    /// 显式指定判定来源戳（外部注入，例如 runtime 传入自己实际使用的引擎版本）。
+    /// 不调用时，[`Self::finish`] 在「至少一层真正执行」的情况下自动盖当前版本戳。
+    pub fn engine(mut self, stamp: EngineStamp) -> Self {
+        self.engine = Some(stamp);
+        self
+    }
+
     /// 收敛为结果。缺层会被补齐为 `NOT_EXECUTED`——**而不是跳过**。
     pub fn finish(self) -> SchemaResult<ValidationResult> {
         let completed_at = self.completed_at.unwrap_or_else(Timestamp::now_utc);
@@ -223,6 +274,11 @@ impl ValidationResultBuilder {
             );
         }
         let mut layers = self.layers;
+        // 盖戳要在补位之前判断：补位出来的 NOT_EXECUTED 不是引擎结论。
+        let executed = layers
+            .iter()
+            .any(|r| r.status != ValidationStatus::NotExecuted);
+        let engine = self.engine.or_else(|| executed.then(EngineStamp::current));
         for layer in ValidationLayer::ALL {
             if !layers.iter().any(|r| r.layer == layer) {
                 layers.push(LayerResult::not_executed(layer, "引擎未分派该层"));
@@ -242,6 +298,7 @@ impl ValidationResultBuilder {
             started_at: self.started_at,
             completed_at,
             layer_results: layers,
+            engine,
         })
     }
 }
@@ -464,5 +521,89 @@ mod tests {
         assert_eq!(back, result);
         assert_eq!(value["layerResults"].as_array().unwrap().len(), 4);
         assert_eq!(value["status"], serde_json::json!("PARTIAL"));
+    }
+
+    // ─────────── 不变式 3：结论必须可归因到具体版本（B05 第 8 条） ───────────
+
+    #[test]
+    fn executed_layers_carry_an_engine_stamp() {
+        let (model_id, revision_id, reference) = ids();
+        let result =
+            ValidationResult::builder(model_id, revision_id, reference, Timestamp::now_utc())
+                .layer(passing(ValidationLayer::Semantic))
+                .finish()
+                .unwrap();
+        let stamp = result.engine.clone().expect("已执行的层必须带来源戳");
+        assert!(stamp.engine.contains("modlattice-schema"));
+        assert_eq!(stamp.dialect, JSON_SCHEMA_DIALECT);
+        assert!(!stamp.engine_version.is_empty());
+        // 规则清单从 TypeRules 实取：13 条类型/文本/基数规则全部在案，不是随手填几个。
+        assert_eq!(stamp.rules.len(), 13);
+        assert!(
+            stamp
+                .rules
+                .iter()
+                .any(|rule| rule.rule_id.as_str() == "rule.schema.type.depth")
+        );
+        assert!(stamp.rules.iter().all(|rule| rule.version >= 1));
+    }
+
+    #[test]
+    fn nothing_executed_leaves_no_stamp_rather_than_a_fabricated_one() {
+        let (model_id, revision_id, reference) = ids();
+        // 一层都没派发：只得到补位的 NOT_EXECUTED，不得伪造“当前版本跑过”。
+        let result =
+            ValidationResult::builder(model_id, revision_id, reference, Timestamp::now_utc())
+                .finish()
+                .unwrap();
+        assert!(result.engine.is_none());
+        assert_eq!(result.status, ValidationStatus::NotExecuted);
+        // 只有未执行留痕的层同样不算引擎结论。
+        let skipped = ValidationResult::builder(
+            model_id,
+            revision_id,
+            result.schema_reference.clone(),
+            Timestamp::now_utc(),
+        )
+        .layer(LayerResult::not_executed(
+            ValidationLayer::Reference,
+            "无引用解析器",
+        ))
+        .finish()
+        .unwrap();
+        assert!(skipped.engine.is_none());
+    }
+
+    #[test]
+    fn explicit_stamp_overrides_the_default_and_legacy_payload_still_parses() {
+        let (model_id, revision_id, reference) = ids();
+        let custom = EngineStamp {
+            engine: "external/validator".into(),
+            engine_version: "9.9.9".into(),
+            dialect: JSON_SCHEMA_DIALECT.into(),
+            rules: Vec::new(),
+        };
+        let result =
+            ValidationResult::builder(model_id, revision_id, reference, Timestamp::now_utc())
+                .layer(passing(ValidationLayer::Syntax))
+                .engine(custom.clone())
+                .finish()
+                .unwrap();
+        assert_eq!(result.engine.as_ref(), Some(&custom));
+
+        // B05 之前的落盘行没有 `engine` 键：必须能读回且读为 `None`（而不是拒解析）。
+        let mut legacy = serde_json::to_value(&result).unwrap();
+        legacy.as_object_mut().unwrap().remove("engine");
+        let back: ValidationResult = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(back.engine.is_none());
+        assert_eq!(back.status, result.status);
+        assert_eq!(back.layer_results, result.layer_results);
+        // 新结果没有未执行的层时 `engine` 键才存在，跳层行不落空键（旧字节不变）。
+        assert!(legacy.get("engine").is_none());
+        let stamped = serde_json::to_value(&result).unwrap();
+        assert_eq!(
+            stamped["engine"]["engineVersion"],
+            serde_json::json!("9.9.9")
+        );
     }
 }

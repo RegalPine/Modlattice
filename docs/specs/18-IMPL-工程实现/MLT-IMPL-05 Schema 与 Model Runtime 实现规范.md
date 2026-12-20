@@ -85,6 +85,11 @@ Modlattice Schema 还需要支持：
 
 JSON Schema 只能作为结构验证的基础工具之一。
 
+B05 投影口径（MLT-ADR-024 §Decision 5）：`TypeRef → JSON Schema 2020-12` 的投影必须保留
+`$defs`、组合分支（`anyOf` 等）与格式策略，且**只允许内部片段引用**；禁止网络与任意文件
+的外部 `$ref`，对外部提供的 `jsonSchema` 载体同样执行该闸门。投影与领域判定**已知不等价**
+时必须显式注记（如 Set 去重按 canonical 值而非 JSON 值），不得假装两层结论永远相同。
+
 ## 3. 整体运行时架构
 
 ```text
@@ -190,6 +195,29 @@ Model Revision 必须明确引用所使用的 Schema 版本，不能只记录一
 
 复杂领域类型可以在基础类型上扩展。
 
+#### 5.1.1 类型全集与可声明形态（B05／MLT-ADR-024 收口）
+
+上表的十类基础类型仍是**封闭词表**（ADR-018 已 ACCEPTED 结论不变）。MLT-ARCH-004 §5.2／
+§5.4／§5.6 与 MLT-04-03 §5.2／§6 定义的扩展与组合形态不再是「未覆盖缺口」，而是
+`TypeRef` 上**带结构参数的可声明形态**（共 13 个变体），且判定只有 schema 一份实现：
+
+| 形态 | 必需结构参数 | 判定要点 |
+|---|---|---|
+| `Base`／`Array`／`Named` | Array 必须带元素类型 | 线形态逐字不变（旧契约字节与 canonical 摘要不得漂移） |
+| `Number` | `min`／`max`／`integerOnly` | 有效数值 + 声明边界，不能只看能转成浮点；边界值本身不收 NaN／无穷，`min > max` **定义阶段即拒** |
+| `Duration` | 无 | 完整受支持 ISO-8601 时段语法，不是前缀猜测 |
+| `Identifier` | `rule`（UUID／ULID／业务编码含前缀与长度界） | 按声明规则校验，**不以非空文本代替** |
+| `Uri` | `schemes` | RFC 3986 URI-reference；scheme 受声明列表限制 |
+| `List`／`Set` | `of` + 基数上下界 | List 有序可重复；Set 按 ADR-017 canonical 值去重 |
+| `Map` | `key` + `value` | 键在 JSON object 承载下不可表示为字符串时**定义阶段即拒** |
+| `Record` | `fields` + `unknownFields` | 两者均为必填声明；未知字段策略不得「没写就等于放行」 |
+| `Union` | `branches`（≥2）+ `discriminator` | 至少命中一个明确分支，并报告未命中分支的原因 |
+| `Optional` | `of` + `nullable` + `absentAllowed` | 两轴分开：「允许 null」不等同于「可以缺省」 |
+
+`DomainType` 不新增变体：它就是 `Named`，语义为「解析已注册定义**并执行其约束**」。
+以上形态的判定**只能住在本 crate 的类型解析层**（§7.2）：能力 Handler、REST／CLI／MCP
+投影均不得自写类型规则，只能委托或渲染结果（否则同一声明在不同入口结论分叉）。
+
 ### 5.2 字段定义
 
 字段定义至少包含：
@@ -271,6 +299,14 @@ Schema 应能够描述模型中的关系。
 
 类型解析结果应保留足够的字段路径信息，便于错误定位。
 
+B05 后本节的三条硬口径（MLT-ADR-024）：
+
+1. **唯一领域引擎**：类型语义（包括扩展与集合形态）只在 `modlattice-schema` 的类型解析层
+   实现一次；运行时／能力层的粗筛已全部迁回本层，Handler 只负责委托与结果渲染。
+2. **有界递归**：引用深度上限默认 64，问题集合上限默认 1000；超限必须给出明确规则问题
+   （含定位），不得无限遍历引用环，也不得静默截断后当作通过。
+3. **可归因**：每条结论携带规则标识与版本，整体结论携带判定来源戳（见 §9.2 的 `Engine`）。
+
 ## 8. Reference Resolver
 
 Reference Resolver 负责解析模型与其他领域资产之间的引用。
@@ -348,6 +384,20 @@ Status：
 - NOT_EXECUTED
 
 未执行的检查不能被记录为通过。
+
+B05 补充（MLT-ADR-024 §Decision 5）：`ValidationResult` 必须携带**判定来源戳**，否则
+历史结论无法回答「是谁、按哪版规则判的」（R-13 的可归因要求）：
+
+```text
+Engine
+├── Dialect            JSON Schema 方言（声明层）
+├── EngineVersion      实际执行判定的引擎／实现版本
+├── SchemaVersion      被应用的 Schema 版本
+└── Rules[]            规则清单（RuleId + RuleVersion），条数从实现实取而非文档常数
+```
+
+每条 `Issues[].RuleReference` 必须能回指到 `Rules[]` 中的实际条目；投影侧（如
+`TypeRef → JSON Schema`）同样记录投影器标识与投影规则版本。
 
 ### 9.3 验证规则
 

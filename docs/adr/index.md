@@ -32,12 +32,15 @@
 | MLT-ADR-020 | 历史内存 Generation Journal | SUPERSEDED | P4／B02 | B02 | B02 | modlattice/docs/implementation/B02-evidence.md | ADR-009 |
 | MLT-ADR-021 | rmcp 3.16.0 精确冻结与 transport feature 编译 | ACCEPTED | B02 | B02 | B02 | modlattice/docs/implementation/B02-evidence.md | - |
 | MLT-ADR-022 | Embedded stdio＋Remote MCP P0 | DEFERRED | B02／B08 | B02 | B02 | modlattice/docs/implementation/B02-evidence.md（业务接线未完成） | - |
-| MLT-ADR-023 | model.revision.create 与实例／类型发现语义 | PROPOSED | B05 | - | - | - | - |
-| MLT-ADR-024 | 类型系统、生成前置与 Ownership 语义统一 | PROPOSED | B05 | - | - | - | - |
+| MLT-ADR-023 | model.revision.create 独立（CAP-MOD-13）与实例／类型发现拆分（三协议接线待 B08） | ACCEPTED | B05 | B05 | B05 | modlattice/docs/implementation/B05-evidence.md | - |
+| MLT-ADR-024 | 类型系统完整语义统一（生成前置与 Ownership 执行落地待 B06） | ACCEPTED | B05 | B05 | B05 | modlattice/docs/implementation/B05-evidence.md | - |
 
 ## 历史编号映射与现行范围
 - 根 ADR-019（Template Engine）和 ADR-020（Generation Journal）保持编号；实施目录原 ADR-019（rmcp）重编号 ADR-021，原 ADR-020（stdio）重编号 ADR-022。
-- ADR-023／024 在全局查重后预留给 B05，不自动换号；未取得实现与证据前保持 PROPOSED。
+- ADR-023／024 在全局查重后预留给 B05，不自动换号；B05 已携实现与测试证据推进至
+  ACCEPTED，但各自的 ACCEPTED 范围受限：ADR-023 只覆盖能力映射与发现语义拆分（三协议
+  投影接线属 B08）；ADR-024 只覆盖类型全集语义与兼容性口径（生成前置执行与 Ownership
+  三类落地属 B06，因此**不等于 RISK-LEDGER R-4 已关闭**）。
 - ADR-009／013 的 ACCEPTED 限于机制／契约方向，不代表完整增量或三协议业务已验收；ADR-015 收回阶段 7 未测有效隔离的宽泛 ACCEPTED，当前 DEFERRED。
 - POC-04～06 保持原 PROPOSED／DEFERRED 分级；推进只能新增独立 `Implementation Evidence`，不改历史 PoC 报告。
 
@@ -74,6 +77,8 @@
 | MLT-ADR-020 | `MLT-ADR-020-generation-journal-storage.md` | SUPERSEDED（内存承载被 ADR-009 JSONL 方向替代） |
 | MLT-ADR-021 | `modlattice/docs/adr/MLT-ADR-021-rmcp-version-freeze.md` | ACCEPTED（版本及 feature 编译） |
 | MLT-ADR-022 | `modlattice/docs/adr/MLT-ADR-022-stdio-p0-transport.md` | DEFERRED（Embedded／Remote 真接线未完成） |
+| MLT-ADR-023 | `MLT-ADR-023-model-revision-discovery.md` | 已建，**ACCEPTED**（B05：`model.revision.create`→新增 CAP-MOD-13、`model.discover`→CAP-MOD-03 仅实例搜索、类型发现拆为 `schema.types.discover`→CAP-SCH-05；矩阵 §5.1／§6.1 显式映射运行时 ID 与契约版本。已登记 Definition 的 `provenance` 没有原地改写。REST／CLI／MCP 接线待 B08。半可逆） |
+| MLT-ADR-024 | `MLT-ADR-024-type-semantics-unification.md` | 已建，**ACCEPTED**（B05：十类 `PrimitiveType` 保留，`TypeRef` 13 变体的判定由 `TypeResolver` 唯一承担；运行时粗筛迁回 schema，`model.validate.semantic` 以 1.1.0 表达收紧；`projection.rs` 承 `TypeRef`→2020-12 投影与内部 `$ref` 闸门；旧线形态与 canonical 金标不变。生成前置与 Ownership 执行属 B06，不等于 R-4 关闭。难逆） |
 
 > 未被任何 PoC 触达且无任何可记证据的编号（012）仍为 ARCH-015 §4.4 预留目录，**阶段 0 不预建空壳记录**；对应预研 spike 完成后按 `template.md` 建档并保持 PROPOSED/DEFERRED。已建档的 006/007/008/009/011/013/015 均携带实质内容（实测候选对比 + 待验证问题清单），非空壳。
 >

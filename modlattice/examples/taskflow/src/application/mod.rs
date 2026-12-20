@@ -33,6 +33,6 @@ pub use assets::{
 };
 pub use resolution::{ModelCatalogReferenceResolver, RepositorySchemaResolver};
 pub use services::{
-    ModelOutcome, NewTask, ProjectOutcome, RevisionOutcome, TaskChanges, TaskFlowServices,
-    TaskOutcome, validation_json,
+    ModelOutcome, ModelTypeDescriptor, NewTask, ProjectOutcome, RevisionOutcome, TaskChanges,
+    TaskFlowServices, TaskOutcome, TypeSpecSummary, validation_json,
 };

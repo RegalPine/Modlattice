@@ -1,9 +1,10 @@
 //! GP MCP 端到端验证（ARCH-007 §14.1）。
 //!
-//! 本测试证明 TaskFlow 的十项能力可通过 MCP ToolRegistry 被外部 Agent 发现与调用。
+//! 本测试证明 TaskFlow 登记的全部能力（§7 十项 + B05 新增 `schema.types.discover`，共十一项）
+//! 可通过 MCP ToolRegistry 被外部 Agent 发现与调用。
 //! 验证链路：
 //!
-//! 1. 装配 TaskFlow（十项 ACTIVE 能力）；
+//! 1. 装配 TaskFlow（十一项 ACTIVE 能力）；
 //! 2. 从 `CapabilityDiscoveryService` 构建 MCP `ToolRegistry`；
 //! 3. 通过 `tools/list` 等价操作发现全部 Tool；
 //! 4. 通过 `tools/call` 等价操作调用 TaskFlow 7 步核心链路；
@@ -32,7 +33,7 @@ use modlattice_kernel::{
     WorkspaceId,
 };
 use modlattice_mcp::ToolRegistry;
-use taskflow::capabilities::{CAPABILITY_VERSION, TaskFlowRuntime};
+use taskflow::capabilities::{CAPABILITY_VERSION, TaskFlowRuntime, catalogue};
 use taskflow::support::DataDir;
 
 /// MCP GP 验证夹具。
@@ -49,7 +50,7 @@ impl McpGolden {
         let dir = DataDir::new(tag);
         let actor = ActorId::new(EntityId::now_v7());
         let runtime = TaskFlowRuntime::build(dir.path(), actor, Arc::new(PolicyGate::new()))
-            .expect("TaskFlow 十项能力必然可装配");
+            .expect("TaskFlow 登记的十一项能力必然可装配");
 
         // 从发现服务构建 MCP ToolRegistry（等价于 McpGateway::build_tool_registry）
         let descriptors = runtime
@@ -108,16 +109,27 @@ fn mcp_agent_can_discover_all_taskflow_tools() {
     let golden = McpGolden::new("mcp-gp-discover");
     let tools = golden.tool_registry.list_tools();
 
-    // TaskFlow 注册了 10 项能力，MCP ToolRegistry 应暴露 10 个 Tool
+    // MCP 投影必须与能力登记表 1:1：Tool 名集合既不得漏投也不得多投。
+    // 具体项数锁在 `src/capabilities/mod.rs` 的装配自检里（新增能力必须同时改那一行，
+    // 迫使改动者回 BASE-03 矩阵与 capability-mapping 登记），本测试不重复写死数字——
+    // 同一事实锁两处，日后只会漂移成两个互相矛盾的常数。
     assert_eq!(
         tools.len(),
-        10,
-        "MCP Agent 应发现 TaskFlow 全部 10 项能力，实际 {} 项",
-        tools.len()
+        catalogue().len(),
+        "MCP Agent 应发现 TaskFlow 全部已登记能力：登记表 {} 项、Tool {} 项",
+        catalogue().len(),
+        tools.len(),
     );
 
-    // 验证关键 Tool 名称存在
-    let tool_names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+    // 名称集合逐项相等（排序后比较，避免断言序列化顺序）。
+    let mut tool_names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+    tool_names.sort_unstable();
+    let mut registered: Vec<&str> = catalogue().iter().map(|spec| spec.id).collect();
+    registered.sort_unstable();
+    assert_eq!(tool_names, registered, "Tool 名集合必须逐项等于能力登记表");
+
+    // 关键 Tool 名称显式点名：`schema.types.discover` 是 B05 新增的独立入口（ADR-023
+    // §Decision 3），它没有并入 `model.discover`，因此在 MCP 侧也必须单独可见。
     for expected in [
         "taskflow.project.create",
         "taskflow.project.get",
@@ -127,6 +139,9 @@ fn mcp_agent_can_discover_all_taskflow_tools() {
         "model.create",
         "model.read",
         "model.validate",
+        "model.revision.create",
+        "model.discover",
+        "schema.types.discover",
     ] {
         assert!(
             tool_names.contains(&expected),

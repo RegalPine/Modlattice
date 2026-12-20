@@ -105,14 +105,14 @@ impl TypeRegistry {
                 self.resolve(target)?;
             }
             while let Some(reference) = pending.pop() {
-                match reference {
-                    crate::types::TypeRef::Named { key } => {
-                        // 自引用（树形结构）是合法形态，但目标必须存在。
-                        self.resolve(key)?;
-                    }
-                    crate::types::TypeRef::Array { of } => pending.push(of),
-                    crate::types::TypeRef::Base { .. } => {}
+                if let crate::types::TypeRef::Named { key } = reference {
+                    // 自引用（树形结构）是合法形态，但目标必须存在。
+                    self.resolve(key)?;
+                    continue;
                 }
+                // B05：新增的组合形态（List/Set/Map/Record/Union/Optional）同样要闭合，
+                // 否则「引用不存在」只能到运行期才暴露。
+                pending.extend(reference.nested());
             }
         }
         Ok(())

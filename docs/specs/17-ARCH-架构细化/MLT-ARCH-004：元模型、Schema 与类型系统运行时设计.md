@@ -309,6 +309,22 @@ Domain Type 用于表达具有领域意义的类型。
 
 Domain Type 可以由基础类型构造，但必须保留其领域语义。
 
+### 5.7 类型语义的实现归属与边界（B05／MLT-ADR-024）
+
+§5.2～§5.6 的类型不再是「设计目标」：它们在 `modlattice-schema` 中已获得声明形态与
+可验证判定（共 13 个类型引用变体）。实现归属固定如下：
+
+| 本节 | 声明形态 | 判定所在 |
+|---|---|---|
+| §5.2 Number／Duration／Identifier／URI | `Number{min,max,integerOnly}`、`Duration`、`Identifier{rule}`、`Uri{schemes}` | schema 类型解析层（完整 ISO-8601 时段、RFC 3986 URI-reference、按声明规则的 UUID／ULID／业务编码；`Number` 的 `min > max` 在定义阶段拒） |
+| §5.4 List／Set／Map | `List{of,基数}`／`Set{of,基数}`／`Map{key,value}` | schema；Set 按 canonical 值去重，Map 键不可表示为字符串时定义阶段即拒 |
+| §5.5 Reference | 具名引用／引用类型 | schema 引用解析；未注册目标报错而非空过 |
+| §5.6 Domain Types | 具名引用（不另设变体） | 解析已注册定义**并执行其约束**，不是只校文本非空 |
+
+硬约束：**任何能力层／运行时层不得另写一套类型形态判定**。运行时只负责装配与委托（ADR-018
+的组件归属结论），否则同一声明会在不同入口得到不同结论。递归深度默认 64、问题集合默认
+1000，超限必须报明确问题而不是无限遍历。
+
 ## 6. Schema 表达与解析
 
 ### 6.1 首期表达方式
@@ -384,6 +400,12 @@ Schema Runtime 应提供 Schema Compiler。
 | Schema Compiler | 生成运行时定义 |
 | Constraint Engine | 执行结构和约束规则 |
 | Compatibility Checker | 检查 Schema 兼容性 |
+
+B05 实现对应关系（MLT-ADR-024）：上表的 **Type Checker + Constraint Engine** 在实现里
+合为一个领域引擎入口（`modlattice-schema` 的类型解析层），而不是两处实现；`Schema Compiler`
+方向上的对外表达由同一层的 `TypeRef → JSON Schema 2020-12` 投影承担，且只允许内部
+片段引用（禁止网络与任意文件的外部 `$ref`）。能力侧的 `model.validate.semantic` 仅做
+委托与结果渲染，不携带任何形态规则。
 
 ### 7.2 运行流程
 

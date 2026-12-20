@@ -141,6 +141,7 @@ API、CLI 和 MCP 必须调用相同的 Application Service。
 | CAP-MOD-10 | 模型版本管理 | ModelVersionService | POST /models/{id}/versions | model version create | create_model_version |
 | CAP-MOD-11 | 创建模型基线 | ModelBaselineService | POST /model-baselines | model baseline create | create_model_baseline |
 | CAP-MOD-12 | 查询模型追踪关系 | ModelTraceService | GET /models/{id}/trace | model trace | trace_model |
+| CAP-MOD-13 | 创建模型修订 | ModelCommandService | POST /models/{id}/revisions | model revision create | create_model_revision |
 
 ### 能力约束
 
@@ -148,6 +149,30 @@ API、CLI 和 MCP 必须调用相同的 Application Service。
 - 模型修改必须生成可追踪的 Revision。
 - 基线冻结后不得静默修改。
 - 模型组合必须检查跨模型引用和依赖完整性。
+- **CAP-MOD-13 与 CAP-MOD-10 不得合用**：`ModelRevision`（创建即不可变）与
+  `ModelVersion`（必须引用确定 `SourceRevisionId`）是两个对象，版本发布不得被读成
+  「等价于追加一条修订」，反之也不行（MLT-IMPL-04 §9／§14，裁决见 MLT-ADR-023 §Decision 1）。
+- CAP-MOD-03（搜索模型）只覆盖**模型实例检索**，不包含「已注册模型类型有哪些」；
+  后者属 CAP-SCH-05（MLT-ADR-023 §Decision 2／§Decision 3）。
+
+### 5.1 运行时映射与契约版本（B05／MLT-ADR-023）
+
+本表前两列是能力身份，后四列是人读接口投影。**运行时点分 ID 不等于下表中的 CLI
+命令名或 MCP Tool 名**：Executor 只认 `CapabilityId`（点分小写）+ 具体契约版本，
+下表把两侧的对应关系固定下来，避免「拿 Tool 名当运行时 ID」的隐性约定（§18.8）。
+
+| Capability ID | 运行时 `CapabilityId` | 契约版本 | 当前登记处 | 状态（§17） |
+|---|---|---|---|---|
+| CAP-MOD-01 | `model.create` | 1.0.0 | `examples/taskflow` 宿主 | Implemented（示例宿主，未经 REST 接线） |
+| CAP-MOD-02 | `model.read` | 1.0.0 | `examples/taskflow` 宿主 | Implemented（同上） |
+| CAP-MOD-03 | `model.discover` | 1.0.0 | `examples/taskflow` 宿主 | Implemented（同上） |
+| CAP-MOD-13 | `model.revision.create` | 1.0.0 | `examples/taskflow` 宿主 | Implemented（同上） |
+| CAP-VAL-04 | `model.validate` | 1.0.0 | `examples/taskflow` 宿主 | Implemented（同上） |
+
+上表只记录**已存在的运行时能力入口**：REST 的 `GET /models`、CLI `model search`、
+MCP `search_models` 是同一能力的对外投影形态，其中业务接线属 B08（当前 REST 模型
+端点返回 `503`，不冒充已实现）。`taskflow.*` 与 `model.validate.semantic` 等实施专用
+能力不进本表，按 `modlattice/docs/decisions/capability-mapping.md` 处置。
 
 ---
 
@@ -169,6 +194,20 @@ API、CLI 和 MCP 必须调用相同的 Application Service。
 - Schema 变更必须具有版本管理。
 - 已被正式模型引用的 Schema 不得被无记录地修改。
 - Schema 查询必须支持模型建模所需的类型发现。
+- 类型发现与模型实例搜索（CAP-MOD-03）**不得共用入口与返回形状**：两者的权限面、
+  顶层键和条目字段集互不包含（MLT-02-03 交互面一致性 + MLT-ADR-023 §Decision 3），
+  否则「能搜资产」会被读成「能读类型字典」。
+
+### 6.1 运行时映射与契约版本（B05／MLT-ADR-023）
+
+| Capability ID | 运行时 `CapabilityId` | 契约版本 | 当前登记处 | 状态（§17） |
+|---|---|---|---|---|
+| CAP-SCH-05 | `schema.types.discover` | 1.0.0 | `examples/taskflow` 宿主 | Implemented（示例宿主，未经 REST 接线） |
+
+该入口返回类型字典（已登记 `ModelType` + 各自钉定的 Schema 坐标 + 类型系统词表与
+判定引擎戳），**不返回资产实例**；分页、过滤与排序语义属资产侧，留在 CAP-MOD-03。
+类型字典携带引擎戳是 MLT-ADR-024 §Decision 3 在发现面上的落点：对外回答「哪些类型
+存在、按谁的规则判定」必须可核对。
 
 ---
 
@@ -486,7 +525,9 @@ Agent 应通过能力发现确定可用 Tool，而不是依赖硬编码工具名
 | Released | 已在正式版本中发布 |
 | Deprecated | 已废弃 |
 
-当前所有映射属于规范设计状态，不代表已经完成代码实现。
+当前所有映射属于规范设计状态，不代表已经完成代码实现。例外只限于已按 §5.1／§6.1
+登记的运行时入口：那些能力在 TaskFlow 示例宿主上已注册并经真实 Executor 调用（状态
+读到 Implemented），但**不因此升为 Tested／Released**——协议侧接线与验收属 B08。
 
 首期实现应优先保证：
 
@@ -551,6 +592,14 @@ Agent 应通过能力发现确定可用 Tool，而不是依赖硬编码工具名
 
 API、CLI 和 MCP 调用必须能够关联同一执行上下文和审计记录。
 
+### 18.8 Runtime Identity Separation
+
+矩阵中的 Capability ID、REST 路径、CLI 命令名、MCP Tool 名与运行时的点分
+`CapabilityId` 是**四个独立命名空间**，映射必须显式登记（如 §5.1／§6.1），不得由命名
+相似度推断。同理，契约版本不接受 `latest` 一类软版本：调用方必须解析到具体版本，
+未登记的 `(id, version)` 直接拒绝，不回落同 ID 的其它版本（MLT-IMPL-05 §6.2／
+MLT-ADR-023 §Decision 4）。
+
 ---
 
 ## 19. 设计决策
@@ -569,6 +618,9 @@ API、CLI 和 MCP 调用必须能够关联同一执行上下文和审计记录�
 | BASE-03-D10 | 所有正式能力必须具有测试覆盖要求。 |
 | BASE-03-D11 | MCP Tool 不得绕过 Domain Services。 |
 | BASE-03-D12 | 当前映射表属于设计基线，不代表代码已经实现。 |
+| BASE-03-D13 | 修订创建与版本发布分属两个能力（CAP-MOD-13 / CAP-MOD-10），不得互相代称（B05／MLT-ADR-023）。 |
+| BASE-03-D14 | 模型实例搜索与模型类型发现分属两个能力（CAP-MOD-03 / CAP-SCH-05），权限面与返回形状不得混用（B05／MLT-ADR-023）。 |
+| BASE-03-D15 | 运行时点分 `CapabilityId`、契约版本与 API／CLI／MCP 投影名必须显式映射，不得按名称相似度推断或接受 `latest`（B05／§18.8）。 |
 
 ---
 

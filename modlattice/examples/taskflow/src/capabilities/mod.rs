@@ -1,4 +1,5 @@
-//! 十项能力的 Definition / 输入输出契约 / Handler（MLT-IMPL-08 §7）。
+//! §7 十项能力 + B05 新增的 `schema.types.discover`（共十一项）的 Definition / 输入输出契约 /
+//! Handler（MLT-IMPL-08 §7）。
 //!
 //! ## §7 能力清单与本文件的对应
 //!
@@ -9,6 +10,7 @@
 //! | `model.validate` | R0 | [`TaskFlowServices::validate_model`] |
 //! | `model.revision.create` | R1 | [`TaskFlowServices::create_model_revision`] |
 //! | `model.discover` | R0 | [`TaskFlowServices::discover_models`] |
+//! | `schema.types.discover` | R0 | [`TaskFlowServices::discover_model_types`] |
 //! | `taskflow.project.create` | R1 | [`TaskFlowServices::create_project`] |
 //! | `taskflow.project.get` | R0 | [`TaskFlowServices::get_project`] |
 //! | `taskflow.task.create` | R1 | [`TaskFlowServices::create_task`] |
@@ -34,11 +36,25 @@
 //! 不是文档装饰。子集实现与引擎的差分证据在
 //! `crates/modlattice-runtime/tests/contract_validation.rs`。
 //!
-//! ## 实施专用能力的登记口径
+//! ## 能力的矩阵来路与登记口径
 //!
-//! `model.revision.create` 与 `model.discover` 不在 BASE-03 能力矩阵里，按
-//! `docs/decisions/capability-mapping.md` §1 的处置以
+//! 阶段 1（F6）当时 `model.revision.create` 与 `model.discover` 不在 BASE-03 能力矩阵里，
+//! 按 `docs/decisions/capability-mapping.md` §1 的处置以
 //! [`CapabilityProvenance::ImplementationOnly`] 登记，不擅自映射或扩表（RISK-LEDGER R-3）。
+//!
+//! **B05 后的口径**（ADR-023）：R-3 的两项待裁决已给出结论——`model.discover` 就是
+//! 资产侧的模型搜索（对应已有 CAP-MOD-03），类型发现拆为独立的
+//! `schema.types.discover`（对应已有 CAP-SCH-05），`model.revision.create` 新增
+//! CAP-MOD-13。已登记的 Definition **不原地改写**（来路仍为 `ImplementationOnly`），
+//! 正式映射只进矩阵与本表；理由见 `capability-mapping.md` §6.2——对外可核对的是
+//! 「矩阵编号 ↔ 运行时点分 ID ↔ 契约版本」那张表，不是定义体上的一个标签字段。
+//!
+//! 两个 discover 的权限面与返回形状严格分离（B05 验收原文）：
+//!
+//! | 能力 | 权限 | 返回顶层键 | 条目字段 |
+//! |---|---|---|---|
+//! | `model.discover` | `model:discover` | `items` / `total` | `model_id` / `current_revision` / … |
+//! | `schema.types.discover` | `schema:types-discover` | `type_definitions` / `total` / `type_system` | `type_key` / `schema` / `declared_types` |
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -60,6 +76,7 @@ use modlattice_runtime::capability::{
     ExecutionCoordinator, SchemaContractValidator, SqliteEvidenceLedger, SqliteExecutionJournal,
     StaticHandlerResolver, persistent_registry,
 };
+use modlattice_schema::{EngineStamp, ExtendedType, PrimitiveType};
 use serde_json::Value;
 
 use crate::application::{
@@ -73,7 +90,7 @@ pub const CAPABILITY_VERSION: &str = "1.0.0";
 
 /// 一项能力的静态规格。
 ///
-/// 刻意做成纯数据：Definition 与 Handler 都由它派生，十项能力因此共享同一套
+/// 刻意做成纯数据：Definition 与 Handler 都由它派生，全部能力因此共享同一套
 /// 装配代码——「漏了 input schema」「风险等级与文档不一致」这类问题只会出现在
 /// 这张表里一处，而不是散落在十个构造调用中。
 pub struct CapabilitySpec {
@@ -129,7 +146,8 @@ impl CapabilitySpec {
         .timeout_millis(5_000)
         .status(CapabilityStatus::Draft)
         .side_effect(self.side_effect)
-        // §7.1：这十项都是实施专用能力，映射待评审，不冒充 BASE-03 已收录。
+        // §7.1：这十项都是实施专用能力，不冒充 BASE-03 已收录；B05 后的映射口径
+        // （已进矩阵但不改本字段）见模块文档与 ADR-023 §Decision 5。
         .provenance(CapabilityProvenance::ImplementationOnly)
         .build()?)
     }
@@ -140,7 +158,7 @@ impl CapabilitySpec {
     }
 }
 
-/// 十项能力的登记表（§7）。
+/// 能力登记表（§7 十项 + B05 新增的 `schema.types.discover`）。
 #[must_use]
 pub fn catalogue() -> &'static [CapabilitySpec] {
     static CATALOGUE: OnceLock<Vec<CapabilitySpec>> = OnceLock::new();
@@ -195,7 +213,7 @@ pub fn catalogue() -> &'static [CapabilitySpec] {
             write(
                 "model.revision.create",
                 "创建模型修订",
-                "在既有模型上追加一条修订（实施专用能力，映射待评审，见 capability-mapping.md §1）。",
+                "在既有模型上追加一条修订（CAP-MOD-13；与 CAP-MOD-10 版本发布不得互代，ADR-023 §Decision 1）。",
                 "model:revision-create",
                 CapabilityCategory::Model,
                 SideEffect::ModelMutation,
@@ -203,7 +221,7 @@ pub fn catalogue() -> &'static [CapabilitySpec] {
             read(
                 "model.discover",
                 "发现模型",
-                "按模型类型分页搜索模型资产（实施专用能力，§7.1 待裁决项）。",
+                "按模型类型分页搜索模型资产（CAP-MOD-03；只做实例检索，类型字典走 schema.types.discover，ADR-023 §Decision 2）。",
                 "model:discover",
                 CapabilityCategory::Model,
             ),
@@ -244,6 +262,14 @@ pub fn catalogue() -> &'static [CapabilitySpec] {
                 "按业务 TaskId 反查任务资产与业务事实。",
                 "taskflow:task-read",
                 CapabilityCategory::Project,
+            ),
+            // B05 第 1 条：类型发现不并入模型搜索，独立入口对应 CAP-SCH-05。
+            read(
+                "schema.types.discover",
+                "查询模型类型",
+                "列出已登记的模型类型字典及其钉定 Schema 与类型系统词表（CAP-SCH-05；不返回资产实例）。",
+                "schema:types-discover",
+                CapabilityCategory::Schema,
             ),
         ];
         // 契约逐张补齐：上面构造时留空对象只是为了避免一处二十段字面量。
@@ -373,6 +399,58 @@ pub fn catalogue() -> &'static [CapabilitySpec] {
             "type": "object",
             "required": ["model_id", "revision_id", "task_id", "status"]
         });
+        // `schema.types.discover`：入参只接层级过滤，出参是类型字典而不是资产页。
+        // 与 `model.discover` 的形状不共用（验收原文）由本契约的 `required` +
+        // `tests/type_discovery_vs_model_discovery.rs` 的字段集互斥断言共同保证：内置子集引擎
+        // 不支持 `not`，在这里写它只会得到一个「被当作通过」的装饰件（IMPL-05 §9）。
+        items[10].input_schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "layer": {
+                    "type": "string",
+                    "enum": ["BUSINESS", "REQUIREMENT", "DOMAIN", "SOFTWARE", "IMPLEMENTATION"]
+                }
+            },
+            "additionalProperties": false
+        });
+        items[10].output_schema = serde_json::json!({
+            "type": "object",
+            "required": ["type_definitions", "total", "type_system"],
+            "properties": {
+                "type_definitions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["type_key", "layer", "display_name", "schema", "declared_types"],
+                        "properties": {
+                            "type_key": { "type": "string", "minLength": 1 },
+                            "layer": { "type": "string" },
+                            "display_name": { "type": "string" },
+                            "schema": {
+                                "type": "object",
+                                "required": ["schema_id", "version"]
+                            },
+                            "declared_types": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "required": ["key", "name", "base", "fields"]
+                                }
+                            }
+                        }
+                    }
+                },
+                "total": { "type": "integer" },
+                "type_system": {
+                    "type": "object",
+                    "required": ["primitiveTypes", "extendedTypes", "engine"],
+                    "properties": {
+                        "primitiveTypes": { "type": "array", "minItems": 10, "maxItems": 10 },
+                        "extendedTypes": { "type": "array", "minItems": 8, "maxItems": 8 }
+                    }
+                }
+            }
+        });
         items
     })
 }
@@ -421,7 +499,7 @@ fn lift(error: TaskFlowError) -> CapabilityError {
     }
 }
 
-/// 十项能力共用的 Handler：按 `spec.id` 分派到一个应用服务用例。
+/// 全部能力共用的 Handler：按 `spec.id` 分派到一个应用服务用例。
 ///
 /// 一个类型而非十个，是为了让「Handler 里没有业务判定」这件事可被一眼核对——
 /// 分派表下面只有取字段、调用、拼装三种语句。
@@ -545,6 +623,41 @@ impl SpecHandler {
                     serde_json::json!({ "items": rendered, "total": total }),
                     model_type.unwrap_or("model").to_string(),
                     format!("repository://models?filter={}", model_type.unwrap_or("*")),
+                ))
+            }
+            // B05 第 1 条：类型字典入口。只读注册表与已装载契约，不查资产表，
+            // 因此输出里根本没有 `model_id` 这个字段名——两个能力面的分离在数据
+            // 来源层就不存在交叉，不是靠命名约定假装分开。
+            "schema.types.discover" => {
+                let layer = match body.get("layer") {
+                    Some(value) => Some(value.as_str().ok_or_else(|| {
+                        TaskFlowError::InvalidInput("layer 不是字符串".to_string())
+                    })?),
+                    None => None,
+                };
+                let entries = self.services.discover_model_types(layer)?;
+                let total = entries.len();
+                let rendered: Vec<Value> = entries.iter().map(|entry| entry.to_json()).collect();
+                let engine = serde_json::to_value(EngineStamp::current())
+                    .map_err(|error| TaskFlowError::Serialization(error.to_string()))?;
+                Ok((
+                    serde_json::json!({
+                        "type_definitions": rendered,
+                        "total": total,
+                        "type_system": {
+                            "primitiveTypes": PrimitiveType::ALL
+                                .iter()
+                                .map(|item| item.as_str())
+                                .collect::<Vec<_>>(),
+                            "extendedTypes": ExtendedType::ALL
+                                .iter()
+                                .map(|item| item.as_str())
+                                .collect::<Vec<_>>(),
+                            "engine": engine,
+                        },
+                    }),
+                    layer.unwrap_or("model-types").to_string(),
+                    format!("registry://model-types?layer={}", layer.unwrap_or("*")),
                 ))
             }
             "taskflow.project.create" => {
@@ -788,7 +901,7 @@ pub struct TaskFlowRuntime {
 }
 
 impl TaskFlowRuntime {
-    /// 在指定数据目录上装配全部十项能力并推进到 `Active`。
+    /// 在指定数据目录上装配全部能力并推进到 `Active`。
     ///
     /// 授权器由调用方给出：`main.rs` 与 GP 用例用生产 `PolicyGate::new()`，
     /// GP-10 的「未授权执行 → REJECTED 且不进 Handler」靠的是**受委托主体缺 Delegation**
@@ -912,7 +1025,7 @@ mod tests {
     use modlattice_capability::PolicyGate;
     use modlattice_kernel::{CorrelationId, EntityId, ExecutionId, TraceContext, WorkspaceId};
 
-    /// 十项能力全部登记为 ACTIVE，且 Definition 的契约与风险等级逐项齐备（§7 验收）。
+    /// 全部能力登记为 ACTIVE，且 Definition 的契约与风险等级逐项齐备（§7 验收）。
     #[test]
     fn ten_capabilities_are_registered_active_with_contracts() {
         let dir = crate::support::DataDir::new("cap-catalogue");
@@ -921,8 +1034,15 @@ mod tests {
             ActorId::new(EntityId::now_v7()),
             Arc::new(PolicyGate::new()),
         )
-        .expect("十项能力必然可登记");
-        assert_eq!(catalogue().len(), 10, "§7 清单是十项");
+        .expect("能力登记表必然可登记");
+        // §7 原本是十项；B05 第 1 条把类型发现拆为独立入口后是十一项。
+        // 这里断言具体数字而不是只断言 ≥ 1：新增一项能力必须同时改变本行，
+        // 迫使改动者回到矩阵与 capability-mapping 里登记它。
+        assert_eq!(
+            catalogue().len(),
+            11,
+            "§7 十项 + B05 新增 schema.types.discover"
+        );
         for spec in catalogue() {
             let found = runtime
                 .registry()

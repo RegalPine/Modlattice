@@ -31,11 +31,23 @@ use modlattice_capability::{
     RiskLevel, SideEffect,
 };
 use modlattice_kernel::{ContentDigest, ModelId, RevisionId};
-use modlattice_schema::ExtendedType;
+use modlattice_schema::{
+    EngineStamp, ExtendedType, TypeDefinition, TypeRef, TypeRegistry, TypeResolver,
+};
 use serde_json::Value;
 
 /// 契约版本（与 `requirement.schema.json` 主版本对齐）。
 pub const MODEL_CAPABILITY_VERSION: &str = "1.0.0";
+
+/// `model.validate.semantic` 的契约版本（B05／ADR-024 §Decision 3）。
+///
+/// 1.0.0 的判定是运行时粗筛（Duration 只看 `P` 开头、Uri 只看含冒号、
+/// Identifier/DomainType 只看文本非空）；1.1.0 把判定**整体迁回** `modlattice-schema`
+/// 的领域引擎，同一声明在 REST/CLI/MCP 三个入口必然得到同一结论。
+/// 粗筛会放行不合法内容，因此这不是文档性改动而是语义收紧：**名称与结果形状
+/// 保持 1.0.0 一致**（`passed` / `issues[{ruleKey,severity,path,message}]`），
+/// 只新增可追溯字段（`issues[].ruleId`、`issues[].code`、`engine`）。
+pub const SEMANTIC_VALIDATE_CONTRACT_VERSION: &str = "1.1.0";
 
 /// `model.mapping.*` 两条能力的静态规格。
 pub struct ModelCapabilitySpec {
@@ -66,9 +78,16 @@ impl ModelCapabilitySpec {
     }
 
     /// 解析后的契约版本。
+    ///
+    /// 除 `model.validate.semantic`（1.1.0，判定收紧）外，其余沿用
+    /// [`MODEL_CAPABILITY_VERSION`]；不接受 `latest` 之类的软版本（MLT-BASE-03）。
     pub fn version(&self) -> CapabilityResult<CapabilityVersion> {
-        CapabilityVersion::parse(MODEL_CAPABILITY_VERSION)
-            .map_err(|err| CapabilityError::from_domain_error(&err))
+        let text = if self.id == "model.validate.semantic" {
+            SEMANTIC_VALIDATE_CONTRACT_VERSION
+        } else {
+            MODEL_CAPABILITY_VERSION
+        };
+        CapabilityVersion::parse(text).map_err(|err| CapabilityError::from_domain_error(&err))
     }
 
     /// Handler 自报身份。
@@ -158,7 +177,7 @@ pub fn model_catalogue() -> &'static [ModelCapabilitySpec] {
             ModelCapabilitySpec {
                 id: "model.validate.semantic",
                 title: "语义验证入口",
-                purpose: "按 ARCH-004 §5.2/§5.4 扩展类型体系（ExtendedType 8 类）与 P2-1 六条 Semantic 规则对模型实例进行语义判定，输出结构化报告。",
+                purpose: "把判定委托给 modlattice-schema 的类型领域引擎（TypeResolver）：按 ARCH-004 §5.2/§5.4 八类 ExtendedType 与 MLT-04-03 组合类型对模型实例作语义判定，输出结构化报告与引擎版本戳。能力侧不再自带粗筛规则。",
                 risk: RiskLevel::R0,
                 permission: "model:validate-semantic",
                 side_effect: SideEffect::ReadOnly,
@@ -171,6 +190,14 @@ pub fn model_catalogue() -> &'static [ModelCapabilitySpec] {
                         "fieldTypes": {
                             "type": "object",
                             "description": "字段名→ ExtendedType 稳字串（number/duration/identifier/uri/list/set/map/domain-type）"
+                        },
+                        "typeDeclarations": {
+                            "type": "object",
+                            "description": "1.1.0 新增：字段名→完整 TypeRef 声明。给出后按声明作精确判定（Set 去重、Map 键型、Record/Union/Optional）；缺省则按 ExtendedType 裸枚举判定。"
+                        },
+                        "typeDefinitions": {
+                            "type": "array",
+                            "description": "1.1.0 新增：具名类型定义清单，供 TypeRef::Named 与 domain-type 解析；缺省为空注册表，此时命名引用一律报未注册而不是默许通过。"
                         }
                     }
                 }),
@@ -179,7 +206,11 @@ pub fn model_catalogue() -> &'static [ModelCapabilitySpec] {
                     "required": ["passed", "issues"],
                     "properties": {
                         "passed": { "type": "boolean" },
-                        "issues": { "type": "array" }
+                        "issues": { "type": "array" },
+                        "engine": {
+                            "type": "object",
+                            "description": "判定来源戳：引擎名+版本、JSON Schema 方言、生效规则清单（B05 第 8 条）"
+                        }
                     }
                 }),
             },
@@ -383,6 +414,26 @@ impl ModelMappingHandler {
                     CapabilityError::invalid_field("/input/fieldTypes", "fieldTypes 必填")
                 })?;
                 let map = field_types.as_object().cloned().unwrap_or_default();
+                // 1.1.0：判定整体委托 schema 领域引擎，能力侧不再写任何形态规则。
+                let declarations = body
+                    .get("typeDeclarations")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                let registry = match body.get("typeDefinitions") {
+                    None | Some(Value::Null) => TypeRegistry::new(),
+                    Some(raw) => {
+                        let definitions: Vec<TypeDefinition> = serde_json::from_value(raw.clone())
+                            .map_err(|_| {
+                                CapabilityError::invalid_field(
+                                    "/input/typeDefinitions",
+                                    "typeDefinitions 必须是 TypeDefinition 数组",
+                                )
+                            })?;
+                        TypeRegistry::from_definitions(definitions).map_err(lift_domain)?
+                    }
+                };
+                let resolver = TypeResolver::new(&registry, &[]).map_err(lift_domain)?;
                 let mut issues: Vec<Value> = Vec::new();
                 for (field, type_text) in &map {
                     let Some(text) = type_text.as_str() else {
@@ -394,33 +445,67 @@ impl ModelMappingHandler {
                         }));
                         continue;
                     };
-                    match ExtendedType::parse(text) {
-                        Ok(ext) => {
-                            if let Some(value) = instance.get(field)
-                                && let Some(problem) = check_extended_shape(ext, value)
-                            {
-                                issues.push(serde_json::json!({
-                                    "ruleKey": format!("model.validate.{ext}_shape"),
-                                    "severity": "ERROR",
-                                    "path": format!("$.{field}"),
-                                    "message": problem,
-                                }));
-                            }
+                    let Ok(ext) = ExtendedType::parse(text) else {
+                        issues.push(serde_json::json!({
+                            "ruleKey": "model.validate.extended_type_declared",
+                            "severity": "ERROR",
+                            "path": format!("$.fieldTypes.{field}"),
+                            "message": format!("未知扩展类型 `{text}`（ARCH-004 §5.2/§5.4）"),
+                        }));
+                        continue;
+                    };
+                    // 声明本身不合法是输入错误，不是模型内容问题：不得混进 issues。
+                    let declared = match declarations.get(field) {
+                        Some(raw) => {
+                            let parsed: TypeRef =
+                                serde_json::from_value(raw.clone()).map_err(|_| {
+                                    CapabilityError::invalid_field(
+                                        format!("/input/typeDeclarations/{field}"),
+                                        "typeDeclarations 的取值必须是合法 TypeRef",
+                                    )
+                                })?;
+                            parsed.check_declaration().map_err(|err| {
+                                CapabilityError::invalid_field(
+                                    format!("/input/typeDeclarations/{field}"),
+                                    err.message,
+                                )
+                            })?;
+                            Some(parsed)
                         }
-                        Err(_) => {
-                            issues.push(serde_json::json!({
-                                "ruleKey": "model.validate.extended_type_declared",
-                                "severity": "ERROR",
-                                "path": format!("$.fieldTypes.{field}"),
-                                "message": format!("未知扩展类型 `{text}`（ARCH-004 §5.2/§5.4）"),
-                            }));
-                        }
+                        None => None,
+                    };
+                    let Some(value) = instance.get(field) else {
+                        // 属性未提供：语义层不推断缺省（必填性属结构层，在 schema 验证）。
+                        continue;
+                    };
+                    let path = format!("$.{field}");
+                    let found = match &declared {
+                        Some(type_ref) => resolver.check(type_ref, value, &path),
+                        None => resolver.check_extended(ext, value, &path),
+                    };
+                    for issue in found {
+                        issues.push(serde_json::json!({
+                            "ruleKey": format!("model.validate.{ext}_shape"),
+                            "severity": serde_json::to_value(issue.severity)
+                                .unwrap_or(Value::String("ERROR".to_string())),
+                            "path": issue.location.instance_path,
+                            "message": issue.message,
+                            "ruleId": issue
+                                .rule_reference
+                                .as_ref()
+                                .map(|rule| Value::String(rule.rule_id.as_str().to_string()))
+                                .unwrap_or(Value::Null),
+                            "code": issue.code,
+                        }));
                     }
                 }
                 let passed = issues.iter().all(|i| i["severity"] != "ERROR");
                 Ok(serde_json::json!({
                     "passed": passed,
                     "issues": issues,
+                    // 结论可归因：引擎名/版本/方言/规则清单（B05 第 8 条）。
+                    "engine": serde_json::to_value(EngineStamp::current())
+                        .unwrap_or(Value::Null),
                 }))
             }
             "model.quality.gate" => {
@@ -574,48 +659,6 @@ fn member_text<'a>(row: &'a Value, key: &str) -> Result<&'a str, CapabilityError
 /// ADR-002 与 MLT-14-01 §9.3 的稳定码直通要求。
 fn lift_domain(err: modlattice_kernel::DomainError) -> CapabilityError {
     CapabilityError::from_domain_error(&err)
-}
-
-/// 派生形态判定（P2-7）：仅做 JSON 层面的粗筛，内容级判定属阶段 3 完善。
-fn check_extended_shape(ext: ExtendedType, value: &Value) -> Option<String> {
-    use serde_json::Value as V;
-    match ext {
-        ExtendedType::Number => {
-            if value.is_number() {
-                None
-            } else {
-                Some(format!("`{ext}` 字段应为 JSON number，实际：{value}"))
-            }
-        }
-        ExtendedType::Duration => value.as_str().filter(|s| s.starts_with('P')).map_or_else(
-            || {
-                Some(format!(
-                    "`{ext}` 字段应为 ISO-8601 duration（P 开头），实际：{value}"
-                ))
-            },
-            |_| None,
-        ),
-        ExtendedType::Identifier => value.as_str().filter(|s| !s.trim().is_empty()).map_or_else(
-            || Some(format!("`{ext}` 字段应为非空字符串，实际：{value}")),
-            |_| None,
-        ),
-        ExtendedType::Uri => value.as_str().filter(|s| s.contains(':')).map_or_else(
-            || Some(format!("`{ext}` 字段应为 URI（含 scheme:），实际：{value}")),
-            |_| None,
-        ),
-        ExtendedType::List | ExtendedType::Set => match value {
-            V::Array(_) => None,
-            other => Some(format!("`{ext}` 字段应为 JSON array，实际：{other}")),
-        },
-        ExtendedType::Map => match value {
-            V::Object(_) => None,
-            other => Some(format!("`{ext}` 字段应为 JSON object，实际：{other}")),
-        },
-        ExtendedType::DomainType => value.as_str().filter(|s| !s.trim().is_empty()).map_or_else(
-            || Some(format!("`{ext}` 字段应为具名类型引用字符串，实际：{value}")),
-            |_| None,
-        ),
-    }
 }
 
 /// 映射规则驱动的骨架转换（MLT-07-04 §3 主契约的 P0 落地）。

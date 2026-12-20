@@ -13,7 +13,7 @@
 //!
 //! MLT-ARCH-004 §5.2 的 Number/Duration/Identifier/URI、§5.4 的 List/Set/Map 与
 //! MLT-04-03 §5.2/§6 的 Record/Union/Optional 过去只登记为缺口（ADR-018 §Decision 3），
-//! 现在各自有**带结构参数的声明形态**，语义判定由 [`crate::TypeSemanticsEngine`] 执行：
+//! 现在各自有**带结构参数的声明形态**，语义判定由 [`crate::TypeResolver`] 执行：
 //!
 //! | 形态 | 结构参数 | 缺了会怎样 |
 //! |---|---|---|
@@ -80,6 +80,14 @@ impl<'de> Deserialize<'de> for TypeKey {
     }
 }
 
+/// serde 辅助：`false` 不落键（B05 第 9 条「default ＋ 空值跳过」）。
+///
+/// 只在新增变体的可选参数上使用：旧 `Base`/`Array`/`Named` 的字节形式逐字不变，
+/// 因此已落盘契约的内容摘要不会漂（ADR-017）。
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// 字段/元素指向的类型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -102,14 +110,14 @@ pub enum TypeRef {
     /// 通用数值（ARCH-004 §5.2 Number：覆盖 integer + decimal + 科学计数）。
     #[serde(rename_all = "camelCase")]
     Number {
-        /// 下界（含）。
-        #[serde(default)]
-        min: Option<f64>,
+        /// 下界（含）。缺省与空值都不落键（B05 第 9 条：default ＋ 空值跳过）。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<NumberBound>,
         /// 上界（含）。
-        #[serde(default)]
-        max: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<NumberBound>,
         /// 仅接受整数形态（JSON number 无小数部分）。
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "is_false")]
         integer_only: bool,
     },
     /// 时段（ARCH-004 §5.2 Duration）：完整 ISO-8601 语法，含周形与分数秒。
@@ -123,8 +131,8 @@ pub enum TypeRef {
     /// URI 定位符（ARCH-004 §5.2 Uri）：RFC 3986 URI-reference，绝对与相对均合法。
     #[serde(rename_all = "camelCase")]
     Uri {
-        /// 允许的 scheme；空表示不限制（相对引用仍合法）。
-        #[serde(default)]
+        /// 允许的 scheme；空表示不限制（相对引用仍合法）。空值不落键。
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         schemes: Vec<String>,
     },
     /// 有序可重复集合（MLT-04-03 §5.2 List）。
@@ -133,10 +141,10 @@ pub enum TypeRef {
         /// 元素类型。
         of: Box<TypeRef>,
         /// 基数下界（含）。
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         min_items: Option<usize>,
         /// 基数上界（含）。
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         max_items: Option<usize>,
     },
     /// 去重集合（MLT-04-03 §5.2 Set）：按元素规范化值去重，不是文本去重。
@@ -145,10 +153,10 @@ pub enum TypeRef {
         /// 元素类型。
         of: Box<TypeRef>,
         /// 基数下界（含）。
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         min_items: Option<usize>,
         /// 基数上界（含）。
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         max_items: Option<usize>,
     },
     /// 键值映射（MLT-04-03 §5.2 Map）：键与值都必须声明类型。
@@ -173,7 +181,7 @@ pub enum TypeRef {
         /// 候选分支（至少两个；单分支在定义阶段拒）。
         branches: Vec<TypeRef>,
         /// 判别器属性键；`None` 表示按结构推断（引擎仍必须给出命中分支结论）。
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         discriminator: Option<String>,
     },
     /// 可缺省／可空声明（MLT-04-03 §6.4 Optional）。
@@ -192,15 +200,93 @@ pub enum TypeRef {
     },
 }
 
+/// [`TypeRef::Number`] 的边界值。
+///
+/// 不直接用裸 `f64`：`TypeRef` 参与 `Eq` 与资产摘要（ADR-017 要求摘要输入可判等），
+/// 而 `f64` 的 `NaN` 破坏全等价关系。因此在这里收口，反序列化阶段就拒 NaN/无穷。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NumberBound(f64);
+
+// `f64` 本身不能 `Eq`/`Ord`/`Hash`，但本类型已在构造与反序列化两道排除 NaN/无穷，
+// 剩下的是全序有限值，因此这些实例是安全的（ADR-017 摘要输入可判等）。
+//
+// `PartialOrd` 不用 derive：derive 出来的偏序按 `f64::partial_cmp` 走，而下面的 `Ord`
+// 是全序。两者若不互派生，`a < b` 与 `a.cmp(b)` 可能在同一对值上给出不同答案
+// （clippy `derive_ord_xor_partial_ord` 拦的就是这个）。
+impl Eq for NumberBound {}
+
+impl Ord for NumberBound {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // 有限值上 `partial_cmp` 必为 `Some`；`unwrap_or(Equal)` 只是防御性收口。
+        self.0
+            .partial_cmp(&other.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }
+}
+
+impl PartialOrd for NumberBound {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl std::hash::Hash for NumberBound {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // `==` 认为 `0.0 == -0.0`，而两者的位模式不同。不归一就会让相等的边界
+        // 落进不同桶（违反 `Eq`/`Hash` 一致性）。
+        let normalized = if self.0 == 0.0 { 0.0f64 } else { self.0 };
+        state.write(&normalized.to_bits().to_le_bytes());
+    }
+}
+
+impl std::fmt::Display for NumberBound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl NumberBound {
+    /// 从数值构造；非有限值返回 `None`。
+    #[must_use]
+    pub fn new(value: f64) -> Option<Self> {
+        if value.is_finite() {
+            Some(Self(value))
+        } else {
+            None
+        }
+    }
+
+    /// 取回数值。
+    #[must_use]
+    pub fn get(self) -> f64 {
+        self.0
+    }
+}
+
+impl Serialize for NumberBound {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for NumberBound {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = f64::deserialize(deserializer)?;
+        Self::new(value).ok_or_else(|| {
+            serde::de::Error::custom("Number 边界必须是有限数值（NaN/无穷不进契约）")
+        })
+    }
+}
+
 /// [`TypeRef::Identifier`] 的声明规则（ARCH-004 §5.2：不以非空文本代替）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum IdentifierRule {
-    /// UUID（RFC 9562 文本形态；必须是规范 8-4-4-4-12 小写十六进制）。
+    /// UUID（RFC 9562 规范文本形态：8-4-4-4-12 十六进制，大小写均可）。
     Uuid,
     /// ULID（26 位 Crockford Base32，大小写不敏感但不允许连字符/空白）。
     Ulid,
-    /// 业务编码：ASCII 可见字符（不含空白），可声明前缀与长度上下界。
+    /// 业务编码：ASCII 字母数字与 `-_.`（MLT-03-04 标识符口径），可声明前缀与长度上下界。
     #[serde(rename_all = "camelCase")]
     BusinessCode {
         /// 必须携带的前缀。
@@ -274,6 +360,28 @@ impl TypeRef {
         }
     }
 
+    /// 直接嵌套的下层类型（供注册表闭合检查、声明期递归与 JSON Schema 投影复用）。
+    ///
+    /// 只给一层；递归由调用方驱动，因此能保留各自的定位串。
+    #[must_use]
+    pub fn nested(&self) -> Vec<&TypeRef> {
+        match self {
+            TypeRef::Base { .. }
+            | TypeRef::Named { .. }
+            | TypeRef::Number { .. }
+            | TypeRef::Duration
+            | TypeRef::Identifier { .. }
+            | TypeRef::Uri { .. } => Vec::new(),
+            TypeRef::Array { of }
+            | TypeRef::List { of, .. }
+            | TypeRef::Set { of, .. }
+            | TypeRef::Optional { of, .. } => vec![of.as_ref()],
+            TypeRef::Map { key, value } => vec![key.as_ref(), value.as_ref()],
+            TypeRef::Record { fields, .. } => fields.iter().map(|f| &f.type_ref).collect(),
+            TypeRef::Union { branches, .. } => branches.iter().collect(),
+        }
+    }
+
     /// 键类型是否可表示为 JSON object 的键（B05 第 5 条：不可表示则定义阶段拒）。
     #[must_use]
     pub fn is_string_representable(&self) -> bool {
@@ -293,16 +401,22 @@ impl TypeRef {
     /// 声明不变式（定义阶段拦截，不留到运行期）。
     ///
     /// 返回 `Err` 的分支都是「声明本身就不成立」：`Map` 用了非字符串键、`Union`
-    /// 少于两个分支、`Record` 属性键重复、基数上下界颠倒。这些不是实例问题，
+    /// 少于两个分支、`Record` 属性键重复、基数与数值上下界颠倒。这些不是实例问题，
     /// 而是契约问题，因此走 [`SchemaFailure::InvalidDefinition`]。
     pub fn check_declaration(&self) -> SchemaResult<()> {
         let failure = SchemaFailure::InvalidDefinition;
         let subject = "TypeRef";
         match self {
-            TypeRef::Base { .. }
-            | TypeRef::Named { .. }
-            | TypeRef::Duration
-            | TypeRef::Number { .. } => {}
+            TypeRef::Base { .. } | TypeRef::Named { .. } | TypeRef::Duration => {}
+            TypeRef::Number { min, max, .. } => {
+                // 颠倒的边界会让任何值都不命中，却只能以「不满足下限」或「不满足上限」
+                // 的形式在实例层反复报错，因此与集合基数同口径在定义阶段拦下。
+                if let (Some(a), Some(b)) = (min, max)
+                    && a > b
+                {
+                    return Err(failure.error(subject, "Number 的 min 大于 max"));
+                }
+            }
             TypeRef::Array { of } => of.check_declaration()?,
             TypeRef::Identifier { rule } => {
                 if let IdentifierRule::BusinessCode {
@@ -315,17 +429,14 @@ impl TypeRef {
                         return Ok(());
                     };
                     if a > b {
-                        return Err(
-                            failure.error(subject, "业务编码的 minLen 大于 maxLen")
-                        );
+                        return Err(failure.error(subject, "业务编码的 minLen 大于 maxLen"));
                     }
                     if let Some(text) = prefix
-                        && text.chars().count() > b
+                        && text.chars().count() > *b
                     {
-                        return Err(failure.error(
-                            subject,
-                            format!("前缀 `{text}` 长于声明的最大长度 {b}"),
-                        ));
+                        return Err(
+                            failure.error(subject, format!("前缀 `{text}` 长于声明的最大长度 {b}"))
+                        );
                     }
                 }
             }
@@ -336,26 +447,33 @@ impl TypeRef {
                             .chars()
                             .next()
                             .is_some_and(|c| c.is_ascii_alphabetic())
-                        || !scheme.chars().all(|c| {
-                            c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
-                        })
+                        || !scheme
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
                     {
                         return Err(failure.error(
                             subject,
-                            format!("scheme `{scheme}` 不符 RFC 3986 §3.1 的 ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )"),
+                            "scheme 不符 RFC 3986 §3.1 的 `ALPHA *( ALPHA / DIGIT / \"+\" / \"-\" / \".\" )`"
+                                .to_string(),
                         ));
                     }
                 }
             }
-            TypeRef::List { of, min_items, max_items }
-            | TypeRef::Set { of, min_items, max_items } => {
+            TypeRef::List {
+                of,
+                min_items,
+                max_items,
+            }
+            | TypeRef::Set {
+                of,
+                min_items,
+                max_items,
+            } => {
                 of.check_declaration()?;
                 if let (Some(a), Some(b)) = (min_items, max_items)
                     && a > b
                 {
-                    return Err(
-                        failure.error(subject, "集合的 minItems 大于 maxItems")
-                    );
+                    return Err(failure.error(subject, "集合的 minItems 大于 maxItems"));
                 }
             }
             TypeRef::Map { key, value } => {
@@ -378,10 +496,9 @@ impl TypeRef {
                 let mut seen = std::collections::BTreeSet::new();
                 for field in fields {
                     if !seen.insert(field.key.as_str()) {
-                        return Err(failure.error(
-                            subject,
-                            format!("Record 内属性键 `{}` 重复", field.key),
-                        ));
+                        return Err(
+                            failure.error(subject, format!("Record 内属性键 `{}` 重复", field.key))
+                        );
                     }
                     field.type_ref.check_declaration()?;
                 }
@@ -414,9 +531,9 @@ impl TypeRef {
                 integer_only,
             } => {
                 let bounds = match (min, max) {
-                    (Some(a), Some(b)) => format!("[{a},{b}]"),
-                    (Some(a), None) => format!(">={a}"),
-                    (None, Some(b)) => format!("<={b}"),
+                    (Some(a), Some(b)) => format!("[{},{}]", a.get(), b.get()),
+                    (Some(a), None) => format!(">={}", a.get()),
+                    (None, Some(b)) => format!("<={}", b.get()),
                     (None, None) => String::new(),
                 };
                 if *integer_only {

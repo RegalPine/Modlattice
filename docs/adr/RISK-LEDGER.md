@@ -75,13 +75,13 @@
 
 ## 六、完整 P0 现行收口（B01～B12）
 
-> 本节追加现行实施事实；上方 PoC／阶段 1 表格保留当时状态，不回写为当时已覆盖。当前 B01 已完成止血，B02 治理／双锁／环境预检已落地（环境维度 BLOCKED），B03 执行原子性与授权贯通已完成，B04 已完成并关闭 R-16；B05～B12 未完成。证据：`modlattice/docs/implementation/B02-evidence.md`、`modlattice/docs/implementation/B04-evidence.md`。
+> 本节追加现行实施事实；上方 PoC／阶段 1 表格保留当时状态，不回写为当时已覆盖。当前 B01 已完成止血，B02 治理／双锁／环境预检已落地（环境维度 BLOCKED），B03 执行原子性与授权贯通已完成，B04 已完成并关闭 R-16；B05 已交付类型全集判定与能力映射治理（ADR-023／ADR-024 均 ACCEPTED，R-3／R-4 按下面的关闭条件判仍为 OPEN）；B06～B12 未完成。证据：`modlattice/docs/implementation/B02-evidence.md`、`modlattice/docs/implementation/B04-evidence.md`、`modlattice/docs/implementation/B05-evidence.md`。
 
 | 项目 | 现行处置／未完成范围 | 状态 |
 |---|---|---|
 | R-2／R-9 | 用户已选择同步 PG、Tauri 2、Linux＋bwrap；PG 驱动／TLS／有界池已编译和负例测试，PG 17 连库与原生窗口／Linux 隔离尚无运行证据；对象存储／容器／内存硬限留 P1 | BLOCKED 环境维度；实现仍推进 |
-| R-3 | 预留 ADR-023；revision 独立，discover 仅模型实例，类型发现独立；正式矩阵、版本契约和三协议仍待 B05／B08 | OPEN |
-| R-4 | 预留 ADR-024；保留 Primitive 十类／canonical V1；类型全集、生成前置、Ownership 三类、统一能力入口分别由 B03／B05／B06 收口 | OPEN |
+| R-3 | MLT-ADR-023 已 ACCEPTED（B05）：`model.revision.create` 独立为 CAP-MOD-13、`model.discover` 仅为模型实例搜索（CAP-MOD-03）、`schema.types.discover` 为独立入口（CAP-SCH-05）；BASE-03 §5.1／§6.1／§18.8 显式映射、命名空间分离与拒绝 `latest` 已入矩阵，`model.validate.semantic` 契约 1.0.0→1.1.0 按登记表解析具体版本，MCP Tool 名集合与能力登记表 1:1 已由 `mcp_golden_project` 锁定。**仍缺：REST／CLI／MCP 三协议的实际接线与一致性比对（属 B08）** | OPEN（矩阵／契约／注册已落，三协议一致未落 → 不整条关闭） |
+| R-4 | MLT-ADR-024 已 ACCEPTED（B05）：`PrimitiveType` 十类封闭保留，`TypeRef` 13 变体的**判定唯一归属 `TypeResolver`**（runtime 侧 `check_extended_shape` 粗筛已删除并改为委托），Set 去重复用 ADR-017 canonical 口径，定义期不变式（Record／Union／Optional／Map 键／Number 边界）入 `check_declaration`，JSON Schema 投影保真与外部 `$ref` 闸门落地，旧三形态线字节与 canonical 摘要不变（绝对值金标）。类型子项的正反回归：`type_semantics_complete` 21＋`type_compatibility_corpus` 12＋`schema_projection_fidelity` 13＋`canonical_serialization` 12＋`validator_engine_substitution` 7 ＋ runtime 委托侧 12。**仍缺：生成前置检查的执行落地与 Ownership 三类（属 B06）** | OPEN（类型子项已交付，其余子项待 B06） |
 | R-5 | 真实资产追踪、范围／深度限制及准确覆盖率待 B07 | OPEN |
 | R-6 | 继续使用既有 Error Catalog／兼容矩阵，真实性能与完整 M8 证据待 B12；不以历史数字作为当前 SLA | OPEN |
 | R-16 | **已按 B04 三项出口关闭，关闭范围仅限「Requirement Model 与 Baseline 的产品能力未在真实场景端到端验证」这一条**：①类型注册——`examples/taskflow/src/schemas.rs:50` 的 `taskflow.requirement` 经 `examples/taskflow/src/application/assets.rs:91-106` 按 `ModelLayer::Requirement` 注册进 `ModelTypeRegistry` 并持久化契约，单测 `requirement_contract_carries_scene_extension_fields` 核对字段／必填／引用落点；②真实场景——`crates/modlattice-runtime/tests/taskflow_scene_e2e.rs` 15 passed（GP-11～14 回读＋空成员／错摘要／非 COMMITTED／跨模型／未确认五类负例整体回滚）与 `examples/taskflow/tests/requirement_baseline_flow.rs` 2 passed（重开数据库读回需求资产、独立内容类型与两组基线成员），场景能力经 `scene_invoker` → 核心 Handler → Executor，不返回自造 JSON；③GP 回归——`bash scripts/check.sh` 退出 0（1785 passed／0 failed）、`cargo run -p taskflow --bin taskflow-golden-project-e2e` phase1～4 ✓ 且 `requirement.baseline` 成员 9／`model.baseline` 成员 3 为真实 `BaselineId` | CLOSED（B04，2026-12-20；不回写历史 F7 为当时已覆盖，F3／F5 机制证据照旧有效；phase5 工程验证、真实构建／测试与 Project Baseline 仍属 B06／B07／B12，不在本次关闭范围内） |

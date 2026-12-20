@@ -1,8 +1,13 @@
 //! P2-7 端到端：`model.validate.semantic` + `model.quality.gate`（MLT-07-03/05 + ARCH-004 §5.2/§5.4）。
 //!
+//! **B05／ADR-024 §Decision 3 后的口径**：本能力的判定不再由运行时粗筛产出，而是
+//! 委托 `modlattice-schema::TypeResolver`。因此这里的反例覆盖的正是粗筛当年会放行的
+//! 形态（`P1D2H`、含冒号但不是 URI、非空文本冒充标识符）。
+//!
 //! **测试边界**：直接构造 `ModelMappingHandler` + `CapabilityInput`，覆盖：
-//! - 8 类 ExtendedType 的形态判定（正例 + 反例）；
+//! - 8 类 ExtendedType 的形态判定（正例 + 反例）+ 精确声明入口 `typeDeclarations`；
 //! - 未知 / 非字符串 typeText 的 ERROR；
+//! - 结论可归因（`engine` 与 `issues[].ruleId`）与契约版本 1.1.0；
 //! - 门禁阈值三档（maxError / maxWarning / maxInfo）与 blockedBy 输出；
 //! - 幂等契约（同输入同输出）。
 
@@ -24,18 +29,37 @@ fn ctx() -> ExecutionContext {
 }
 
 fn invoke(capability_id: &str, body: serde_json::Value) -> serde_json::Value {
+    invoke_raw(capability_id, body).expect("能力执行应成功")
+}
+
+fn invoke_raw(
+    capability_id: &str,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, modlattice_capability::CapabilityError> {
     let spec = model_catalogue()
         .iter()
         .find(|s| s.id == capability_id)
         .unwrap_or_else(|| panic!("未登记能力：{capability_id}"));
     let handler = ModelMappingHandler::new(spec);
-    let out = handler
+    handler
         .execute(&ctx(), CapabilityInput::new(body))
-        .unwrap_or_else(|e| panic!("{capability_id} 执行失败：{e}"));
-    out.into_value()
+        .map(|out| out.into_value())
 }
 
-// ─────────────────────────── 用例 1：ExtendedType 全 8 类正例 ───────────────────────────
+// ─────────────────── 用例 1：ExtendedType 全 8 类正例 ───────────────────
+
+/// 一个已注册的领域类型定义（domain-type 必须指向它，而不是“文本非空即过”）。
+fn money_definition() -> serde_json::Value {
+    serde_json::to_value(
+        modlattice_schema::TypeDefinition::scalar(
+            "taskflow.money",
+            modlattice_schema::PrimitiveType::String,
+            "金额领域类型",
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
 
 #[test]
 fn validate_accepts_all_eight_extended_types() {
@@ -47,7 +71,7 @@ fn validate_accepts_all_eight_extended_types() {
         "tags": ["a", "b"],
         "unique": ["x", "y"],
         "metadata": { "k": "v" },
-        "kind": "Money"
+        "kind": "taskflow.money"
     });
     let field_types = serde_json::json!({
         "amount": "number",
@@ -61,10 +85,185 @@ fn validate_accepts_all_eight_extended_types() {
     });
     let out = invoke(
         "model.validate.semantic",
-        serde_json::json!({ "instance": instance, "fieldTypes": field_types }),
+        serde_json::json!({
+            "instance": instance,
+            "fieldTypes": field_types,
+            // domain-type 的合法路径：给出完整声明 + 已注册定义。
+            "typeDeclarations": {
+                "kind": { "named": { "key": "taskflow.money" } }
+            },
+            "typeDefinitions": [money_definition()]
+        }),
     );
     assert_eq!(out["passed"], true, "issues: {}", out["issues"]);
     assert_eq!(out["issues"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn semantic_validation_delegates_the_verdict_to_the_schema_engine() {
+    // 第 8 条：结论必须可归因。`engine` 带引擎名/版本/方言与规则清单。
+    let out = invoke(
+        "model.validate.semantic",
+        serde_json::json!({
+            "instance": { "amount": 1 },
+            "fieldTypes": { "amount": "number" }
+        }),
+    );
+    assert_eq!(
+        out["engine"]["dialect"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+    assert!(
+        out["engine"]["engine"]
+            .as_str()
+            .unwrap()
+            .contains("modlattice-schema")
+    );
+    assert!(!out["engine"]["engineVersion"].as_str().unwrap().is_empty());
+    assert_eq!(out["engine"]["rules"].as_array().unwrap().len(), 13);
+    // 结论带规则锚点（§9.3）：不再只有一句人读消息。
+    let bad = invoke(
+        "model.validate.semantic",
+        serde_json::json!({
+            "instance": { "amount": "42" },
+            "fieldTypes": { "amount": "number" }
+        }),
+    );
+    assert_eq!(bad["passed"], false);
+    assert_eq!(bad["issues"][0]["ruleId"], "rule.schema.text.format");
+    assert_eq!(bad["issues"][0]["code"], "SCHEMA_VALIDATION_FAILED");
+    // 旧契约的四个键仍在（1.0.0 形状保留）。
+    for key in ["ruleKey", "severity", "path", "message"] {
+        assert!(bad["issues"][0].get(key).is_some(), "{key} 不得丢");
+    }
+}
+
+#[test]
+fn the_coarse_runtime_probe_is_gone_and_the_contract_version_bumped() {
+    // 粗筛当年放行的三种形态，现在必须逐个拒（这就是「迁回 schema」的可测证据）。
+    for (field, type_text, value, message_part) in [
+        ("sla", "duration", serde_json::json!("P1D2H"), "ISO-8601"),
+        ("sla", "duration", serde_json::json!("P"), "ISO-8601"),
+        (
+            "docs",
+            "uri",
+            serde_json::json!("http://exa mple/x"),
+            "RFC 3986",
+        ),
+        ("docs", "uri", serde_json::json!("%%%:x"), "RFC 3986"),
+        (
+            "orderId",
+            "identifier",
+            serde_json::json!("REQ-001"),
+            "UUID",
+        ),
+    ] {
+        let out = invoke(
+            "model.validate.semantic",
+            serde_json::json!({
+                "instance": { field: value },
+                "fieldTypes": { field: type_text }
+            }),
+        );
+        assert_eq!(
+            out["passed"], false,
+            "{type_text} 放过 `{value}`：{}",
+            out["issues"]
+        );
+        assert!(
+            out["issues"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(message_part),
+            "{type_text} → {:?}",
+            out["issues"]
+        );
+    }
+    // 契约版本：判定收紧走 1.1.0，其余 `model.*` 仍报 1.0.0。
+    let specs = model_catalogue();
+    let semantic = specs
+        .iter()
+        .find(|s| s.id == "model.validate.semantic")
+        .unwrap();
+    assert_eq!(
+        semantic.version().unwrap().to_text(),
+        modlattice_runtime::capability::model::SEMANTIC_VALIDATE_CONTRACT_VERSION
+    );
+    let gate = specs.iter().find(|s| s.id == "model.quality.gate").unwrap();
+    assert_eq!(
+        gate.version().unwrap().to_text(),
+        modlattice_runtime::capability::model::MODEL_CAPABILITY_VERSION
+    );
+}
+
+#[test]
+fn precise_declarations_unlock_collection_and_record_semantics() {
+    // 只有拿到完整 TypeRef 才能判 Set 去重、Map 键型与 Record 未知字段。
+    let invoke_with = |declaration: serde_json::Value, value: serde_json::Value| {
+        invoke(
+            "model.validate.semantic",
+            serde_json::json!({
+                "instance": { "x": value },
+                "fieldTypes": { "x": "set" },
+                "typeDeclarations": { "x": declaration }
+            }),
+        )
+    };
+    let set = serde_json::json!({
+        "set": { "of": { "base": { "base": "string" } } }
+    });
+    assert_eq!(
+        invoke_with(set.clone(), serde_json::json!(["a", "b"]))["passed"],
+        true
+    );
+    let duplicated = invoke_with(set, serde_json::json!(["a", "a"]));
+    assert_eq!(duplicated["passed"], false, "Set 重复必须被拒");
+    assert_eq!(
+        duplicated["issues"][0]["ruleId"],
+        "rule.schema.collection.cardinality"
+    );
+
+    let record = serde_json::json!({
+        "record": {
+            "fields": [{ "key": "id", "type": { "base": { "base": "string" } }, "required": true }],
+            "unknownFields": "reject"
+        }
+    });
+    let extra = invoke_with(
+        record.clone(),
+        serde_json::json!({ "id": "a", "surprise": 1 }),
+    );
+    assert_eq!(extra["passed"], false, "未知字段必须被拒");
+    assert_eq!(
+        extra["issues"][0]["ruleId"],
+        "rule.schema.record.unknown_field"
+    );
+    assert_eq!(extra["issues"][0]["path"], "$.x.surprise");
+    let missing = invoke_with(record, serde_json::json!({}));
+    assert_eq!(missing["passed"], false, "必填字段缺失必须被拒");
+    assert_eq!(missing["issues"][0]["ruleId"], "rule.schema.field.required");
+
+    // 非法声明本身是输入错误，不得当成“模型内容有问题”混进 issues。
+    let error = invoke_raw(
+        "model.validate.semantic",
+        serde_json::json!({
+            "instance": { "x": "a" },
+            "fieldTypes": { "x": "map" },
+            "typeDeclarations": { "x": { "map": {
+                "key": { "base": { "base": "boolean" } },
+                "value": { "base": { "base": "string" } }
+            } } }
+        }),
+    )
+    .expect_err("不可表示为字符串的 Map 键应在输入阶段拒");
+    // 定位符必须指向输入声明而不是实例字段：证明「声明错」与「内容错」分层。
+    assert!(
+        error
+            .details()
+            .iter()
+            .any(|detail| detail.contains("/input/typeDeclarations/")),
+        "{error:?}"
+    );
 }
 
 // ─────────────────────────── 用例 2：shape 不匹配 → ERROR ───────────────────────────

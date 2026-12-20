@@ -6,6 +6,11 @@
 //! 数值一类特别注意：ADR-017 规则 2 **明确不做数值等价归一**（`1` 与 `1.0` 摘要
 //! 不同），因此本文件断的是“不归一”而非“归一”。规模用例给 F4 的
 //! 「阶段 1 统一走全量 DOM」决策提供可重复的量级证据。
+//!
+//! B05／ADR-024 §Decision 6 在三条旧线形态上追加了**绝对值金标**：扩展词表从「只有
+//! 类型形状、判定被拒」推进到领域引擎可判定（并新增 `TypeRef::Duration`）后，旧文档的
+//! 规范化文本与摘要必须一格没动；金标值按 ADR-017 规则在本仓实现之外独立算出，
+//! 因此它锁的是口径而不是当前代码的自我一致性。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -14,8 +19,9 @@ mod common;
 use common::{carrier, task_definition};
 use modlattice_kernel::canonical;
 use modlattice_schema::{
-    SchemaContract, SchemaDefinition, contract_digest, contract_of, instance_digest,
+    SchemaContract, SchemaDefinition, TypeRef, contract_digest, contract_of, instance_digest,
 };
+use serde_json::json;
 
 /// 打乱一个 JSON 对象的键序（递归一层即可，测试关注的是顶层与载体两层）。
 fn shuffled(value: &serde_json::Value) -> serde_json::Value {
@@ -278,4 +284,110 @@ fn an_unserializable_input_is_reported_instead_of_panicking() {
         .into_definition()
         .unwrap();
     assert!(!fresh.identity().to_text().is_empty());
+}
+
+// ─────────── B05／ADR-024 §Decision 6：旧线形态的摘要金标 ───────────
+
+/// 阶段 1 唯一可达的三种 `TypeRef` 形态（`Base`/`Array`/`Named`）的整组规范化文本。
+/// 字面量是**手写**的：一旦线形态漂了（外层键、内部键或大小写口径），本行立刻失败——
+/// 「新变体不得改动旧文档字节」只能这样锁，不能靠 round-trip 自洽自证。
+const LEGACY_FORMS_CANONICAL_TEXT: &str = "[{\"base\":{\"base\":\"string\"}},{\"base\":{\"base\":\"datetime\"}},{\"array\":{\"of\":{\"base\":{\"base\":\"integer\"}}}},{\"named\":{\"key\":\"taskflow.state\"}},{\"array\":{\"of\":{\"named\":{\"key\":\"taskflow.task\"}}}}]";
+
+/// 同一组文档的摘要绝对值（ADR-017 canonical v1，SHA-256 十六进制）。
+/// 两个常量都按 ADR-017 规则（键 NFC 归一后按 UTF-8 字节序排序 + 紧凑分隔符）
+/// 在**本仓实现之外**独立算出来的，不是拿当前代码的输出回填——否则金标就只是自洽。
+const LEGACY_FORMS_DIGEST: &str =
+    "300042858f4e4f959faf8ae2ff3cf2fe4a31b25a3fe16987ee8d7378a8578c94";
+
+#[test]
+fn the_legacy_type_ref_forms_keep_their_absolute_canonical_golden() {
+    let literals = vec![
+        json!({"base": {"base": "string"}}),
+        json!({"base": {"base": "datetime"}}),
+        json!({"array": {"of": {"base": {"base": "integer"}}}}),
+        json!({"named": {"key": "taskflow.state"}}),
+        json!({"array": {"of": {"named": {"key": "taskflow.task"}}}}),
+    ];
+    // 逐字往返：解析→再序列化必须与旧文本逐字相等。
+    for literal in &literals {
+        let parsed: TypeRef = serde_json::from_value(literal.clone()).unwrap();
+        assert_eq!(
+            &serde_json::to_value(&parsed).unwrap(),
+            literal,
+            "{literal}"
+        );
+    }
+    let document = serde_json::Value::Array(literals);
+    assert_eq!(
+        canonical::serialize(&document).unwrap(),
+        LEGACY_FORMS_CANONICAL_TEXT,
+        "旧形态的规范化文本发散了：需走 CANONICAL_VERSION 迁移，不得改金标掩盖（ADR-024 §Decision 6）"
+    );
+    assert_eq!(
+        canonical::digest(&document).unwrap().to_hex(),
+        LEGACY_FORMS_DIGEST
+    );
+}
+
+#[test]
+fn new_vocabulary_is_canonical_reproducible_and_key_order_insensitive() {
+    // 新词表参与摘要时同样必须可复现：同一声明换个键序也得同一串摘要。
+    let declared = json!({
+        "record": {
+            "fields": [
+                {"key": "k", "type": {"base": {"base": "string"}}, "required": true},
+                {"key": "v", "type": {"set": {"of": {"base": {"base": "integer"}}}}, "required": false}
+            ],
+            "unknownFields": "reject"
+        }
+    });
+    let parsed: TypeRef = serde_json::from_value(declared.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&parsed).unwrap(),
+        declared,
+        "新词表也得字节可复现"
+    );
+    let first = canonical::digest(&declared).unwrap();
+    // 把两层对象的键序倒过来（值不变），摘要必须不动。
+    let reordered = json!({
+        "record": {
+            "unknownFields": "reject",
+            "fields": [
+                {"required": true, "type": {"base": {"base": "string"}}, "key": "k"},
+                {"required": false, "type": {"set": {"of": {"base": {"base": "integer"}}}}, "key": "v"}
+            ]
+        }
+    });
+    assert_eq!(
+        canonical::digest(&reordered).unwrap(),
+        first,
+        "键序不得进入摘要"
+    );
+    // 但语义不同的声明必须不同摘要（否则去重与追溯会把两个类型当一个）。
+    let distinct = json!({
+        "record": {
+            "fields": [
+                {"key": "k", "type": {"base": {"base": "string"}}, "required": true},
+                {"key": "v", "type": {"list": {"of": {"base": {"base": "integer"}}}}, "required": false}
+            ],
+            "unknownFields": "reject"
+        }
+    });
+    assert_ne!(canonical::digest(&distinct).unwrap(), first);
+}
+
+#[test]
+fn empty_optional_parameters_skip_serialization_without_breaking_old_text() {
+    // B05 第 9 条「default ＋ 空值跳过」的**边界**：跳过只影响新生成的文本。
+    // 旧文本里显式写 null 的形态仍必须能解析（`default` 守住入口），但重新序列化
+    // 会得到 `{}`——所以摘要只能按存储文本算，绝不允许「读回→再序列化→重算」。
+    let old_text = json!({"number": {"min": null, "max": null, "integerOnly": false}});
+    let parsed: TypeRef = serde_json::from_value(old_text.clone()).unwrap();
+    let rewritten = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(rewritten, json!({"number": {}}), "空可选参数不得再落键");
+    assert_ne!(
+        canonical::digest(&old_text).unwrap(),
+        canonical::digest(&rewritten).unwrap(),
+        "本用例同时刻意坐实这个差异：它就是「摘要不得从重序列化字节重算」的理由"
+    );
 }

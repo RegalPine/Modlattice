@@ -31,5 +31,7 @@ pub use relationship_definition::{
     RelationshipCardinality, RelationshipDefinition, RelationshipDefinitionBuilder,
     RelationshipKey, RelationshipKind,
 };
-pub use type_definition::{TypeDefinition, TypeKey, TypeRef};
+pub use type_definition::{
+    IdentifierRule, NumberBound, RecordField, TypeDefinition, TypeKey, TypeRef, UnknownFieldPolicy,
+};
 pub use type_registry::TypeRegistry;

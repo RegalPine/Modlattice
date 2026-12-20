@@ -7,6 +7,9 @@
 //! ## §2.4：JSON Schema ≠ Modlattice Schema
 //!
 //! `json_schema` 字段只承载**结构约束**（属性、类型、必填、格式）。
+//! 载体内的 `$ref` 一律限定为**内部片段**（以 `#` 开头），外部网络/文件引用在
+//! 定义阶段即拒（B05 第 8 条／ADR-024 §Decision 5，见
+//! [`crate::projection::assert_internal_refs_only`]）。
 //! 关系语义（§5.3）、领域约束（§4 `ConstraintDefinitions`）、扩展（§4
 //! `ExtensionDefinitions`）都在 JSON Schema 之外，由本聚合的其余六段表达——
 //! 这正是 §16 第 1 条「Schema 与 Model 职责明确」的实现方式。
@@ -22,6 +25,7 @@ use serde_json::Value;
 
 use crate::definition::{SchemaIdentity, SchemaMetadata, SchemaStatus};
 use crate::error::{SchemaFailure, SchemaResult};
+use crate::projection::assert_internal_refs_only;
 use crate::types::{
     ConstraintDefinition, ExtensionDefinition, RelationshipDefinition, TypeDefinition, TypeRegistry,
 };
@@ -294,6 +298,9 @@ impl SchemaDefinition {
                 ));
             }
         }
+        // 载体内部只允许内部片段引用：外部 `$ref` 等于让结构验证发起网络/文件取值。
+        assert_internal_refs_only(&self.json_schema)
+            .map_err(|failure| failure.with_path("$.jsonSchema.$ref"))?;
         // 定义必须至少表达一个可校验结构（拒绝「空壳 Schema」冒充定义）。
         let declares_structure = object.contains_key("properties")
             || object.contains_key("$ref")
