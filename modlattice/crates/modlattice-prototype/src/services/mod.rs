@@ -10,11 +10,10 @@ use modlattice_kernel::{ContentDigest, DomainResult, PrototypeId, Timestamp};
 
 use crate::assets::{CompatibilityResult, ModelCompatibility};
 use crate::category::PrototypeCategory;
-use crate::composition::DependencyGraph;
 use crate::error::PrototypeFailure;
 use crate::identity::definition::PrototypeName;
 use crate::identity::{PrototypeDefinition, PrototypeVersion};
-use crate::manifest::PrototypeManifest;
+use crate::manifest::{DiagnosticSeverity, ManifestValidator, PrototypeManifest};
 
 // ─── Catalog ─────────────────────────────────────────────────────────
 
@@ -372,10 +371,18 @@ impl CompatibilityChecker {
 
 // ─── PrototypeLoader ─────────────────────────────────────────────────
 
-/// Prototype 装载器（10 步装载流程，MLT-08-01 §10）。
+/// 由 Manifest 文本 ID 派生实体身份时使用的命名空间（ADR-017 §Decision 6 域分隔）。
+pub const PROTOTYPE_ID_NAMESPACE: &str = "modlattice:prototype:id:v1";
+
+/// Prototype 装载器（9 阶段装载流程，MLT-ARCH-008 §8.2）。
+///
+/// 历史缺陷：本类型的文档注释曾引用「MLT-08-01 §10 十步装载流程」，但该节讲的是
+/// Prototype 与 Project Instance 的关系，并不存在十步流程；且 10 步里有 7 步只
+/// `push(success: true)` 而不执行任何检查——“装载成功”是被写死的结论，不是被验证的事实。
+/// 现按 §8.2 的九个阶段逐段落地，任一阶段不通过即 fail-closed 返回带原因的错误。
 pub struct PrototypeLoader;
 
-/// 装载上下文。
+/// 装载上下文（MLT-ARCH-008 §8.3）。
 #[derive(Debug)]
 pub struct PrototypeContext {
     /// 定义。
@@ -384,150 +391,340 @@ pub struct PrototypeContext {
     pub manifest: PrototypeManifest,
     /// 资产根路径。
     pub asset_root: PathBuf,
-    /// 装载步骤日志。
+    /// 解析后的 Prototype 版本（阶段 1 的结果）。
+    pub prototype_version: PrototypeVersion,
+    /// 包内容摘要（阶段 3 计算，§8.3 的 `package_hash`）。
+    pub package_hash: String,
+    /// 阶段 8 定位成功的资产入口（`名称=相对路径`）。
+    pub resolved_assets: Vec<String>,
+    /// 装载阶段记录。
     pub steps: Vec<LoadStep>,
 }
 
-/// 装载步骤。
+/// 装载阶段记录。
+///
+/// 原有的 `success: bool` 已删除：装载失败会直接返回 `Err`，因此能走到终点的步骤恒为
+/// 真，那个布尔位纯属装饰。改记 `detail`：该阶段实际检查了什么、得到了什么证据。
 #[derive(Debug, Clone)]
 pub struct LoadStep {
-    /// 步骤编号。
+    /// 阶段编号（1~9）。
     pub step: u8,
-    /// 描述。
-    pub description: String,
-    /// 是否成功。
-    pub success: bool,
+    /// §8.2 阶段名。
+    pub stage: &'static str,
+    /// 该阶段的实际结果证据。
+    pub detail: String,
 }
 
+/// §7.3 首期受支持的模型层。
+const SUPPORTED_MODEL_LAYERS: &[&str] = &["requirement", "domain", "software", "implementation"];
+
 impl PrototypeLoader {
-    /// 10 步装载流程。
-    pub fn load(manifest: PrototypeManifest, asset_root: &Path) -> DomainResult<PrototypeContext> {
+    /// 按 MLT-ARCH-008 §8.2 的九阶段装载 Prototype。
+    ///
+    /// - `manifest`：已由 [`crate::manifest::ManifestParser`] 解析的 Manifest。
+    /// - `asset_root`：Prototype 包的存放根目录（阶段 2 的定位结果）。
+    /// - `expected_package_hash`：注册表登记的包摘要；给出则必须比对通过（§8.6）。
+    ///
+    /// # Errors
+    ///
+    /// 任一阶段不通过返回对应领域的 `DomainError` 并保留失败原因；
+    /// 不会返回「部分成功」的上下文。
+    pub fn load(
+        manifest: PrototypeManifest,
+        asset_root: &Path,
+        expected_package_hash: Option<&str>,
+    ) -> DomainResult<PrototypeContext> {
         let mut steps = Vec::new();
 
-        // Step 1: 解析 Manifest
+        // 阶段 1：Resolve Prototype Version（§4.3 严格 SemVer，§4.4 与 ManifestVersion 分离）
+        let version = manifest.prototype_version()?;
+        let manifest_version = manifest.parsed_manifest_version()?;
         steps.push(LoadStep {
             step: 1,
-            description: "Parse manifest".into(),
-            success: true,
+            stage: "Resolve Prototype Version",
+            detail: format!(
+                "prototype {} / manifestVersion {}",
+                version.as_str(),
+                manifest_version.as_str()
+            ),
         });
 
-        // Step 2: 验证身份
-        let proto_id_str = &manifest.prototype.id;
-        steps.push(LoadStep {
-            step: 2,
-            description: "Validate identity".into(),
-            success: true,
-        });
-
-        // Step 3: 验证版本格式
-        steps.push(LoadStep {
-            step: 3,
-            description: "Validate version format".into(),
-            success: true,
-        });
-
-        // Step 4: 验证路径安全
-        if let Some(ref mappings) = manifest.assets.mappings
-            && !Self::is_safe_path(mappings)
-        {
-            return Err(PrototypeFailure::IncompatibleAsset
-                .error("PrototypeLoader", format!("unsafe asset path: {mappings}")));
-        }
-        steps.push(LoadStep {
-            step: 4,
-            description: "Validate path safety".into(),
-            success: true,
-        });
-
-        // Step 5: 检查依赖环
-        let mut graph = DependencyGraph::new();
-        for d in &manifest.dependencies {
-            graph.add_edge(proto_id_str.clone(), d.target.clone());
-        }
-        if graph.detect_cycle().is_some() {
-            return Err(PrototypeFailure::DependencyResolution.error(
+        // 阶段 2：Retrieve Prototype Package（资产根目录必须真实存在）
+        if !asset_root.is_dir() {
+            return Err(PrototypeFailure::TargetNotFound.error(
                 "PrototypeLoader",
-                String::from("circular dependency detected"),
+                format!("asset root is not a directory: {}", asset_root.display()),
             ));
         }
         steps.push(LoadStep {
-            step: 5,
-            description: "Check dependency cycles".into(),
-            success: true,
+            step: 2,
+            stage: "Retrieve Prototype Package",
+            detail: format!("{}", asset_root.display()),
         });
 
-        // Step 6: 验证技术栈
+        // 阶段 3：Verify Package Hash（§8.6 装载资产时应检查内容完整性）
+        // 无登记值时只能自行计算并登记；有登记值则必须比对通过。
+        let package_hash = Self::package_digest(&manifest)?;
+        if let Some(expected) = expected_package_hash
+            && !expected.trim().eq_ignore_ascii_case(&package_hash)
+        {
+            return Err(PrototypeFailure::IncompatibleAsset.error(
+                "PrototypeLoader",
+                format!("package hash mismatch: expected '{expected}', computed '{package_hash}'"),
+            ));
+        }
+        steps.push(LoadStep {
+            step: 3,
+            stage: "Verify Package Hash",
+            detail: match expected_package_hash {
+                Some(_) => format!("{package_hash} (比对通过)"),
+                None => format!("{package_hash} (无登记值，仅计算)"),
+            },
+        });
+
+        // 阶段 4：Parse Manifest
+        // 本入口接收的是已解析结果，因此该阶段的实际工作是确认身份段文本仍可寻址
+        // （§4.1）：反向域名不合法则注册表键、缓存键与路径拼接全部失真。
+        Self::check_manifest_id_shape(&manifest.prototype.id)?;
+        steps.push(LoadStep {
+            step: 4,
+            stage: "Parse Manifest",
+            detail: format!("id '{}' 形态符合 §4.1 可寻址文本 ID", manifest.prototype.id),
+        });
+
+        // 阶段 5：Validate Manifest Schema（§14）：Error 级诊断直接中止装载。
+        let report = ManifestValidator::validate(&manifest);
+        if !report.is_valid {
+            let reasons = Self::error_reasons(&report);
+            return Err(PrototypeFailure::ManifestInvalid.error(
+                "PrototypeLoader",
+                format!("manifest validation failed: {reasons}"),
+            ));
+        }
+        let warnings = report
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == DiagnosticSeverity::Warning)
+            .count();
+        steps.push(LoadStep {
+            step: 5,
+            stage: "Validate Manifest Schema",
+            detail: format!("无 Error 级诊断，Warning {warnings} 条"),
+        });
+
+        // 阶段 6：Resolve Dependencies（§8.3 依赖图、§8.7 成环即失败）
+        let graph = manifest.build_dependency_graph();
+        if let Some(cycle) = graph.detect_cycle() {
+            return Err(PrototypeFailure::DependencyResolution.error(
+                "PrototypeLoader",
+                format!("circular dependency: {}", cycle.join(" → ")),
+            ));
+        }
+        let dependencies = manifest.to_dependency_definitions()?;
         steps.push(LoadStep {
             step: 6,
-            description: "Validate technology profile".into(),
-            success: true,
+            stage: "Resolve Dependencies",
+            detail: format!(
+                "{} 节点 / {} 边 / 解析出 {} 项依赖",
+                graph.node_count(),
+                graph.edge_count(),
+                dependencies.len()
+            ),
         });
 
-        // Step 7: 验证兼容性
+        // 阶段 7：Check Runtime Compatibility（§6 技术栈 + §7 模型层）
+        let technology = manifest.to_technology_profile()?;
+        let compatibility = manifest.to_model_compatibility()?;
+        let unsupported_layers = compatibility
+            .model_layers
+            .iter()
+            .filter(|l| !SUPPORTED_MODEL_LAYERS.contains(&l.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        if !unsupported_layers.is_empty() {
+            return Err(PrototypeFailure::IncompatibleAsset.error(
+                "PrototypeLoader",
+                format!(
+                    "声明了 §7.3 之外的模型层 '{}'（首期只支持 {}）",
+                    unsupported_layers.join(", "),
+                    SUPPORTED_MODEL_LAYERS.join(" | ")
+                ),
+            ));
+        }
+        if compatibility.model_layers.is_empty() {
+            return Err(PrototypeFailure::IncompatibleAsset.error(
+                "PrototypeLoader",
+                "compatibility.modelLayers 为空：未声明兼容层就无法判定可用性（§7.2）",
+            ));
+        }
         steps.push(LoadStep {
             step: 7,
-            description: "Validate model compatibility".into(),
-            success: true,
+            stage: "Check Runtime Compatibility",
+            detail: format!(
+                "{} {}; 模型层 {}",
+                technology.language,
+                technology.language_version.to_text(),
+                compatibility.model_layers.join(",")
+            ),
         });
 
-        // Step 8: 验证生命周期
+        // 阶段 8：Load Mapping Definitions（§9 资产入口：路径安全 + 真实存在）
+        let asset_entries: [(&str, Option<&String>); 7] = [
+            ("mappings", manifest.assets.mappings.as_ref()),
+            ("templates", manifest.assets.templates.as_ref()),
+            ("structures", manifest.assets.structures.as_ref()),
+            ("rules", manifest.assets.rules.as_ref()),
+            ("profiles", manifest.assets.profiles.as_ref()),
+            ("documentation", manifest.assets.documentation.as_ref()),
+            ("schemas", manifest.assets.schemas.as_ref()),
+        ];
+        let mut resolved = Vec::new();
+        for (name, entry) in asset_entries {
+            let Some(relative) = entry else {
+                continue;
+            };
+            PackageIntegrityChecker::verify_path_safety(relative)?;
+            let path = asset_root.join(relative);
+            if !path.exists() {
+                return Err(PrototypeFailure::TargetNotFound.error(
+                    "PrototypeLoader",
+                    format!("declared asset '{name}' not found: {}", path.display()),
+                ));
+            }
+            resolved.push(format!("{name}={relative}"));
+        }
+        PackageIntegrityChecker::verify_path_safety(&manifest.generation.entrypoint)?;
+        let entrypoint = asset_root.join(&manifest.generation.entrypoint);
+        if !entrypoint.is_file() {
+            return Err(PrototypeFailure::TargetNotFound.error(
+                "PrototypeLoader",
+                format!("generation.entrypoint not found: {}", entrypoint.display()),
+            ));
+        }
         steps.push(LoadStep {
             step: 8,
-            description: "Validate lifecycle status".into(),
-            success: true,
+            stage: "Load Mapping Definitions",
+            detail: if resolved.is_empty() {
+                format!("无资产目录声明；入口 {}", manifest.generation.entrypoint)
+            } else {
+                format!(
+                    "{}；入口 {}",
+                    resolved.join(", "),
+                    manifest.generation.entrypoint
+                )
+            },
         });
 
-        // Step 9: 校验资产完整性（hash）
-        steps.push(LoadStep {
-            step: 9,
-            description: "Verify asset integrity".into(),
-            success: true,
-        });
-
-        // Step 10: 构建上下文
-        let proto_id: PrototypeId = PrototypeId::parse(proto_id_str).map_err(|_| {
-            PrototypeFailure::InvalidIdentity.error("PrototypeLoader", "invalid prototype id")
+        // 阶段 9：Create Prototype Context
+        // 分类不再静默默认：此前把 category `to_uppercase()` 后比对 "APPLICATION" 等常量，
+        // 而 Manifest 实际取值是 kebab-case，永远落进 `_ => Application`。
+        let category = manifest.prototype_category().ok_or_else(|| {
+            PrototypeFailure::InvalidIdentity.error(
+                "PrototypeLoader",
+                format!(
+                    "prototype.category '{}' 不在 MLT-08-02 §5.2 分类词表内",
+                    manifest.prototype.category
+                ),
+            )
         })?;
         let name = PrototypeName::new(&manifest.prototype.name).map_err(|_| {
             PrototypeFailure::InvalidIdentity.error("PrototypeLoader", "invalid name")
         })?;
-        let category_str = &manifest.prototype.category;
-        let category = match category_str.to_uppercase().as_str() {
-            "APPLICATION" => PrototypeCategory::Application,
-            "SERVICE" => PrototypeCategory::Service,
-            "FRONTEND" => PrototypeCategory::Frontend,
-            "LIBRARY" => PrototypeCategory::Library,
-            "CLI" => PrototypeCategory::Cli,
-            "DATA_PIPELINE" => PrototypeCategory::DataPipeline,
-            "EMBEDDED" => PrototypeCategory::Embedded,
-            "INFRASTRUCTURE" => PrototypeCategory::Infrastructure,
-            "INTEGRATION" => PrototypeCategory::Integration,
-            "DESKTOP" => PrototypeCategory::Desktop,
-            _ => PrototypeCategory::Application,
-        };
+        let prototype_id = Self::derive_id(&manifest.prototype.id)?;
         let definition = PrototypeDefinition::create(
-            proto_id,
+            prototype_id,
             name,
             &manifest.prototype.description,
             category,
             Timestamp::now_utc(),
         );
         steps.push(LoadStep {
-            step: 10,
-            description: "Build context".into(),
-            success: true,
+            step: 9,
+            stage: "Create Prototype Context",
+            detail: format!(
+                "id '{}' → {} / {}",
+                manifest.prototype.id,
+                prototype_id.to_text(),
+                category.as_str()
+            ),
         });
 
         Ok(PrototypeContext {
             definition,
             manifest,
             asset_root: asset_root.to_path_buf(),
+            prototype_version: version,
+            package_hash,
+            resolved_assets: resolved,
             steps,
         })
     }
 
-    fn is_safe_path(path: &str) -> bool {
-        !path.starts_with('/') && !path.contains("..") && !path.is_empty()
+    /// 汇总 Error 级诊断原文，用于 fail-closed 时保留完整原因。
+    fn error_reasons(report: &crate::manifest::ValidationReport) -> String {
+        report
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == DiagnosticSeverity::Error)
+            .map(|d| format!("{}: {}", d.path, d.message))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// 计算包内容摘要（ADR-017 canonical v1 口径）。
+    fn package_digest(manifest: &PrototypeManifest) -> DomainResult<String> {
+        let value = serde_json::to_value(manifest).map_err(|e| {
+            PrototypeFailure::InvalidState.error("PrototypeLoader", format!("serialize: {e}"))
+        })?;
+        let canonical = modlattice_kernel::canonical::serialize(&value)?;
+        Ok(ContentDigest::of_canonical(&canonical).to_hex())
+    }
+
+    /// §4.1 ID 形态检查：反向域名形式必须可用作注册表键与路径片段。
+    ///
+    /// 规范对反向域名是「建议」而非「必须」，因此缺少 `.` 只说明它不像反向域名，
+    /// 不构成装载阻断；但空白、路径分隔符、大写字母等会破坏寻址的字符必须拒绝。
+    fn check_manifest_id_shape(id: &str) -> DomainResult<()> {
+        let shape_ok = !id.is_empty()
+            && id.len() <= 255
+            && id.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_')
+            })
+            && !id.contains("..")
+            && !id.starts_with('.')
+            && !id.ends_with('.');
+        if !shape_ok {
+            return Err(PrototypeFailure::InvalidIdentity.error(
+                "PrototypeLoader",
+                format!(
+                    "prototype.id '{id}' 不是可寻址的文本 ID（§4.1 建议反向域名小写形式，允许字符：a-z 0-9 . - _）"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// 由 Manifest 的文本 ID 得到实体身份。
+    ///
+    /// 先当 UUID 解析（注册表已持有实体 ID 的场景），否则按 ADR-017 canonical 口径
+    /// 从文本确定性派生。后者是 §4.1「ID 全局稳定且唯一」的实现路径：同一文本永远
+    /// 得到同一身份，因此人类可读的 `io.example.spring-boot-ddd` 能装载，不再
+    /// 因“不是 UUID”被拒（历史缺陷 F1）。
+    fn derive_id(text: &str) -> DomainResult<PrototypeId> {
+        if let Some(uuid) = text.strip_prefix("urn:uuid:")
+            && let Ok(id) = PrototypeId::parse(uuid)
+        {
+            return Ok(id);
+        }
+        if let Ok(id) = PrototypeId::parse(text) {
+            return Ok(id);
+        }
+        let input = serde_json::json!({ "prototypeId": text });
+        let canonical = modlattice_kernel::canonical::serialize(&input)?;
+        Ok(PrototypeId::from_content(
+            PROTOTYPE_ID_NAMESPACE,
+            canonical.as_bytes(),
+        ))
     }
 }
 
@@ -580,68 +777,115 @@ pub struct ValidationDiagnosticEntry {
 
 impl PrototypeValidator {
     /// 8 层验证。
+    ///
+    /// 历史缺陷：`compatibility / dependency / lifecycle` 三层曾写死 `passed: true`，
+    /// 使整个报告变成“只要前两三层过了就全过”的装饰。现逐层接上真实判据。
     pub fn validate(
         definition: &PrototypeDefinition,
         manifest: &PrototypeManifest,
     ) -> PrototypeValidationReport {
         let mut diagnostics = vec![ValidationDiagnosticEntry {
             layer: "identity".into(),
-            passed: !definition.name().as_str().is_empty(),
+            passed: !definition.name().as_str().is_empty() && !definition.prototype_id().is_nil(),
             message: "identity validation".into(),
         }];
 
-        // Layer 2: 版本格式
+        // Layer 2: 版本格式（§4.3 严格 SemVer，不只是“非空”）
+        let version_ok = manifest.prototype_version().is_ok();
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "version".into(),
-            passed: !manifest.prototype.version.is_empty(),
-            message: "version format validation".into(),
+            passed: version_ok,
+            message: if version_ok {
+                "version format validation".into()
+            } else {
+                format!("'{}' 不是合法 SemVer", manifest.prototype.version)
+            },
         });
 
         // Layer 3: 发布者信息
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "publisher".into(),
-            passed: !manifest.publisher.name.is_empty(),
+            passed: !manifest.publisher.name.is_empty() && !manifest.publisher.id.is_empty(),
             message: "publisher validation".into(),
         });
 
-        // Layer 4: 技术栈
+        // Layer 4: 技术栈（profile 非空 + 版本约束可解析为 §6.4 五种形态）
+        let technology = manifest.to_technology_profile();
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "technology".into(),
-            passed: !manifest.technology.profile.is_empty(),
-            message: "technology profile validation".into(),
+            passed: !manifest.technology.profile.is_empty() && technology.is_ok(),
+            message: match &technology {
+                Ok(_) => "technology profile validation".into(),
+                Err(err) => format!("技术栈转换失败：{}", err.message),
+            },
         });
 
-        // Layer 5: 兼容性
+        // Layer 5: 兼容性（声明可转换 + 模型层落在 §7.3 四期内）
+        let compatibility = manifest.to_model_compatibility();
+        let layers_known = compatibility
+            .as_ref()
+            .map(|c| {
+                c.model_layers
+                    .iter()
+                    .all(|l| SUPPORTED_MODEL_LAYERS.contains(&l.as_str()))
+            })
+            .unwrap_or(false);
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "compatibility".into(),
-            passed: true,
-            message: "model compatibility validation".into(),
+            passed: compatibility.is_ok() && layers_known,
+            message: match &compatibility {
+                Ok(_) if layers_known => "model compatibility validation".into(),
+                Ok(_) => format!(
+                    "声明了 §7.3 之外的模型层（首期只支持 {}）",
+                    SUPPORTED_MODEL_LAYERS.join(" | ")
+                ),
+                Err(err) => format!("兼容性声明不合法：{}", err.message),
+            },
         });
 
-        // Layer 6: 路径安全
-        let paths_safe = manifest
-            .assets
-            .mappings
-            .as_ref()
-            .is_none_or(|p| !p.is_empty() && !p.starts_with('/') && !p.contains(".."));
+        // Layer 6: 路径安全（全部资产入口 + 生成入口，不止 mappings）
+        let paths_safe = [
+            manifest.assets.mappings.as_deref(),
+            manifest.assets.templates.as_deref(),
+            manifest.assets.structures.as_deref(),
+            manifest.assets.rules.as_deref(),
+            manifest.assets.profiles.as_deref(),
+            manifest.assets.documentation.as_deref(),
+            manifest.assets.schemas.as_deref(),
+            Some(manifest.generation.entrypoint.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .all(|p| PackageIntegrityChecker::verify_path_safety(p).is_ok());
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "path_safety".into(),
             passed: paths_safe,
             message: "path safety validation".into(),
         });
 
-        // Layer 7: 依赖
+        // Layer 7: 依赖（§8.7 无环 + §8.1 类型词表可解析）
+        let deps_ok = manifest.build_dependency_graph().detect_cycle().is_none()
+            && manifest.to_dependency_definitions().is_ok();
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "dependency".into(),
-            passed: true,
-            message: "dependency validation".into(),
+            passed: deps_ok,
+            message: if deps_ok {
+                "dependency validation".into()
+            } else {
+                "依赖成环或依赖类型不在 §8.1 词表内".into()
+            },
         });
 
-        // Layer 8: 生命周期
+        // Layer 8: 生命周期（必须是已知状态，不能是任意字符串）
+        let lifecycle_ok = manifest.lifecycle_status().is_some();
         diagnostics.push(ValidationDiagnosticEntry {
             layer: "lifecycle".into(),
-            passed: true,
-            message: "lifecycle validation".into(),
+            passed: lifecycle_ok,
+            message: if lifecycle_ok {
+                "lifecycle validation".into()
+            } else {
+                format!("未知生命周期状态 '{}'", manifest.lifecycle.status)
+            },
         });
 
         let is_valid = diagnostics.iter().all(|d| d.passed);
@@ -729,7 +973,7 @@ impl LocalPrototypeStorage {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
 
@@ -847,5 +1091,231 @@ mod tests {
         let storage = LocalPrototypeStorage::new(PathBuf::from("/tmp/nonexistent_proto_dir"));
         let list = storage.list_prototypes().unwrap();
         assert!(list.is_empty());
+    }
+
+    // ── PrototypeLoader（MLT-ARCH-008 §8.2 九阶段）────────────────
+
+    /// 可装载的 Manifest：反向域名 id（§4.1）+ kebab-case 分类（§5.2）+ 已登记能力（§10.2）。
+    fn loadable_yaml() -> String {
+        r#"
+manifestVersion: "1.0"
+prototype:
+  id: "com.example.load-proto"
+  name: "Load Prototype"
+  version: "1.0.0"
+  description: "loader fixture"
+  category: "backend-service"
+publisher:
+  id: "com.example"
+  name: "Example Org"
+metadata:
+  tags: []
+  license: "Apache-2.0"
+technology:
+  profile: "rust-axum"
+  language:
+    name: "Rust"
+    version: ">=1.82"
+compatibility:
+  modelLayers:
+    - "implementation"
+  schemaRequirements: []
+  modelTypes: []
+dependencies: []
+assets:
+  mappings: "mappings"
+generation:
+  entrypoint: "generation/plan.yaml"
+  capabilities:
+    - "project-generation"
+validation:
+  requiredChecks: []
+lifecycle:
+  status: "published"
+"#
+        .to_string()
+    }
+
+    /// 按声明造出真实资产（阶段 8 会逐入口检查存在性）。
+    fn materialize_package(root: &Path) {
+        std::fs::create_dir_all(root.join("mappings")).unwrap();
+        std::fs::create_dir_all(root.join("generation")).unwrap();
+        std::fs::write(root.join("generation/plan.yaml"), "steps: []\n").unwrap();
+    }
+
+    fn load_fixture(yaml: &str, root: &Path) -> DomainResult<PrototypeContext> {
+        let manifest = crate::manifest::ManifestParser::parse_yaml(yaml).unwrap();
+        PrototypeLoader::load(manifest, root, None)
+    }
+
+    #[test]
+    fn loader_runs_nine_stages_and_derives_readable_id() {
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        let context = load_fixture(&loadable_yaml(), dir.path()).unwrap();
+
+        // 阶段名逐一对应 §8.2，每一步都带证据文本。
+        let stages = context
+            .steps
+            .iter()
+            .map(|s| (s.step, s.stage))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            stages,
+            vec![
+                (1, "Resolve Prototype Version"),
+                (2, "Retrieve Prototype Package"),
+                (3, "Verify Package Hash"),
+                (4, "Parse Manifest"),
+                (5, "Validate Manifest Schema"),
+                (6, "Resolve Dependencies"),
+                (7, "Check Runtime Compatibility"),
+                (8, "Load Mapping Definitions"),
+                (9, "Create Prototype Context"),
+            ]
+        );
+        assert!(context.steps.iter().all(|s| !s.detail.is_empty()));
+        assert_eq!(
+            context.resolved_assets,
+            vec!["mappings=mappings".to_string()]
+        );
+        assert_eq!(context.prototype_version.as_str(), "1.0.0");
+        assert_eq!(context.package_hash.len(), 64);
+
+        // F1 闭口：人类可读 ID 不再被“不是 UUID”拒收，而是确定性派生。
+        let derived = context.definition.prototype_id();
+        assert!(!derived.is_nil());
+        let again = load_fixture(&loadable_yaml(), dir.path()).unwrap();
+        assert_eq!(
+            again.definition.prototype_id().to_text(),
+            derived.to_text(),
+            "同一文本 ID 必须派生同一实体身份"
+        );
+    }
+
+    #[test]
+    fn loader_rejects_missing_asset_directory() {
+        // 阶段 8 是真实 IO：声明了并不存在的目录必须 fail-closed。
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("generation")).unwrap();
+        std::fs::write(dir.path().join("generation/plan.yaml"), "steps: []\n").unwrap();
+        let err = load_fixture(&loadable_yaml(), dir.path()).expect_err("缺失资产应报错");
+        assert!(
+            err.message.contains("declared asset 'mappings' not found"),
+            "应指明缺失的资产入口: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn loader_rejects_unknown_category() {
+        // 阶段 9：分类词表外不得静默当成 Application。
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        let yaml = loadable_yaml().replace("backend-service", "microservice-tier");
+        let err = load_fixture(&yaml, dir.path()).expect_err("未知分类必须报错");
+        assert!(err.message.contains("§5.2"), "应引用 §5.2: {}", err.message);
+    }
+
+    #[test]
+    fn loader_fails_closed_on_off_vocabulary_capability() {
+        // 阶段 5：§10.2 词表外能力使整个装载中止，而不是只记一条日志。
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        let yaml = loadable_yaml().replace(
+            "    - \"project-generation\"",
+            "    - \"project-generation\"\n    - \"ai-code-autofix\"",
+        );
+        let err = load_fixture(&yaml, dir.path()).expect_err("词外能力必须报错");
+        assert!(
+            err.message.contains("§10.2") && err.message.contains("ai-code-autofix"),
+            "错误应带上词表依据与违规取值: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn loader_fails_closed_on_free_text_version() {
+        // 阶段 5/7：§6.4 不接受 `3.x` 这类自由文本约束。
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        let yaml = loadable_yaml().replace("version: \">=1.82\"", "version: \"3.x\"");
+        let err = load_fixture(&yaml, dir.path()).expect_err("通配版本必须报错");
+        assert!(err.message.contains("§6.4"), "应引用 §6.4: {}", err.message);
+    }
+
+    #[test]
+    fn loader_package_hash_mismatch_is_rejected() {
+        // §8.6：给定登记值就必须比对，不一致不得装载。
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        let manifest = crate::manifest::ManifestParser::parse_yaml(&loadable_yaml()).unwrap();
+        let err = PrototypeLoader::load(manifest, dir.path(), Some("deadbeef"))
+            .expect_err("摘要不一致应报错");
+        assert!(
+            err.message.contains("package hash mismatch"),
+            "应保留比对双方的摘要: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn loader_rejects_unaddressable_id_and_missing_root() {
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        // §4.1：空白与路径分隔符会破坏注册表键与资产拼接。
+        let yaml = loadable_yaml().replace("com.example.load-proto", "com.example/load proto");
+        let err = load_fixture(&yaml, dir.path()).expect_err("非可寻址 ID 应报错");
+        assert!(err.message.contains("§4.1"), "应引用 §4.1: {}", err.message);
+
+        // 阶段 2：资产根不存在不得“空跑成功”。
+        let manifest = crate::manifest::ManifestParser::parse_yaml(&loadable_yaml()).unwrap();
+        let missing = dir.path().join("no-such-dir");
+        let err = PrototypeLoader::load(manifest, &missing, None).expect_err("缺根目录应报错");
+        assert!(err.message.contains("asset root"), "{}", err.message);
+    }
+
+    #[test]
+    fn validator_layers_report_real_failures_not_decorations() {
+        // 历史缺陷：compatibility / dependency / lifecycle 三层写死 passed: true。
+        let dir = tempfile::tempdir().unwrap();
+        materialize_package(dir.path());
+        let definition = PrototypeDefinition::create(
+            PrototypeId::parse("00000000-0000-7000-8000-000000000009").unwrap(),
+            PrototypeName::new("fixture").unwrap(),
+            "fixture",
+            PrototypeCategory::Service,
+            Timestamp::now_utc(),
+        );
+
+        // 未知的模型层必须让 compatibility 层报失败。
+        let yaml = loadable_yaml().replace("    - \"implementation\"", "    - \"ontology\"");
+        let manifest = crate::manifest::ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = PrototypeValidator::validate(&definition, &manifest);
+        let layer = report
+            .diagnostics
+            .iter()
+            .find(|d| d.layer == "compatibility")
+            .unwrap();
+        assert!(
+            !layer.passed,
+            "§7.3 词外模型层应使该层失败: {:?}",
+            layer.message
+        );
+        assert!(!report.is_valid);
+
+        // 未知生命周期状态必须让 lifecycle 层报失败。
+        let yaml = loadable_yaml().replace(r#"status: "published""#, r#"status: "ga""#);
+        let manifest = crate::manifest::ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = PrototypeValidator::validate(&definition, &manifest);
+        assert!(
+            !report
+                .diagnostics
+                .iter()
+                .find(|d| d.layer == "lifecycle")
+                .unwrap()
+                .passed,
+            "未知状态不应被判为通过"
+        );
     }
 }

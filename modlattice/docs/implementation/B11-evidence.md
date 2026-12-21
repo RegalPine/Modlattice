@@ -11,7 +11,10 @@
   - §1 依赖的列表／详情／审批端点在 Local 宿主仍未接线，前端只做如实呈现（见「诚实边界」）；
   - §3 的前端验收靠**外部真实命令**（tsc／vitest／playwright／vite build）取证，
     平台 Worker 受控执行仍只覆盖生成工程的后端 cargo（见下 §3「诚实边界」）；
-  - Prototype `manifest.yaml` 仍未被平台 `ManifestParser` 接受，Prototype 装载验收未闭环。
+  - Prototype `manifest.yaml` **已重写为 MLT-08-02 标准形状**，被平台 `ManifestParser` + `ManifestValidator`
+    真实接受并纳入门禁（见「B11 §3 追加收口」）；`PrototypeLoader::load` 已按 MLT-ARCH-008 §8.2
+    **九阶段重写**并接进 phase3，人类可读 ID 改为平台确定性派生（见下「B11 §3 再追加收口」）。
+    本地 prototype 包的装载验收**已闭环**；Registry（仓库／REST）侧的包检索与获取**仍未接线**。
 - 计划 §385 的「TaskFlow 有可见项目／任务管理 UI、可访问 API、GT 与标签筛选通过」 已在生成工程上取得真实证据
   （浏览器 5 例端到端 + 13 例 GT 集成 + 标签筛选／逻辑删除），详见下 §3 验证表。
 - 计划 §385 的「Web 浏览器完成来源／需求／模型／生成／执行／审批主流程」**仅部分有证据**：
@@ -210,17 +213,197 @@ e2e 覆盖：未连接只显示连接页 → 签发会话 → 总览 + 主导航
 
 1. 前端验收（tsc／vitest／playwright／vite build）是**外部真实命令**，未接入平台 Worker 受控执行与 GT 事件链；
    `taskflow-verify` 的 VERIFIED 只覆盖生成工程后端 cargo。
-2. **复用旧输出目录重渲染会被拦下**：`WriteGrant::generated(None)` 不带 `trusted_digest`，内容变化的 Generated
-   文件触发 `旧摘要与磁盘现状不符，疑似被外部编辑，保留现场`（字节未变的文件走 Unchanged 不受影响）。
-   这是 fail-closed 的正确行为，但也说明「就地增量更新生成工程」尚未接线，本轮取证均用全新目录。
+2. ~~**复用旧输出目录重渲染会被拦下**~~ → **已闭合**（见下「B11 §3 追加收口」）：`trusted_digest` 已接线，
+   同目录原地重写 26 个产物通过且摘要集合与首轮一致。仍存的边界：摘要来源是**调用方持有的上一轮生成记录**
+   （bin 落 `<输出目录>/.render-record.json`），未接平台 GP-E13 Journal 存储；且这是**原地全量重写**，
+   不是 MLT-09 的增量差异生成（故 `generation.capabilities` 也**不声明** `incremental-generation`）。
 3. `taskflow-verify` 传相对目录会被策略拒（`work_root` 未规范化就拼 cwd）——驱动内 `canonicalize()` 绕过，
    平台侧 `LocalWorker` 对相对根的处理仍是待收口项。
-4. `manifest.yaml` **未被平台 `ManifestParser` 接受**（一次性探针真实报错：
-   `prototype: unknown field 'architectureType', expected one of id,name,version,description,category at line 11`），
-   因此 manifest 门禁只是行扫描级对齐，完整 Prototype 装载验收未做。
+4. ~~`manifest.yaml` **未被平台 `ManifestParser` 接受**~~ → **已闭合**：重写为标准形状后
+   `ManifestParser::parse_yaml` + `ManifestValidator::validate` 均通过，phase3 报告字段全部来自解析结果
+   （旧形状的真实报错 `prototype: unknown field 'architectureType'` 已由标准字段 + §13 扩展命名空间承接）。
 5. GT 门禁 `tests/functional_tests_gt.rs`（13 例）仍是对渲染产物 `tests/functional.rs` 的 needle 字符串检查，
    不是平台执行器判定；生成工程的真实 HTTP 集成测试由 `cargo test` 跑（见上表）。
 6. 浏览器端到端依赖本机 Chromium 与可用端口；CI 三平台未执行。
+
+## B11 §3 追加收口：Manifest 契约对齐 + 就地再生成 `trusted_digest`
+
+### 交付
+
+1. **`prototype/manifest.yaml` 重写为 MLT-08-02 标准形状**（旧 179 行自造字段 → 新 110 行）：
+   - 只保留平台 `PrototypeManifest` 认得的 11 个顶层键（`deny_unknown_fields` + `camelCase`）；
+   - 取值全换成平台词表：`category: full-stack-application`（旧 `FULL_STACK_WEB` 是自造词）、
+     `lifecycle.status: validated`（旧 `ACTIVE`）、`publisher` 只留 `id`/`name`、`metadata` 只留 `tags`/`license`；
+   - **`assets.templates` 改为目录入口**（`templates`）：平台侧 `assets.*` 是 `Option<String>` 路径，
+     不是逐文件清单（MLT-08-02 §9.1）；旧版 26 条 `{path,type,description}` 列表连带计数一起移进
+     §13 扩展命名空间 `extensions.com.modlattice.taskflow`（`architectureType`/`maturityLevel`/`scope`/
+     `capabilities`/`toolchain[5]`/`assetIntegrity.templateCount`/`verification`）。
+2. **phase3 装载链从“行扫描对齐”升级为“平台解析”**（`execute()` 7 步）：`MappingParser` → `ManifestParser` →
+   `ManifestValidator`（§3.3 字段约束 / §9.3 路径穿越 / §8.7 依赖环）→ §9.5 资产入口存在性 →
+   §10.2 能力词表 + §13 扩展词表（平台枚举 `ArchitectureType::ALL` 等）→ `check_compatibility` 真算
+   （`UNKNOWN` 不美化成 `COMPATIBLE`）→ 磁盘 `.j2` 计数；报告里每个数字都有解析来源。
+3. **`trusted_digest` 接线**（核心侧，additive）：新增
+   `GenerationEngine::execute_with_digests(plan, engine, context, output, trusted_digests)`，按
+   `target_path` 命中时构造 `WriteGrant { trusted_digest: Some(..), ..grant }`；`execute()` 委派空表，
+   13 处现有 `GenerationOutput` 构造点**零改动**。示例侧新增 `phase4_generation::regenerate()` +
+   `previous_digests()`（从上一轮 GP-E13 `files` 抽 `path → content_hash`，重复路径直接报误）。
+4. **取证驱动**：`taskflow-render` 新增 `--reuse`，每次成功渲染把整个 `Phase4Result` 落
+   `<输出目录>/.render-record.json`，`--reuse` 回读它做原地再生成（记录落在生成目录**外**，不污染产物树）。
+
+### 关键设计：旧摘要绝不能取自磁盘
+
+`ArtifactWriter::authorize_update` 的 Generated 分支比较的是 `grant.trusted_digest` 与
+`ContentDigest::of_bytes(当前磁盘字节)`。若为了“跑通”而把当前磁盘字节当作旧摘要回填，
+比较永远相等，**外部编辑检测直接失效**。因此摘要只能来自上一轮生成记录（未来应换成 GP-E13 Journal），
+本轮因此额外交付了一个**反向负例**：用户改过产物后 `--reuse` 必须失败且保留现场。
+
+### 验证（真实命令与结果）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo run -p taskflow --bin taskflow-render -- ../.verify-taskflow/gen9` | **26 个产物**落盘 + `.render-record.json`，EXIT=0 |
+| 同目录 `taskflow-render ../.verify-taskflow/gen9 --reuse` | **原地重写 26 个产物成功**，EXIT=0；`digest_map` 与首轮**完全相等** |
+| 向 `generated-taskflow/README.md` 追加一行后 `--reuse` | **BIN_EXIT=1**：`ArtifactWriter: 旧摘要与磁盘现状不符，疑似被外部编辑，保留现场`；用户字节 `sha256 45ba1a59…` 保留（`cmp` 通过），记录未被覆写 |
+| 撤销该编辑后 `--reuse` | EXIT=0（sha 回到 `0f9c81e2…`，即记录中的产物摘要） |
+| 新目录 `gen9b` 重渲染 + `--reuse` | 与 `gen9` 记录 `digest_map` 相等 → 跳目录/跳进程字节稳定 |
+| 生成工程 `cargo test --all-targets` | **18 单测 + 13 GT 集成全绿**，CARGO_TEST_EXIT=0 |
+| 生成工程 `cargo clippy --all-targets -- -D warnings` | **CLIPPY_EXIT=0** |
+| `npm install`／`npm run typecheck`／`npm test` | **added 194 packages**／**TS_EXIT=0**／2 files **10 passed**，VITEST_EXIT=0 |
+| `npx playwright test`（真实 Chromium） | **5 passed (14.5s)**，PW_EXIT=0 |
+| `npm run build`（vite build） | **BUILD_EXIT=0**（31 modules → `dist/`） |
+| `cargo run -p taskflow --bin taskflow-verify -- <gen9/generated-taskflow>` | **VERIFIED**，VERIFY_EXIT=0（toolchain-probe／build／test 均退出码 0） |
+| `cargo test -p modlattice-generation` | 63 lib（含新增 `regeneration_requires_trusted_digest_and_preserves_external_edits`）+ 5 套件全绿 |
+| `cargo test -p taskflow` | 65 lib（含 phase3 13 例、phase4 8 例）+ 10 集成套件全绿 |
+| `cargo clippy -p taskflow -p modlattice-generation --all-targets -- -D warnings` | **EXIT=0** |
+| `python3 scripts/deps-check.py` | **DEPS_EXIT=0**（未引入 `serde_yaml`） |
+| `cargo fmt --all --check` | **FMT_EXIT=0** |
+| `bash scripts/check.sh` | **CHECK_EXIT=0**：6/6（fixtures / xref / fmt / clippy / test / check / doc / deps），155 行 `test result: ok` 无失败；desktop feature 本机 **EXECUTED** |
+| 门禁附带 `scripts/evidence.py --f CI` | 重写 `CI-evidence.md`：全 workspace **2059 passed / 0 failed**（`taskflow` 170→**178**、`modlattice-generation` 84→**85**），末轮 `execution_id=EXEC-8e0661a-59572-071313`（`check.sh` 每轮重写 `CI-evidence.md` 并刷新该 id，以文件内最新值为准） |
+
+### 变异检查（防空断言）
+
+同时注入 3 处真实偏差：`maturityLevel: FULL_STACK_WEB`、`package.json.j2` 的 typescript 5.6.3 → 5.9.2、
+新增未登记的 `templates/frontend/__unregistered.j2` → phase3 套件 **5 failed**：词表越界、
+工具链版本漂移、模板目录双向漂移、以及两个走 `execute()` 的用例 fail-closed。另单独注入伪造能力
+`generation.capabilities: - "ai-code-autofix"` → **3 failed**，错文即新门禁的原文
+`generation.capabilities 含 MLT-08-02 §10.2 词外取值 'ai-code-autofix'`，证明词表门禁真在 `execute()` 里执行。
+全部还原后 13 passed。
+另：本轮前几跑 `check.sh` 先卡在 fmt，再卡在 `clippy::vec_init_then_push` 与 `clippy::err_expect`
+（-D warnings 真门禁生效），逐项修正后转绿；修正后重新渲染并比对，产物字节集合不变。
+
+### 上一轮发现的平台侧 / 规范冲突（→ 三项均已在「B11 §3 再追加收口」闭合）
+
+1. ~~**`PrototypeLoader::load` 装载不了人类可读 ID**：第 10 步调 `PrototypeId::parse`，而 kernel
+   `define_identity!` 的 `parse` 走 `EntityId::parse`（**只接受 UUID**）。这与 MLT-08-02 §4.1 建议的
+   反向域名／人类可读 ID 直接冲突 → 本轮只用 `ManifestParser` + `ManifestValidator`，**未接** `PrototypeLoader`。~~
+   → **已闭合**：装载器改为「UUID 直解，否则按 ADR-017 canonical 口径确定性派生实体 ID」，
+   phase3 已真实接上 `PrototypeLoader::load`。修法见下文「再追加收口」§交付 1。
+2. ~~**`ManifestTechnology` 容量没有覆盖 §6.3**：只有单一 `language`/`runtime`/`build` 槽位，无法表达
+   MLT-08-02 §6.3 要求的多语言工具链与 Role/Optionality。TaskFlow（Rust + TypeScript）只能用
+   `language: Rust` + `runtime: Node.js` + `frameworks[]` 近似，真实形状被迫放进 §13 扩展 `toolchain[]`。~~
+   → **已闭合**：新增标准字段 `technology.toolchain[]`（§6.3 五要素齐备），扩展命名空间里的那份已删除。
+3. ~~**平台不校验 `generation.capabilities` 词表**（字符串透传）→ §10.2 词表门禁只能在调用侧（本例 phase3）执行。~~
+   → **已闭合**：`GenerationCapability` 词表 + `ManifestValidator::validate_generation` 落到平台侧，
+   调用侧重复的词表常量已删（历史上是双轨）。
+
+## B11 §3 再追加收口：PrototypeLoader 九阶段接线与 Manifest 技术契约对齐
+
+本轮把上一节遗留的三项平台侧冲突全部修完，并把 phase3 从「只跑 `ManifestParser` + `ManifestValidator`」
+升级为真正走平台装载器。修复过程中又发现四项同源缺陷（装饰性步骤 / 虚构规范引用 / 引错规范的词表 /
+写死的 `passed: true`），一并闭合。
+
+### 交付（平台侧）
+
+1. **`PrototypeLoader::load` 重写为 MLT-ARCH-008 §8.2 的九阶段**（`crates/modlattice-prototype/src/services/mod.rs`）：
+   - 原实现的注释写「10 步装载流程，MLT-08-01 §10」——**该引用是虚构的**：正式规范里装载流程是 **9 个阶段**，
+     且属 MLT-ARCH-008 而非 MLT-08-01。已按原文对齐：Resolve Prototype Version → Retrieve Prototype Package →
+     Verify Package Hash → Parse Manifest → Validate Manifest Schema → Resolve Dependencies →
+     Check Runtime Compatibility → Load Mapping Definitions → Create Prototype Context。
+   - 签名 `load(manifest, asset_root, expected_package_hash: Option<&str>) -> DomainResult<PrototypeContext>`；
+     阶段 3 真实计算包摘要（`ContentDigest::of_canonical`，64 位十六进制）并与期望值比对，不符即
+     `IncompatibleAsset` 失败——**不传期望值时仍记录摘要**，供上层做 GP-E13 比对。
+   - **`LoadStep` 删掉恒真的 `success: bool`**（旧实现每步无条件写 `true`，是纯装饰），改为
+     `{step, stage: &'static str, detail}`，`detail` 携带该阶段的真实产物（版本号／摘要／命中资产数／派生 ID）。
+   - 阶段 9 的 `category` **不再静默回落**：`prototype_category()` 为 `None` 直接报错并引 §5.2 受控分类词表。
+   - 人类可读 ID：`derive_id` 先试 `PrototypeId::parse`（含 `urn:uuid:` 前缀），解不出则用
+     `EntityId::from_content(PROTOTYPE_ID_NAMESPACE, canonical::serialize({"prototypeId": text}))` 确定性派生
+     （ADR-017 §Decision 6，v5 风格 UUID），新增命名空间常量 `PROTOTYPE_ID_NAMESPACE = "modlattice:prototype:id:v1"`。
+     同一 manifest 两次装载得到**同一** UUID（测试守住）。注：§4.1 只是「**建议**」反向域名形式（非 MUST），
+     因此 taskflow 保留可读短名 `taskflow-react-rust-sqlite`，不再为此改 8 处跨文件 ID。
+   - `PrototypeContext` 补 `prototype_version` / `package_hash` / `resolved_assets`（ARCH-008 §8.3 建议字段）。
+2. **`ManifestValidator` 补齐平台侧词表与约束校验**（`manifest/mod.rs`，注册为 `validate()` 第 9 步）：
+   新增 `validate_generation`（`generation.entrypoint` 为空 → Error 引 §10.1；能力 ∉
+   `GenerationCapability::parse` → Error 引 §10.2；重复声明 → Warning）、`check_technology_item`
+   （§6.3 五要素 + role 必须落 §6.2 词表）、`check_version_constraint`（§6.4），并在
+   `validate_dependencies` 内补 §8.1 类型词表与 §8.2 版本约束校验。错误文本带**完整词表**，便于调用方直接改正。
+3. **`VersionConstraint::parse` 落地 §6.4 五种约束并拒绝自由文本**（`assets/mod.rs`）：旧实现把
+   一切输入静默包成 `Exact`（§6.4 末段明令「不允许使用含义不明确的自由文本作为唯一版本约束」）。
+   现只认五种写法：`1.82`/`==1.82`→`Exact`、`>=1.82`→`Min`、`<=1.82`→`Max`、
+   `1.0.0..=2.0.0`→`Range`、`!1.2.3`→`Excluded`；其余一律报错而不降级——含 strict 的 `>` / `<`
+   （与含端点的 Min/Max 语义不同）以及 `^` / `~` / `*`。`checked_version` 收紧为
+   「首个 `-`/`+` 之前的核心号段逐段纯数字」（允许可选 `v` 前缀），因此 `3.x`／`1.82.x`／
+   `latest`／空串全部被拒。`to_text()` 与 `parse` 往返一致。
+4. **`DependencyType` 对齐 §8.1（修复错误引用）**：旧枚举带注释自称「MLT-08-02 §8.1，5 种」，
+   取值却是包管理器口径的 `Required/Optional/Development/Runtime/Build`——**是代码把规范引错了**。
+   读原文确认 §8.1 的 5 类为 Prototype / Asset / Technology / External Tool / Generator Capability，
+   已改为规范口径并补 `ALL/as_str/parse`（`parse("External Tool")` 可用）。该类型此前仅被转换器与
+   自身测试引用，无存储／生成侧使用，替换无外溢。
+5. **`PrototypeValidator` 八层全部接真判据**：compatibility／dependency／lifecycle 三层原先无条件
+   `passed: true`。现 identity 层加 `!prototype_id().is_nil()`、version 层用 `prototype_version().is_ok()`、
+   technology 层用 `to_technology_profile().is_ok()`、compatibility 层用转换结果 + §7.3 词层、
+   dependency 层用无环 + `to_dependency_definitions().is_ok()`、lifecycle 层用 `lifecycle_status().is_some()`、
+   path_safety 层覆盖 7 个资产入口且要求 `entrypoint` 为真实文件。
+6. **三个转换器 fallible 化**（additive 契约收紧）：`to_technology_profile` / `to_model_compatibility` /
+   `to_dependency_definitions` 由返回裸值改为返回 `DomainResult`，非法输入不再被静默降级；`toolchain`、
+   多余 `frameworks`、`build` 版本按 `<role>/<name>` 折叠进 `TechnologyProfile.additional`，
+   `optionality`／`compatibilityNotes` 以 `{key}!optionality`／`{key}!compatibility` 键保留（不丢信息）。
+
+### 交付（taskflow 侧，消除双轨）
+
+1. `prototype/manifest.yaml` 的技术清单从 §13 扩展**收回到标准 `technology.toolchain`**（§6.2/§6.3，8 项，
+   `role` 全落平台八类词表）：SQLite 的 `"3.x"` 改为 `">=3.0"`（rusqlite bundled，无钉定版），
+   npm 用 `">=10"`，其余为与模板一致的钉定精确版；扩展命名空间里那份 `toolchain[]` 已删除
+   （phase3 有测试断言 `ext.content.get("toolchain").is_none()`，防止回退成双轨）。
+2. `phase3_prototype::execute()` 改吃 `PrototypeLoader::load(manifest, &asset_root, None)?`，**删掉**本地
+   `GENERATION_CAPABILITY_VOCABULARY` 常量与自建的能力词表／入口存在性门禁（历史上与平台同构双轨）；
+   转换器调用点接 `?`。报告新增 `loaded_by`／`loader_stages`／`package_hash`／`entity_id`／`validation_warnings`，
+   使「装载证据」在输出里可核对，而不是只有一句通过。
+
+### 验证（真实命令与结果）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -p modlattice-prototype` | **99 passed / 0 failed**（82 → 99，+17：loader 8 例、manifest 7 例、assets 2 例） |
+| `cargo test -p taskflow --lib e2e::phase3` | **16 passed / 0 failed**（13 → 16，+3 例全为平台装载链） |
+| `cargo test --workspace` | **TEST_EXIT=0**，152 行 `test result: ok`，无 FAILED／无 panic |
+| `bash scripts/check.sh` | **CHECK_EXIT=0**：6/6 全绿（fixtures / xref / fmt / clippy / test / check / doc / deps），152 行 `test result: ok` 无失败；desktop feature 本机 **EXECUTED**。首轮曾因 services 测试模块只 `allow(unwrap_used)` 而报 7 条 `clippy::expect_used`（**CHECK_EXIT=101**），按 `manifest` 模块既有先例补 `expect_used` 后转绿 |
+| 门禁附带 `scripts/evidence.py --f CI` | 全 workspace **2059 → 2079 passed / 0 failed**（`modlattice-prototype` 82→**99**、`taskflow` 178→**181**），`execution_id=EXEC-8e0661a-07362-080645`（`check.sh` 每轮重写 `CI-evidence.md` 并刷新该 id，以文件内最新值为准） |
+| `taskflow-render ../.verify-taskflow/gen10`（全新目录） | **RENDER_EXIT=0**，**26 个产物** + `.render-record.json`，`README.md` 摘要 `0f9c81e2…` 与历史一致 |
+| 同目录 `taskflow-render ../.verify-taskflow/gen10 --reuse` | **REUSE_EXIT=0**，原地重写 26 个产物；两轮记录逐条比对 `entries=26/26`、`only_in_first=0`、`only_in_reuse=0`、`hash_changed=0` → **幂等成立** |
+
+### 变异检查（对**真实管线**注入，非测试内字符串）
+
+上一轮的变异只证到 phase3 单测；本轮改为改磁盘 `manifest.yaml`（经 `include_str!` 重编译）后跑完整
+`taskflow-golden-project-e2e`，证明守门在正式流水线上生效：
+
+| 注入 | 结果 |
+|---|---|
+| `generation.capabilities` 追加词外能力 `ai-code-autofix` | **E2E_EXIT=1**，phase3 `✗`：`PrototypeLoader: manifest validation failed: $.generation.capabilities: 生成能力 'ai-code-autofix' 不在 MLT-08-02 §10.2 词表内（可接受：project-generation \| … \| build-configuration-generation）` |
+| Vite 的 `role: "build-tool"` → `bundler` | **E2E_EXIT=1**：`$.technology.toolchain[4].role: 技术分类 'bundler' 不在 MLT-08-02 §6.2 词表内（可接受：language \| runtime \| framework \| build-tool \| package-manager \| database \| ui-framework \| deployment）` |
+| SQLite 的 `version: ">=3.0"` → `"3.x"` | **E2E_EXIT=1**：`$.technology.toolchain[7].version: MLT-08-02 §6.4 版本约束不合法：… '3.x' 不是` —— 正是上一轮记录为「静默伪装 Exact」的那条 |
+| 还原 | `cp` 回备份后 `git status --porcelain` 对该文件为空，`grep bundler\|3.x\|ai-code-autofix` 无残留 |
+
+单测层的负例同样存在（`off_vocabulary_capability_breaks_platform_load` 等 3 例 + `loader_*` 8 例），
+它们走内存串，取证快；上表三条走磁盘 + 完整流水线，证明**没有第二套判定**。
+
+### 仍存的边界
+
+- **Registry 装载未接线**：本轮闭合的是**本地 prototype 包**能被平台装载器按 §8.2 装载，
+  `modlattice-repository`／REST 侧的 Prototype Registry（版本检索、包获取、GP-E13 Journal 摘要来源）仍未接；
+  因此 `lifecycle.status` 保持 `validated`，不宣称 `published`（§12.3：Manifest 状态不替代服务端权威状态）。
+- 包摘要由 `package_digest(manifest)` 算得（manifest 的 canonical 字节摘要），**不是**真实原型包
+  （zip／目录）的字节摘要；等 Registry 交付包对象后需换成包字节摘要并复核 `expected_package_hash` 的使用点。
+- `--reuse` 的 `trusted_digest` 仍取自驱动侧 `.render-record.json`，未接平台 Journal（同上一轮边界，未变）。
 
 ## 环境阻塞与诚实边界
 
@@ -250,8 +433,11 @@ e2e 覆盖：未连接只显示连接页 → 签发会话 → 总览 + 主导航
 
 ## 后续
 
-- **Prototype manifest 与 MLT-08-02 契约对齐**：让 `manifest.yaml` 能被平台 `ManifestParser` 装载并纳入门禁。
+- **Prototype Registry 装载闭环**：本地 prototype 包已能被平台按 MLT-ARCH-008 §8.2 九阶段装载，
+  `PrototypeId` 与 §4.1 人类可读 ID 的冲突已解（本轮完成）；下一步需把装载器的 Retrieve Prototype Package /
+  Verify Package Hash 两阶段接到真实 Registry 包对象（仓库存储 + REST），并接上 GP-E13 Journal。
 - **生成工程前端的受控执行**：把 tsc／vitest／playwright 纳入 phase5 Worker 证据链（含 GT 事件）。
-- **就地增量更新**：`WriteGrant` 需携带磁盘旧摘要（journal → trusted_digest），否则重渲染只能写全新目录。
+- **就地更新的摘要持久化**：`trusted_digest` 已接线（本轮完成），下一步需把“上一轮生成记录”从
+  驱动侧 `.render-record.json` 换成平台 GP-E13 Journal 存储，并区分**原地全量重写**与 MLT-09 增量差异生成。
 - **REST 契约待收口**：查询参数拒绝路径统一为 `ErrorResponse`；列表／详情／审批端点接线。
 - **Desktop 专属 CI**：三平台原生构建／启动，需图形环境，属外部阻塞。

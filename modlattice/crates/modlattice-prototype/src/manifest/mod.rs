@@ -22,8 +22,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::{
-    CompatibilityResult, DependencyDefinition, ModelCompatibility, TechnologyProfile,
-    VersionConstraint,
+    CompatibilityResult, DependencyDefinition, DependencyType, ModelCompatibility,
+    TechnologyProfile, VersionConstraint,
 };
 use crate::category::PrototypeCategory;
 use crate::composition::DependencyGraph;
@@ -178,7 +178,7 @@ pub struct ManifestMetadata {
 pub struct ManifestTechnology {
     /// 技术配置名（如 `java-spring-boot`）。
     pub profile: String,
-    /// 语言。
+    /// 主语言。§6.2 允许一个 Prototype 同时声明多门语言，完整清单见 [`Self::toolchain`]。
     pub language: TechnologyItem,
     /// 运行时。
     pub runtime: Option<TechnologyItem>,
@@ -187,6 +187,13 @@ pub struct ManifestTechnology {
     pub frameworks: Vec<TechnologyItem>,
     /// 构建工具。
     pub build: Option<BuildItem>,
+    /// 全量技术项清单（§6.2 八类分类 + §6.3 项结构）。
+    ///
+    /// `language` / `runtime` / `frameworks` / `build` 是单槽位的便捷入口，只能表达
+    /// 「一门语言 + 一个运行时」；多语言工程（如 Rust 后端 + TypeScript 前端）必须走
+    /// 本字段，否则第二门语言无处安放（历史缺陷）。
+    #[serde(default)]
+    pub toolchain: Vec<TechnologyItem>,
 }
 
 /// 技术项（§6.3）。
@@ -197,6 +204,19 @@ pub struct TechnologyItem {
     pub name: String,
     /// 版本约束（文本形式，解析为 [`VersionConstraint`]）。
     pub version: String,
+    /// 技术分类（§6.2 八类词表，文本形式）。
+    ///
+    /// 缺省表示未分类；一旦填写就必须落在 [`TechnologyRole`] 词表内，否则验证报错。
+    #[serde(default)]
+    pub role: Option<String>,
+    /// 可选性（§6.3 Optionality）。
+    ///
+    /// 规范只点名该维度而未给出取值词表，故本字段只承载声明不作词表校验。
+    #[serde(default)]
+    pub optionality: Option<String>,
+    /// 兼容性说明（§6.3 Compatibility Notes）。
+    #[serde(default)]
+    pub compatibility_notes: Option<String>,
 }
 
 /// 构建工具项（§6.3）。
@@ -293,6 +313,119 @@ pub struct ManifestGeneration {
     /// 支持的能力列表（§10.2）。
     #[serde(default)]
     pub capabilities: Vec<String>,
+}
+
+/// MLT-08-02 §10.2 生成能力词表（平台侧唯一权威定义）。
+///
+/// 历史缺陷：`capabilities` 只是 `Vec<String>` 透传，谁都能写任意能力名，
+/// 「声明的能力」与「实现的能力」无法对齐（§10.4）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenerationCapability {
+    /// 工程生成。
+    ProjectGeneration,
+    /// 增量生成。
+    IncrementalGeneration,
+    /// 工程结构生成。
+    ProjectStructureGeneration,
+    /// 源码生成。
+    SourceCodeGeneration,
+    /// 配置生成。
+    ConfigurationGeneration,
+    /// 文档生成。
+    DocumentationGeneration,
+    /// 测试骨架生成。
+    TestScaffolding,
+    /// 构建配置生成。
+    BuildConfigurationGeneration,
+}
+
+impl GenerationCapability {
+    /// 全部词表取值。
+    pub const ALL: &'static [Self] = &[
+        Self::ProjectGeneration,
+        Self::IncrementalGeneration,
+        Self::ProjectStructureGeneration,
+        Self::SourceCodeGeneration,
+        Self::ConfigurationGeneration,
+        Self::DocumentationGeneration,
+        Self::TestScaffolding,
+        Self::BuildConfigurationGeneration,
+    ];
+
+    /// 规范中的文本形式。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ProjectGeneration => "project-generation",
+            Self::IncrementalGeneration => "incremental-generation",
+            Self::ProjectStructureGeneration => "project-structure-generation",
+            Self::SourceCodeGeneration => "source-code-generation",
+            Self::ConfigurationGeneration => "configuration-generation",
+            Self::DocumentationGeneration => "documentation-generation",
+            Self::TestScaffolding => "test-scaffolding",
+            Self::BuildConfigurationGeneration => "build-configuration-generation",
+        }
+    }
+
+    /// 由文本解析词表取值。
+    pub fn parse(input: &str) -> Option<Self> {
+        let normalized = input.trim().to_lowercase().replace(' ', "-");
+        Self::ALL.iter().copied().find(|c| c.as_str() == normalized)
+    }
+}
+
+/// MLT-08-02 §6.2 技术分类词表（8 类）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TechnologyRole {
+    /// 编程语言。
+    Language,
+    /// 运行时。
+    Runtime,
+    /// 框架。
+    Framework,
+    /// 构建工具。
+    BuildTool,
+    /// 包管理器。
+    PackageManager,
+    /// 数据库。
+    Database,
+    /// UI 框架。
+    UiFramework,
+    /// 部署形态。
+    Deployment,
+}
+
+impl TechnologyRole {
+    /// 全部词表取值。
+    pub const ALL: &'static [Self] = &[
+        Self::Language,
+        Self::Runtime,
+        Self::Framework,
+        Self::BuildTool,
+        Self::PackageManager,
+        Self::Database,
+        Self::UiFramework,
+        Self::Deployment,
+    ];
+
+    /// kebab-case 文本形式（与表内 “Build Tool” / “UI Framework” 同名，仅分隔符不同）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Language => "language",
+            Self::Runtime => "runtime",
+            Self::Framework => "framework",
+            Self::BuildTool => "build-tool",
+            Self::PackageManager => "package-manager",
+            Self::Database => "database",
+            Self::UiFramework => "ui-framework",
+            Self::Deployment => "deployment",
+        }
+    }
+
+    /// 由文本解析：大小写不敏感，空格与连字符等价（`Build Tool` == `build-tool`）。
+    pub fn parse(input: &str) -> Option<Self> {
+        let normalized = input.trim().to_lowercase().replace(' ', "-");
+        Self::ALL.iter().copied().find(|r| r.as_str() == normalized)
+    }
 }
 
 /// Manifest 中的验证配置（§11）。
@@ -427,7 +560,9 @@ impl ManifestValidator {
         Self::validate_dependencies(manifest, &mut diagnostics);
         // 8. 生命周期验证
         Self::validate_lifecycle(manifest, &mut diagnostics);
-        // 9. 扩展命名空间验证（§13）
+        // 9. 生成能力声明验证（§10.1 入口 + §10.2 词表）
+        Self::validate_generation(manifest, &mut diagnostics);
+        // 10. 扩展命名空间验证（§13）
         Self::validate_extensions(manifest, &mut diagnostics);
 
         let is_valid = !diagnostics
@@ -543,7 +678,163 @@ impl ManifestValidator {
                 path: "$.technology.language.version".into(),
                 message: "technology.language.version is required".into(),
             });
+        } else {
+            Self::check_version_constraint(
+                &tech.language.version,
+                "$.technology.language.version",
+                diagnostics,
+            );
         }
+        Self::check_technology_item(&tech.language, "$.technology.language", diagnostics);
+        if let Some(runtime) = &tech.runtime {
+            Self::check_technology_item(runtime, "$.technology.runtime", diagnostics);
+        }
+        for (idx, framework) in tech.frameworks.iter().enumerate() {
+            Self::check_technology_item(
+                framework,
+                &format!("$.technology.frameworks[{idx}]"),
+                diagnostics,
+            );
+        }
+        // §6.2 多语言清单：单槽位表达不了的技术项走 toolchain，同样必须可验证。
+        for (idx, item) in tech.toolchain.iter().enumerate() {
+            Self::check_technology_item(
+                item,
+                &format!("$.technology.toolchain[{idx}]"),
+                diagnostics,
+            );
+        }
+        if let Some(build) = &tech.build {
+            if build.tool.is_empty() {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    path: "$.technology.build.tool".into(),
+                    message: "technology.build.tool is required".into(),
+                });
+            }
+            if !build.version.is_empty() {
+                Self::check_version_constraint(
+                    &build.version,
+                    "$.technology.build.version",
+                    diagnostics,
+                );
+            }
+        }
+    }
+
+    /// 单个技术项校验（MLT-08-02 §6.2 分类词表 + §6.3 项结构）。
+    ///
+    /// `name` 非空（§6.3）；`role` 一旦填写就必须落在八类词表内——否则“技术分类”
+    /// 这个维度形同可任意填的注释，下游无法按语言/运行时/数据库做差异化处理。
+    /// `version` 的 §6.4 写法校验由 [`Self::check_version_constraint`] 负责。
+    fn check_technology_item(
+        item: &TechnologyItem,
+        base: &str,
+        diagnostics: &mut Vec<ValidationDiagnostic>,
+    ) {
+        if item.name.is_empty() {
+            diagnostics.push(ValidationDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                path: format!("{base}.name"),
+                message: "technology item name is required (MLT-08-02 §6.3)".into(),
+            });
+        }
+        if item.version.is_empty() {
+            diagnostics.push(ValidationDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                path: format!("{base}.version"),
+                message: "technology item version constraint is required (MLT-08-02 §6.3)".into(),
+            });
+        } else {
+            Self::check_version_constraint(&item.version, &format!("{base}.version"), diagnostics);
+        }
+        if let Some(role) = item.role.as_deref()
+            && TechnologyRole::parse(role).is_none()
+        {
+            diagnostics.push(ValidationDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                path: format!("{base}.role"),
+                message: format!(
+                    "技术分类 '{role}' 不在 MLT-08-02 §6.2 词表内（可接受：{}）",
+                    Self::role_vocabulary_text()
+                ),
+            });
+        }
+    }
+
+    /// §6.4 版本约束写法校验：必须能解析为五种形态之一。
+    fn check_version_constraint(
+        text: &str,
+        path: &str,
+        diagnostics: &mut Vec<ValidationDiagnostic>,
+    ) {
+        if let Err(err) = VersionConstraint::parse(text) {
+            diagnostics.push(ValidationDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                path: path.into(),
+                message: format!("MLT-08-02 §6.4 版本约束不合法：{}", err.message),
+            });
+        }
+    }
+
+    /// §6.2 技术分类词表提示文本。
+    fn role_vocabulary_text() -> String {
+        TechnologyRole::ALL
+            .iter()
+            .copied()
+            .map(TechnologyRole::as_str)
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+
+    /// 生成声明校验（MLT-08-02 §10.1 入口 + §10.2 能力词表）。
+    ///
+    /// 历史缺陷：`generation.capabilities` 只是 `Vec<String>` 透传，谁都能写任意
+    /// 能力名并一路进入报告，导致「声明的能力」与「实现的能力」无法对齐（§10.4）。
+    /// 本方法把词表收回平台侧，业务工工程不得再自己维护一份。
+    fn validate_generation(
+        manifest: &PrototypeManifest,
+        diagnostics: &mut Vec<ValidationDiagnostic>,
+    ) {
+        if manifest.generation.entrypoint.is_empty() {
+            diagnostics.push(ValidationDiagnostic {
+                severity: DiagnosticSeverity::Error,
+                path: "$.generation.entrypoint".into(),
+                message: "generation.entrypoint is required (MLT-08-02 §10.1)".into(),
+            });
+        }
+        let mut seen: Vec<&str> = Vec::new();
+        for capability in &manifest.generation.capabilities {
+            if GenerationCapability::parse(capability).is_none() {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    path: "$.generation.capabilities".into(),
+                    message: format!(
+                        "生成能力 '{capability}' 不在 MLT-08-02 §10.2 词表内（可接受：{}）",
+                        Self::capability_vocabulary_text()
+                    ),
+                });
+            }
+            if seen.contains(&capability.as_str()) {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: DiagnosticSeverity::Warning,
+                    path: "$.generation.capabilities".into(),
+                    message: format!("duplicate capability '{capability}'"),
+                });
+            } else {
+                seen.push(capability.as_str());
+            }
+        }
+    }
+
+    /// §10.2 能力词表提示文本。
+    fn capability_vocabulary_text() -> String {
+        GenerationCapability::ALL
+            .iter()
+            .copied()
+            .map(GenerationCapability::as_str)
+            .collect::<Vec<_>>()
+            .join(" | ")
     }
 
     fn validate_compatibility(
@@ -655,6 +946,36 @@ impl ManifestValidator {
                     message: "dependency.target is required".into(),
                 });
             }
+            // §8.1 依赖类型词表：不在表内必须报错，不得静默当 Required 处理。
+            if DependencyType::parse(&dep.r#type).is_none() {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    path: "$.dependencies[].type".into(),
+                    message: format!(
+                        "依赖类型 '{}' 不在 MLT-08-02 §8.1 词表内（可接受：{}）",
+                        dep.r#type,
+                        DependencyType::ALL
+                            .iter()
+                            .copied()
+                            .map(DependencyType::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" | ")
+                    ),
+                });
+            }
+            if dep.version.is_empty() {
+                diagnostics.push(ValidationDiagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    path: "$.dependencies[].version".into(),
+                    message: "dependency.version constraint is required (MLT-08-02 §8.2)".into(),
+                });
+            } else {
+                Self::check_version_constraint(
+                    &dep.version,
+                    "$.dependencies[].version",
+                    diagnostics,
+                );
+            }
             graph.add_edge(self_id.as_str(), dep.target.as_str());
         }
 
@@ -720,65 +1041,125 @@ impl ManifestValidator {
 
 impl PrototypeManifest {
     /// 将 Manifest 中的技术栈转换为领域 [`TechnologyProfile`]。
-    pub fn to_technology_profile(&self) -> TechnologyProfile {
-        let parse_constraint = |v: &str| -> VersionConstraint {
-            // 简单文本 → VersionConstraint：首期按 Exact 处理
-            VersionConstraint::Exact(v.to_string())
-        };
+    ///
+    /// 版本约束走 [`VersionConstraint::parse`]（§6.4 五种形态），不再无条件包成
+    /// `Exact`——历史缺陷会把 `">=1.0.0"` 变成 `Exact(">=1.0.0")`，既不是精确版本
+    /// 又把约束口径带给了下游比较逻辑。
+    ///
+    /// §6.2 允许一个 Prototype 声明多门语言，而 [`TechnologyProfile`] 的
+    /// `language/runtime/framework` 是单槽位；因此 `toolchain` 全量清单与多余的
+    /// frameworks / build 版本按 `<分类>/<名称>` 折叠进 `additional`，不丢信息。
+    ///
+    /// # Errors
+    ///
+    /// 任一已填写的版本约束写法不合法时返回 `ManifestInvalid`。
+    pub fn to_technology_profile(&self) -> modlattice_kernel::DomainResult<TechnologyProfile> {
+        let tech = &self.technology;
+        let mut additional = BTreeMap::new();
 
-        TechnologyProfile {
-            language: self.technology.language.name.clone(),
-            language_version: parse_constraint(&self.technology.language.version),
-            runtime: self.technology.runtime.as_ref().map(|r| r.name.clone()),
-            runtime_version: self
-                .technology
+        for item in &tech.toolchain {
+            let constraint = VersionConstraint::parse(&item.version)?;
+            let role = item.role.as_deref().map(|r| {
+                TechnologyRole::parse(r).map_or_else(
+                    || r.trim().to_lowercase(),
+                    |parsed| parsed.as_str().to_string(),
+                )
+            });
+            let key = match role {
+                Some(role) => format!("{role}/{}", item.name),
+                None => format!("toolchain/{}", item.name),
+            };
+            additional.insert(key.clone(), constraint.to_text());
+            if let Some(optionality) = &item.optionality {
+                additional.insert(format!("{key}!optionality"), optionality.clone());
+            }
+            if let Some(notes) = &item.compatibility_notes {
+                additional.insert(format!("{key}!compatibility"), notes.clone());
+            }
+        }
+        for framework in tech.frameworks.iter().skip(1) {
+            let constraint = VersionConstraint::parse(&framework.version)?;
+            additional.insert(
+                format!("framework/{}", framework.name),
+                constraint.to_text(),
+            );
+        }
+        if let Some(build) = &tech.build
+            && !build.version.is_empty()
+        {
+            let constraint = VersionConstraint::parse(&build.version)?;
+            additional.insert(format!("build/{}", build.tool), constraint.to_text());
+        }
+
+        Ok(TechnologyProfile {
+            language: tech.language.name.clone(),
+            language_version: VersionConstraint::parse(&tech.language.version)?,
+            runtime: tech.runtime.as_ref().map(|r| r.name.clone()),
+            runtime_version: tech
                 .runtime
                 .as_ref()
-                .map(|r| parse_constraint(&r.version)),
-            framework: self.technology.frameworks.first().map(|f| f.name.clone()),
-            framework_version: self
-                .technology
+                .map(|r| VersionConstraint::parse(&r.version))
+                .transpose()?,
+            framework: tech.frameworks.first().map(|f| f.name.clone()),
+            framework_version: tech
                 .frameworks
                 .first()
-                .map(|f| parse_constraint(&f.version)),
-            build_tool: self.technology.build.as_ref().map(|b| b.tool.clone()),
-            additional: BTreeMap::new(),
-        }
+                .map(|f| VersionConstraint::parse(&f.version))
+                .transpose()?,
+            build_tool: tech.build.as_ref().map(|b| b.tool.clone()),
+            additional,
+        })
     }
 
     /// 将 Manifest 中的兼容性声明转换为领域 [`ModelCompatibility`]。
-    pub fn to_model_compatibility(&self) -> ModelCompatibility {
-        ModelCompatibility {
+    ///
+    /// # Errors
+    ///
+    /// Schema 版本约束写法不合法时返回 `ManifestInvalid`。
+    pub fn to_model_compatibility(&self) -> modlattice_kernel::DomainResult<ModelCompatibility> {
+        let mut schema_requirements =
+            Vec::with_capacity(self.compatibility.schema_requirements.len());
+        for sr in &self.compatibility.schema_requirements {
+            schema_requirements.push(crate::assets::SchemaRequirement {
+                schema_id: sr.schema_id.clone(),
+                version_constraint: VersionConstraint::parse(&sr.version_constraint)?,
+            });
+        }
+        Ok(ModelCompatibility {
             model_layers: self.compatibility.model_layers.clone(),
             model_types: self.compatibility.model_types.clone(),
-            schema_requirements: self
-                .compatibility
-                .schema_requirements
-                .iter()
-                .map(|sr| crate::assets::SchemaRequirement {
-                    schema_id: sr.schema_id.clone(),
-                    version_constraint: VersionConstraint::Exact(sr.version_constraint.clone()),
-                })
-                .collect(),
-        }
+            schema_requirements,
+        })
     }
 
     /// 将 Manifest 中的依赖转换为领域 [`DependencyDefinition`]。
-    pub fn to_dependency_definitions(&self) -> Vec<DependencyDefinition> {
+    ///
+    /// # Errors
+    ///
+    /// 依赖类型不在 §8.1 词表内、或版本约束写法不合法时返回 `DependencyResolution`。
+    /// 原先的 `_ => DependencyType::Required` 静默默认已删除：把未知类型当成必需依赖
+    /// 会让本可跳过的可选资产变成硬失败，反之也一样。
+    pub fn to_dependency_definitions(
+        &self,
+    ) -> modlattice_kernel::DomainResult<Vec<DependencyDefinition>> {
         self.dependencies
             .iter()
-            .map(|d| DependencyDefinition {
-                prototype_id: d.target.clone(),
-                version_constraint: VersionConstraint::Exact(d.version.clone()),
-                dependency_type: match d.r#type.as_str() {
-                    "required" => crate::assets::DependencyType::Required,
-                    "optional" => crate::assets::DependencyType::Optional,
-                    "development" => crate::assets::DependencyType::Development,
-                    "runtime" => crate::assets::DependencyType::Runtime,
-                    "build" => crate::assets::DependencyType::Build,
-                    _ => crate::assets::DependencyType::Required,
-                },
-                optional: d.optional,
+            .map(|d| {
+                let dependency_type = DependencyType::parse(&d.r#type).ok_or_else(|| {
+                    PrototypeFailure::DependencyResolution.error(
+                        "to_dependency_definitions",
+                        format!(
+                            "依赖 '{}' 的类型 '{}' 不在 MLT-08-02 §8.1 词表内",
+                            d.id, d.r#type
+                        ),
+                    )
+                })?;
+                Ok(DependencyDefinition {
+                    prototype_id: d.target.clone(),
+                    version_constraint: VersionConstraint::parse(&d.version)?,
+                    dependency_type,
+                    optional: d.optional,
+                })
             })
             .collect()
     }
@@ -1048,7 +1429,7 @@ compatibility:
   modelLayers: []
 dependencies:
   - id: "dep-b"
-    type: "required"
+    type: "prototype"
     target: "com.example.b"
     version: "1.0.0"
 assets:
@@ -1088,14 +1469,174 @@ lifecycle:
     #[test]
     fn to_technology_profile_conversion() {
         let manifest = ManifestParser::parse_yaml(minimal_yaml()).unwrap();
-        let profile = manifest.to_technology_profile();
+        let profile = manifest.to_technology_profile().unwrap();
         assert_eq!(profile.language, "Rust");
+        assert_eq!(
+            profile.language_version,
+            VersionConstraint::Exact("1.75".into())
+        );
+        // 单槽位之外的技术项必须靠 toolchain 承载，否则 §6.2 多语言无处安放。
+        assert!(profile.additional.is_empty());
+    }
+
+    #[test]
+    fn to_technology_profile_keeps_min_constraint() {
+        // §6.4：`>=` 写法不得被伪装成 Exact（历史缺陷）。
+        let yaml = minimal_yaml().replace("version: \"1.75\"", "version: \">=1.75\"");
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let profile = manifest.to_technology_profile().unwrap();
+        assert_eq!(
+            profile.language_version,
+            VersionConstraint::Min("1.75".into())
+        );
+    }
+
+    #[test]
+    fn to_technology_profile_rejects_free_text_version() {
+        let yaml = minimal_yaml().replace("version: \"1.75\"", "version: \"1.x\"");
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let err = manifest
+            .to_technology_profile()
+            .expect_err("通配版本应被 §6.4 拒绝");
+        assert!(
+            err.message.contains("§6.4"),
+            "错误应指明 §6.4 依据: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn toolchain_folds_into_additional() {
+        let yaml = minimal_yaml().replace(
+            r#"  language:
+    name: "Rust"
+    version: "1.75""#,
+            r#"  language:
+    name: "Rust"
+    version: "1.75"
+  toolchain:
+    - name: "TypeScript"
+      version: ">=5.6"
+      role: "Language"
+      optionality: "optional"
+      compatibilityNotes: "仅前端需要""#,
+        );
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = ManifestValidator::validate(&manifest);
+        assert!(
+            report.is_valid,
+            "合法 toolchain 不应报错: {:?}",
+            report
+                .diagnostics
+                .iter()
+                .map(|d| &d.message)
+                .collect::<Vec<_>>()
+        );
+        let profile = manifest.to_technology_profile().unwrap();
+        assert_eq!(profile.additional["language/TypeScript"], ">=5.6");
+        assert_eq!(
+            profile.additional["language/TypeScript!optionality"],
+            "optional"
+        );
+        assert_eq!(
+            profile.additional["language/TypeScript!compatibility"],
+            "仅前端需要"
+        );
+    }
+
+    #[test]
+    fn unknown_technology_role_is_error() {
+        let yaml = minimal_yaml().replace(
+            r#"  language:
+    name: "Rust"
+    version: "1.75""#,
+            r#"  language:
+    name: "Rust"
+    version: "1.75"
+  toolchain:
+    - name: "PostgreSQL"
+      version: ">=14"
+      role: "storage-engine""#,
+        );
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = ManifestValidator::validate(&manifest);
+        assert!(!report.is_valid, "§6.2 词外 role 必须报 Error");
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.path.contains("toolchain[0].role") && d.message.contains("§6.2"))
+        );
+    }
+
+    #[test]
+    fn off_vocabulary_capability_is_error() {
+        // §10.2：自造能力名不得进入平台（原先平台完全不校验）。
+        let yaml = minimal_yaml().replace(
+            "    - \"project-generation\"",
+            "    - \"project-generation\"\n    - \"ai-code-autofix\"",
+        );
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = ManifestValidator::validate(&manifest);
+        assert!(!report.is_valid, "词外能力必须报 Error");
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.path == "$.generation.capabilities" && d.message.contains("§10.2")),
+            "应给出 §10.2 依据: {:?}",
+            report
+                .diagnostics
+                .iter()
+                .map(|d| &d.message)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn empty_generation_entrypoint_is_error() {
+        let yaml = minimal_yaml().replace(
+            "  entrypoint: \"generation/plan.yaml\"",
+            "  entrypoint: \"\"",
+        );
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = ManifestValidator::validate(&manifest);
+        assert!(!report.is_valid);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.path == "$.generation.entrypoint")
+        );
+    }
+
+    #[test]
+    fn off_vocabulary_dependency_type_is_error() {
+        // §8.1：包管理器口径（required/optional）不是规范依赖类型。
+        let yaml = minimal_yaml().replace(
+            "dependencies: []",
+            "dependencies:\n  - id: \"dep-b\"\n    type: \"required\"\n    target: \"com.example.b\"\n    version: \"1.0.0\"",
+        );
+        let manifest = ManifestParser::parse_yaml(&yaml).unwrap();
+        let report = ManifestValidator::validate(&manifest);
+        assert!(!report.is_valid, "§8.1 词外依赖类型必须报 Error");
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("§8.1")),
+            "应给出 §8.1 依据"
+        );
+        let err = manifest
+            .to_dependency_definitions()
+            .expect_err("转换侧同样不得静默默认");
+        assert!(err.message.contains("§8.1"));
     }
 
     #[test]
     fn to_model_compatibility_conversion() {
         let manifest = ManifestParser::parse_yaml(minimal_yaml()).unwrap();
-        let compat = manifest.to_model_compatibility();
+        let compat = manifest.to_model_compatibility().unwrap();
         assert_eq!(compat.model_layers, vec!["implementation"]);
     }
 
@@ -1356,11 +1897,11 @@ compatibility:
   modelLayers: []
 dependencies:
   - id: "dep-b"
-    type: "required"
+    type: "prototype"
     target: "com.example.b"
     version: "1.0.0"
   - id: "dep-c"
-    type: "optional"
+    type: "asset"
     target: "com.example.c"
     version: "2.0.0"
     optional: true
@@ -1377,9 +1918,10 @@ lifecycle:
         assert_eq!(graph.edge_count(), 2);
         assert!(graph.detect_cycle().is_none());
 
-        let deps = manifest.to_dependency_definitions();
+        let deps = manifest.to_dependency_definitions().unwrap();
         assert_eq!(deps.len(), 2);
         assert_eq!(deps[0].prototype_id, "com.example.b");
+        assert_eq!(deps[0].dependency_type, DependencyType::Prototype);
         assert!(deps[1].optional);
     }
 

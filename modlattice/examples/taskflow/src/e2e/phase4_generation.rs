@@ -176,6 +176,58 @@ pub fn execute(
     project_id: &str,
     execution_id: &str,
 ) -> Result<Phase4Result, Box<dyn std::error::Error>> {
+    generate(data_dir, project_id, execution_id, &BTreeMap::new())
+}
+
+/// 原地再生成（增量演进入口）：用上一次 GP-E13 登记的产物摘要作为 `trusted_digest`。
+///
+/// 摘要必须来自**上一轮生成记录**，不能取当前磁盘字节：后者会让 `ArtifactWriter`
+/// 的外部编辑检测变成空转。用户改过的产物会报冲突并保留现场，本函数随之返回错误。
+///
+/// # Errors
+///
+/// 渲染或写盘失败（含目标被外部编辑）时返回错误，已写入的产物不回滚。
+pub fn regenerate(
+    data_dir: &Path,
+    project_id: &str,
+    execution_id: &str,
+    previous: &Phase4Result,
+) -> Result<Phase4Result, Box<dyn std::error::Error>> {
+    let trusted = previous_digests(previous)?;
+    generate(data_dir, project_id, execution_id, &trusted)
+}
+
+/// 从上一轮生成结果抽出 `路径 → 内容摘要`（GP-E13 清单口径）。
+fn previous_digests(
+    previous: &Phase4Result,
+) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
+    let files = previous.generated_files["files"]
+        .as_array()
+        .ok_or("上一轮生成结果缺少 files 数组，无法构造可信旧摘要")?;
+    let mut trusted = BTreeMap::new();
+    for entry in files {
+        let path = entry["path"]
+            .as_str()
+            .ok_or("生成产物记录缺少 path 字段")?
+            .to_string();
+        let digest = entry["content_hash"]
+            .as_str()
+            .ok_or_else(|| format!("产物 {path} 缺少 content_hash"))?
+            .to_string();
+        trusted.insert(path, digest);
+    }
+    if trusted.len() != files.len() {
+        return Err("生成产物清单存在重复路径，摘要来源不可信".into());
+    }
+    Ok(trusted)
+}
+
+fn generate(
+    data_dir: &Path,
+    project_id: &str,
+    execution_id: &str,
+    trusted_digests: &BTreeMap<String, String>,
+) -> Result<Phase4Result, Box<dyn std::error::Error>> {
     let output_dir = data_dir.join("generated-taskflow");
     // 根目录本身是 IO 前置，不属于被生成产物：先建根，再由 RootedFs 约束内部写入。
     std::fs::create_dir_all(&output_dir)?;
@@ -259,7 +311,12 @@ pub fn execute(
         grant: &grant,
         dry_run: false,
     };
-    let result = GenerationEngine::execute(&plan, &engine, &context, &output);
+    // 首轮（无历史摘要）等价于正式入口本身；再生成时按产物携带旧摘要过授权。
+    let result = if trusted_digests.is_empty() {
+        GenerationEngine::execute(&plan, &engine, &context, &output)
+    } else {
+        GenerationEngine::execute_with_digests(&plan, &engine, &context, &output, trusted_digests)
+    };
 
     let generated: Vec<serde_json::Value> = result
         .written_files
@@ -464,6 +521,63 @@ mod tests {
         assert!(
             playwright.contains("cargo run --quiet --bin taskflow_generated"),
             "playwright 配置的 bin 名未解析"
+        );
+    }
+
+    /// 原地再生成：携带上一轮摘要后必须能写完所有产物，且字节集合与首轮一致。
+    ///
+    /// 这一条把历史缺陷（复用输出目录重渲染被 `ArtifactWriter` 以「旧摘要与磁盘
+    /// 现状不符」拦下）从「诚实边界」变成正向证据。
+    #[test]
+    fn phase4_regeneration_completes_in_place_and_is_deterministic() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = execute(dir.path(), "p1", "e1").unwrap();
+        let second = regenerate(dir.path(), "p1", "e2", &first).unwrap();
+
+        let digest_map = |r: &Phase4Result| -> BTreeMap<String, String> {
+            r.generated_files["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| {
+                    (
+                        f["path"].as_str().unwrap().to_string(),
+                        f["content_hash"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(
+            digest_map(&first),
+            digest_map(&second),
+            "同输入原地再生成必须产出字节一致的产物集"
+        );
+        assert_eq!(
+            second.generated_files["total_files"].as_u64().unwrap(),
+            TEMPLATES.len() as u64,
+            "再生成不得静默少写产物"
+        );
+    }
+
+    /// 负例注入：产物被用户改过后，再生成必须报冲突并保留现场，不得覆盖。
+    #[test]
+    fn phase4_regeneration_reports_external_edit_and_preserves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = execute(dir.path(), "p1", "e1").unwrap();
+        let readme = dir.path().join("generated-taskflow").join("README.md");
+        let user_bytes = b"# user edited readme, must survive\n";
+        std::fs::write(&readme, user_bytes).unwrap();
+
+        let err =
+            regenerate(dir.path(), "p1", "e2", &first).expect_err("被外部编辑的产物必须拦下来");
+        assert!(
+            err.to_string().contains("旧摘要"),
+            "失败原因必须说明旧摘要不符，实际: {err}"
+        );
+        assert_eq!(
+            std::fs::read(&readme).unwrap(),
+            user_bytes,
+            "冲突时必须保留用户现场"
         );
     }
 }

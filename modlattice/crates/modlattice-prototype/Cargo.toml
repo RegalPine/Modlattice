@@ -17,3 +17,7 @@ modlattice-schema = { path = "../modlattice-schema" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
+
+[dev-dependencies]
+# 装载器测试需要真实文件系统（§8.2 阶段 2/8 会检查资产是否存在）。
+tempfile = "3"

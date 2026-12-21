@@ -62,18 +62,18 @@ pub use identity::definition::PrototypeName;
 pub use identity::{PrototypeDefinition, PrototypeVersion};
 pub use lifecycle::PrototypeLifecycleStatus;
 pub use manifest::{
-    BuildItem, DiagnosticSeverity, ExtensionNamespace, ManifestAssets, ManifestCompatibility,
-    ManifestDependency, ManifestGeneration, ManifestLifecycle, ManifestMetadata, ManifestParser,
-    ManifestPrototypeSection, ManifestSchemaRequirement, ManifestTechnology, ManifestValidation,
-    ManifestValidator, ManifestVersion, PrototypeManifest, PublisherInfo, TechnologyItem,
-    ValidationDiagnostic, ValidationReport,
+    BuildItem, DiagnosticSeverity, ExtensionNamespace, GenerationCapability, ManifestAssets,
+    ManifestCompatibility, ManifestDependency, ManifestGeneration, ManifestLifecycle,
+    ManifestMetadata, ManifestParser, ManifestPrototypeSection, ManifestSchemaRequirement,
+    ManifestTechnology, ManifestValidation, ManifestValidator, ManifestVersion, PrototypeManifest,
+    PublisherInfo, TechnologyItem, TechnologyRole, ValidationDiagnostic, ValidationReport,
 };
 pub use services::{
     CandidateDescriptor, CatalogEntry, CompatibilityCheckReport, CompatibilityChecker,
     CompatibilityDimension, DimensionResult, DiscoveryQuery, LoadStep, LocalPrototypeStorage,
-    PackageIntegrityChecker, PrototypeCatalog, PrototypeContext, PrototypeDiscoveryService,
-    PrototypeLoader, PrototypeValidationReport, PrototypeValidator, PrototypeVersionManager,
-    ValidationDiagnosticEntry, VersionRecord,
+    PROTOTYPE_ID_NAMESPACE, PackageIntegrityChecker, PrototypeCatalog, PrototypeContext,
+    PrototypeDiscoveryService, PrototypeLoader, PrototypeValidationReport, PrototypeValidator,
+    PrototypeVersionManager, ValidationDiagnosticEntry, VersionRecord,
 };
 
 // kernel 身份的便利性再导出（同 modlattice-model 约定）。

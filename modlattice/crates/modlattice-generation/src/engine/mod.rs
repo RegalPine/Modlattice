@@ -210,6 +210,29 @@ impl GenerationEngine {
         context: &BTreeMap<String, serde_json::Value>,
         output: &GenerationOutput<'_>,
     ) -> GenerationResult {
+        Self::execute_with_digests(plan, engine, context, output, &BTreeMap::new())
+    }
+
+    /// 同 [`Self::execute`]，但按目标路径提供**上次生成摘要**（增量再生成入口）。
+    ///
+    /// `trusted_digests` 的键是根内相对路径（与 `PlannedArtifact::target_path` 同口径），
+    /// 值必须是**上一次生成时登记的摘要**（来自生成 Journal / GP-E13 清单），不能取
+    /// 自当前磁盘字节——否则 `ArtifactWriter` 的「外部编辑」识别会被绕过（ARCH-009 §8.2）。
+    ///
+    /// 语义：
+    /// - 命中标记的目标 → 用该摘要构造 `WriteGrant.trusted_digest`，磁盘现状一致才允许更新；
+    /// - 未命中的目标 → 沿用 `output.grant`（新建路径不受影响；命中已存在文件仍 fail-closed）。
+    ///
+    /// # Errors
+    ///
+    /// 单个产物写盘冲突/失败进 `GenerationResult::errors`，`success` 为假且现场保留。
+    pub fn execute_with_digests(
+        plan: &GenerationPlan,
+        engine: &dyn TemplateEngine,
+        context: &BTreeMap<String, serde_json::Value>,
+        output: &GenerationOutput<'_>,
+        trusted_digests: &BTreeMap<String, String>,
+    ) -> GenerationResult {
         let start = std::time::Instant::now();
 
         // 调度（拓扑序，含环检测）
@@ -256,7 +279,19 @@ impl GenerationEngine {
                 continue;
             }
             let target = Path::new(&task.artifact.target_path);
-            match writer.write(target, bytes, output.policy, output.grant) {
+            // 有历史摘要的目标按「生成器拥有 + 可信旧摘要」授权，其余沿用调用方授权。
+            let scoped_grant;
+            let grant = match trusted_digests.get(&task.artifact.target_path) {
+                Some(digest) => {
+                    scoped_grant = WriteGrant {
+                        trusted_digest: Some(digest.clone()),
+                        ..output.grant.clone()
+                    };
+                    &scoped_grant
+                }
+                None => output.grant,
+            };
+            match writer.write(target, bytes, output.policy, grant) {
                 Ok(wr) => {
                     if wr.status == crate::writer::FileStatus::Skipped {
                         skipped_files.push(task.artifact.target_path.clone());
@@ -474,6 +509,80 @@ mod tests {
         assert!(!result.success);
         assert!(!result.errors.is_empty());
         assert!(result.written_files.is_empty(), "失败不得登记已写");
+    }
+
+    /// 增量再生成必须消费「上次生成摘要」：无旧摘要不得覆盖、带可信旧摘要则更新、
+    /// 磁盘被外部编辑时冲突并保留现场（ARCH-009 §8.2）。
+    #[test]
+    fn regeneration_requires_trusted_digest_and_preserves_external_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = RootedFs::open(dir.path()).unwrap();
+        let plan = sample_plan();
+        let ctx = BTreeMap::new();
+        let grant = WriteGrant::generated(None);
+        let output = GenerationOutput {
+            fs: &fs,
+            policy: OverwritePolicy::SafeUpdate,
+            grant: &grant,
+            dry_run: false,
+        };
+
+        let first = MiniJinjaEngine::new();
+        first.add_template("main_template", "// v1").unwrap();
+        let r1 = GenerationEngine::execute(&plan, &first, &ctx, &output);
+        assert!(r1.success, "首轮生成失败: {:?}", r1.errors);
+        let v1_hash = ContentDigest::of_bytes(b"// v1").to_hex();
+        assert_eq!(r1.written_files[0].content_hash, v1_hash);
+
+        let second = MiniJinjaEngine::new();
+        second.add_template("main_template", "// v2").unwrap();
+
+        // 历史缺陷：不带旧摘要的二次生成撞在「旧摘要与磁盘现状不符」上，无法原地更新。
+        let blocked = GenerationEngine::execute(&plan, &second, &ctx, &output);
+        assert!(!blocked.success, "无 trusted_digest 不得覆盖已存在产物");
+        assert!(
+            blocked.errors.iter().any(|e| e.contains("旧摘要")),
+            "应报出旧摘要缺失/不符: {:?}",
+            blocked.errors
+        );
+        assert_eq!(
+            fs.read(Path::new("src/main.rs")).unwrap().unwrap(),
+            b"// v1",
+            "拒绝覆盖时不得改动磁盘"
+        );
+
+        // 携带上次登记的摘要 → 真实更新到 v2。
+        let mut digests = BTreeMap::new();
+        digests.insert("src/main.rs".to_string(), v1_hash.clone());
+        let updated =
+            GenerationEngine::execute_with_digests(&plan, &second, &ctx, &output, &digests);
+        assert!(
+            updated.success,
+            "带可信旧摘要应更新成功: {:?}",
+            updated.errors
+        );
+        assert_eq!(
+            fs.read(Path::new("src/main.rs")).unwrap().unwrap(),
+            b"// v2"
+        );
+        assert_eq!(
+            updated.written_files[0].content_hash,
+            ContentDigest::of_bytes(b"// v2").to_hex()
+        );
+
+        // 外部编辑注入：磁盘字节与登记摘要不符 → 冲突且保留现场（不覆盖用户改动）。
+        std::fs::write(dir.path().join("src/main.rs"), b"// user edited").unwrap();
+        let stale = GenerationEngine::execute_with_digests(&plan, &first, &ctx, &output, &digests);
+        assert!(
+            !stale.success,
+            "磁盘被外部编辑后必须报冲突: {:?}",
+            stale.errors
+        );
+        assert_eq!(
+            fs.read(Path::new("src/main.rs")).unwrap().unwrap(),
+            b"// user edited",
+            "冲突必须保留用户现场"
+        );
     }
 
     #[test]
