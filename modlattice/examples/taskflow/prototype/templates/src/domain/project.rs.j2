@@ -17,18 +17,74 @@ impl Project {
         if name.trim().is_empty() {
             return Err("项目名称不能为空".into());
         }
-        let now = chrono_now();
         Ok(Self {
             project_id,
             name,
             description,
-            created_at: now,
+            created_at: now_iso(),
         })
     }
 }
 
-/// 当前时间戳（ISO 8601）。
-pub(crate) fn chrono_now() -> String {
-    // 简化实现：使用固定格式，实际部署可替换为 chrono
-    "2026-01-01T00:00:00Z".to_string()
+/// 当前时间戳（ISO 8601，UTC）。
+///
+/// 不引入外部依赖：由 Unix 秒数换算民用日期（Howard Hinnant civil_from_days）。
+/// 早期模板使用固定字符串，会让 BR-005 的「完成时间」失去意义，故改为真实时间。
+pub(crate) fn now_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format_utc(secs)
+}
+
+/// 把 Unix 秒格式化为 ISO 8601（仅 UTC，秒级精度）。
+fn format_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let seconds_of_day = secs % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        seconds_of_day / 3600,
+        (seconds_of_day % 3600) / 60,
+        seconds_of_day % 60
+    )
+}
+
+/// 从 Unix 天数换算（年, 月, 日）。
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
+    let year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn iso_format_is_utc_second_precision() {
+        assert_eq!(format_utc(0), "1970-01-01T00:00:00Z");
+        // 2026-01-01T00:00:00Z
+        assert_eq!(format_utc(1_767_225_600), "2026-01-01T00:00:00Z");
+        // 闰日
+        assert_eq!(format_utc(1_709_208_000), "2024-02-29T12:00:00Z");
+        // 年末最后一秒
+        assert_eq!(format_utc(1_704_067_199), "2023-12-31T23:59:59Z");
+        assert_eq!(format_utc(1_700_000_000), "2023-11-14T22:13:20Z");
+    }
+
+    #[test]
+    fn empty_project_name_rejected() {
+        assert!(Project::new("p1".into(), "  ".into(), None).is_err());
+    }
 }

@@ -1,0 +1,151 @@
+import { useState } from 'react';
+import { parseTags, validateTaskDraft, type TaskDraft, type TaskPriority } from './api';
+
+export interface TaskFormProps {
+  /** 提交回调：返回 Promise 时表单进入 submitting 态并禁用控件。 */
+  onSubmit: (draft: Required<Pick<TaskDraft, 'title'>> & TaskDraft) => Promise<void>;
+  /** 编辑已有任务时预填；创建场景省略。 */
+  initial?: TaskDraft;
+  submitLabel?: string;
+}
+
+interface FormState {
+  title: string;
+  description: string;
+  assignee: string;
+  priority: TaskPriority;
+  due_date: string;
+  tags: string;
+}
+
+function toState(initial?: TaskDraft): FormState {
+  return {
+    title: initial?.title ?? '',
+    description: initial?.description ?? '',
+    assignee: initial?.assignee ?? '',
+    priority: initial?.priority ?? 'MEDIUM',
+    due_date: initial?.due_date ?? '',
+    tags: (initial?.tags ?? []).join(', '),
+  };
+}
+
+/**
+ * 任务表单（已确认决策的 UI 落点）：
+ * - 标题必填；负责人为可选文本；优先级低/中/高；
+ * - 截止日期可选且不强制晚于当前时间（过去日期允许）；
+ * - 标签逗号分隔，提交前规范化。
+ */
+export function TaskForm({ onSubmit, initial, submitLabel = '创建任务' }: TaskFormProps) {
+  const [form, setForm] = useState<FormState>(() => toState(initial));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const draft: TaskDraft = {
+      title: form.title,
+      description: form.description.trim() || undefined,
+      assignee: form.assignee.trim() || undefined,
+      priority: form.priority,
+      due_date: form.due_date.trim() || undefined,
+      tags: parseTags(form.tags),
+    };
+    const invalid = validateTaskDraft(draft);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await onSubmit(draft as Required<Pick<TaskDraft, 'title'>> & TaskDraft);
+      setForm(toState());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="task-form" onSubmit={submit} noValidate>
+      <label>
+        标题
+        <input
+          value={form.title}
+          onChange={(e) => set('title', e.target.value)}
+          placeholder="必填"
+          data-testid="task-title"
+          disabled={busy}
+        />
+      </label>
+
+      <label>
+        描述
+        <textarea
+          value={form.description}
+          onChange={(e) => set('description', e.target.value)}
+          disabled={busy}
+        />
+      </label>
+
+      <label>
+        负责人
+        <input
+          value={form.assignee}
+          onChange={(e) => set('assignee', e.target.value)}
+          placeholder="可选"
+          data-testid="task-assignee"
+          disabled={busy}
+        />
+      </label>
+
+      <label>
+        优先级
+        <select
+          value={form.priority}
+          onChange={(e) => set('priority', e.target.value as TaskPriority)}
+          data-testid="task-priority"
+          disabled={busy}
+        >
+          <option value="LOW">低</option>
+          <option value="MEDIUM">中</option>
+          <option value="HIGH">高</option>
+        </select>
+      </label>
+
+      <label>
+        截止日期
+        <input
+          type="date"
+          value={form.due_date}
+          onChange={(e) => set('due_date', e.target.value)}
+          data-testid="task-due-date"
+          disabled={busy}
+        />
+      </label>
+
+      <label>
+        标签（逗号分隔）
+        <input
+          value={form.tags}
+          onChange={(e) => set('tags', e.target.value)}
+          placeholder="urgent, ui"
+          data-testid="task-tags"
+          disabled={busy}
+        />
+      </label>
+
+      {error && (
+        <p className="form-error" role="alert" data-testid="form-error">
+          {error}
+        </p>
+      )}
+
+      <button type="submit" disabled={busy} data-testid="task-submit">
+        {busy ? '提交中…' : submitLabel}
+      </button>
+    </form>
+  );
+}

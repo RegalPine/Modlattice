@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, ApiError, type Project, type Task, type TaskDraft, type TaskFilter } from './api';
+import { ProjectList } from './ProjectList';
+import { TaskForm } from './TaskForm';
+import { TaskList } from './TaskList';
+
+type Phase = 'loading' | 'ready' | 'failed';
+
+/** 应用根：项目侧栏 + 任务区，所有数据来自真实 REST 调用。 */
+export function App() {
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [filter, setFilter] = useState<TaskFilter>({});
+  const [editing, setEditing] = useState<Task | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const selected = useMemo(
+    () => projects.find((p) => p.project_id === selectedId) ?? null,
+    [projects, selectedId],
+  );
+
+  const reloadProjects = useCallback(async () => {
+    try {
+      const items = await api.listProjects();
+      setProjects(items);
+      setSelectedId((prev) => prev ?? items[0]?.project_id ?? null);
+      setPhase('ready');
+      setError(null);
+    } catch (cause) {
+      setPhase('failed');
+      setError(describe(cause));
+    }
+  }, []);
+
+  const reloadTasks = useCallback(async () => {
+    if (!selectedId) {
+      setTasks([]);
+      return;
+    }
+    try {
+      setTasks(await api.listTasks(selectedId, filter));
+      setError(null);
+    } catch (cause) {
+      setError(describe(cause));
+    }
+  }, [selectedId, filter]);
+
+  useEffect(() => {
+    void reloadProjects();
+  }, [reloadProjects]);
+
+  useEffect(() => {
+    void reloadTasks();
+  }, [reloadTasks]);
+
+  async function createProject(name: string) {
+    setBusy(true);
+    try {
+      const project = await api.createProject(name);
+      await reloadProjects();
+      setSelectedId(project.project_id);
+      setError(null);
+    } catch (cause) {
+      setError(describe(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteProject(projectId: string) {
+    setBusy(true);
+    try {
+      await api.deleteProject(projectId);
+      if (projectId === selectedId) setSelectedId(null);
+      await reloadProjects();
+      setError(null);
+    } catch (cause) {
+      setError(describe(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createTask(draft: TaskDraft) {
+    if (!selectedId) {
+      setError('请先选择项目');
+      return;
+    }
+    await run(async () => {
+      await api.createTask(selectedId, draft);
+      await reloadTasks();
+    });
+  }
+
+  async function saveTask(taskId: string, patch: TaskDraft) {
+    await run(async () => {
+      await api.updateTask(taskId, patch);
+      setEditing(null);
+      await reloadTasks();
+    });
+  }
+
+  function patchTask(task: Task, patch: { status?: Task['status'] }) {
+    void run(async () => {
+      await api.updateTask(task.task_id, patch);
+      await reloadTasks();
+    });
+  }
+
+  function removeTask(task: Task) {
+    void run(async () => {
+      await api.deleteTask(task.task_id);
+      await reloadTasks();
+    });
+  }
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await action();
+      setError(null);
+    } catch (cause) {
+      setError(describe(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (phase === 'loading') {
+    return <p className="page-state" data-testid="page-state" data-state="loading">加载中…</p>;
+  }
+
+  if (phase === 'failed') {
+    return (
+      <p className="page-state" data-testid="page-state" data-state="failed" role="alert">
+        加载失败：{error ?? '未知原因'}
+        <button type="button" onClick={() => void reloadProjects()}>
+          重试
+        </button>
+      </p>
+    );
+  }
+
+  return (
+    <div className="app">
+      <header>
+        <h1>TaskFlow</h1>
+        {error && (
+          <p className="page-error" role="alert" data-testid="page-error">
+            {error}
+          </p>
+        )}
+      </header>
+
+      <div className="layout">
+        <ProjectList
+          projects={projects}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onCreate={createProject}
+          onDelete={deleteProject}
+          busy={busy}
+        />
+
+        <main>
+          {!selected ? (
+            <p className="page-state" data-testid="no-project">
+              请选择或新建一个项目。
+            </p>
+          ) : (
+            <>
+              <h2>{selected.name} · 任务</h2>
+              <TaskForm
+                key={editing?.task_id ?? 'new'}
+                initial={
+                  editing
+                    ? {
+                        title: editing.title,
+                        description: editing.description ?? undefined,
+                        assignee: editing.assignee ?? undefined,
+                        priority: editing.priority,
+                        due_date: editing.due_date ?? undefined,
+                        tags: editing.tags,
+                      }
+                    : undefined
+                }
+                submitLabel={editing ? '保存修改' : '创建任务'}
+                onSubmit={async (draft) => {
+                  if (editing) {
+                    await saveTask(editing.task_id, draft);
+                  } else {
+                    await createTask(draft);
+                  }
+                }}
+              />
+              <TaskList
+                tasks={tasks}
+                filter={filter}
+                onFilterChange={setFilter}
+                onComplete={(task) => patchTask(task, { status: 'DONE' })}
+                onReopen={(task) => patchTask(task, { status: 'TODO' })}
+                onDelete={removeTask}
+                onEdit={setEditing}
+              />
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function describe(cause: unknown): string {
+  if (cause instanceof ApiError) {
+    return cause.status === 0 ? cause.message : `${cause.status}：${cause.message}`;
+  }
+  return cause instanceof Error ? cause.message : String(cause);
+}

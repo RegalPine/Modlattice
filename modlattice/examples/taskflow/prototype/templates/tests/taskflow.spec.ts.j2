@@ -1,0 +1,114 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * TaskFlow 浏览器端到端（B11 §3 验收）。
+ *
+ * 后端与前端开发服务器由 playwright.config.ts 的 webServer 拉起；
+ * 后端不可用时用例必须失败，不得跳过冒充通过。
+ *
+ * 定位约定：项目列表与任务行的删除按钮文案都是「删除」，getByRole 默认
+ * 子串匹配会误命中侧栏按钮，因此所有动作都按 data-testid 精确限定到目标行。
+ */
+
+test('创建项目与任务后可见，并可按标签筛选', async ({ page }) => {
+  await page.goto('/');
+
+  const projectName = `E2E 项目 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  await expect(projectEntry(page, projectName)).toBeVisible();
+
+  await page.getByTestId('task-title').fill('编写验收报告');
+  await page.getByTestId('task-assignee').fill('张三');
+  await page.getByTestId('task-due-date').fill('2020-01-05');
+  await page.getByTestId('task-tags').fill('#e2e, ui');
+  await page.getByTestId('task-submit').click();
+
+  const row = page.getByTestId('task-items');
+  await expect(row).toContainText('编写验收报告');
+  await expect(row).toContainText('负责人：张三');
+  await expect(row).toContainText('截止：2020-01-05');
+  // 过去截止日期允许（已确认决策），标签去 # 后展示。
+  await expect(row).toContainText('#e2e');
+
+  await page.getByTestId('filter-tag').fill('ui');
+  await expect(row).toContainText('编写验收报告');
+  await page.getByTestId('filter-tag').fill('backend');
+  await expect(page.getByTestId('task-empty')).toBeVisible();
+  await page.getByTestId('filter-tag').fill('');
+});
+
+test('完成任务记录完成时间，重新打开后清除', async ({ page }) => {
+  await page.goto('/');
+
+  const projectName = `E2E 完成 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  await page.getByTestId('task-title').fill('可完成的任务');
+  await page.getByTestId('task-submit').click();
+
+  await page.getByTestId('complete-task').click();
+  await expect(page.getByTestId('task-items')).toContainText('已完成');
+  await expect(page.getByTestId('task-items')).toContainText('完成于');
+
+  await page.getByTestId('reopen-task').click();
+  await expect(page.getByTestId('task-items')).toContainText('待处理');
+  await expect(page.getByTestId('task-items')).not.toContainText('完成于');
+});
+
+test('删除任务是逻辑删除：列表消失但服务端仍保留数据', async ({ page }) => {
+  await page.goto('/');
+
+  const projectName = `E2E 删除 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  await page.getByTestId('task-title').fill('待删除任务');
+  await page.getByTestId('task-submit').click();
+
+  const row = page.locator('[data-testid^="task-row-"]').first();
+  const rowId = await row.getAttribute('data-testid');
+  expect(rowId, '任务行应带 task-row-<id> 标识').toBeTruthy();
+
+  await row.getByTestId('delete-task').click();
+  await expect(page.getByTestId('task-empty')).toBeVisible();
+
+  // 原数据保留：普通查询按可见口径返回 404（库内行仍在，由 GT-011 集成测试断言）。
+  const response = await page.request.get(`/api/v1/tasks/${(rowId ?? '').replace('task-row-', '')}`);
+  expect(response.status(), '逻辑删除后普通查询不可见').toBe(404);
+});
+
+test('含有效任务的项目不可删除，并显示服务端原因', async ({ page }) => {
+  await page.goto('/');
+
+  const projectName = `E2E 拒删 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  await page.getByTestId('task-title').fill('阻塞任务');
+  await page.getByTestId('task-submit').click();
+
+  const entry = projectEntry(page, projectName);
+  const entryId = await entry.getAttribute('data-testid');
+  expect(entryId).toBeTruthy();
+  const projectId = (entryId ?? '').replace('project-', '');
+
+  await page.getByTestId(`project-row-${projectId}`).getByTestId('delete-project').click();
+  await expect(page.getByTestId('page-error')).toContainText('项目下仍有有效任务，无法删除');
+  // 拒删后项目仍在原位，不能因失败而静默消失。
+  await expect(entry).toBeVisible();
+});
+
+test('空标题不会发出请求，表单给出可读原因', async ({ page }) => {
+  await page.goto('/');
+
+  const projectName = `E2E 校验 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+
+  await page.getByTestId('task-submit').click();
+  await expect(page.getByTestId('form-error')).toContainText('任务标题不能为空');
+});
+
+/** 项目侧栏入口按钮（exact 避免命中「删除项目 …」的 aria-label）。 */
+function projectEntry(page: import('@playwright/test').Page, name: string) {
+  return page.getByRole('button', { name, exact: true });
+}

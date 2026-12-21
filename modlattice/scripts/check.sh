@@ -22,7 +22,22 @@ echo "== 1/6 fmt =="
 cargo fmt --all -- --check
 
 echo "== 2/6 clippy（-D warnings 把 workspace.lints 的 warn 全部阻断）=="
-cargo clippy --workspace --all-targets --all-features -- -D warnings
+# 核心门禁不得因 Desktop 的 Tauri 原生树失败（计划 §383：无图形环境仍能运行核心门禁）。
+# 因此核心 lint 排除 desktop 并保持 --all-features；desktop 默认部分始终检查，
+# desktop feature（Tauri）部分按环境门控，缺系统依赖时显式 BLOCKED，不伪报通过。
+cargo clippy --workspace --exclude modlattice-desktop --all-targets --all-features -- -D warnings
+cargo clippy -p modlattice-desktop --all-targets -- -D warnings
+
+desktop_status=$(python3 scripts/desktop-gate.py --field status)
+desktop_reason=$(python3 scripts/desktop-gate.py --field reason)
+python3 scripts/desktop-gate.py > target/gate/desktop-gate.json
+if [[ ${desktop_status} == EXECUTED ]]; then
+    echo "-- desktop feature（Tauri）门禁：EXECUTED（${desktop_reason}）--"
+    cargo clippy -p modlattice-desktop --features desktop --all-targets -- -D warnings
+else
+    echo "-- desktop feature（Tauri）门禁：BLOCKED（环境）— ${desktop_reason} --"
+    echo "   核心门禁改用默认 features；未声称 Desktop 已构建或已验收。"
+fi
 
 echo "== 3/6 test =="
 set +e
@@ -36,6 +51,11 @@ if (( test_status != 0 || pipeline_status[1] != 0 )); then
     exit 1
 fi
 
+if [[ ${desktop_status} == EXECUTED ]]; then
+    echo "-- desktop feature 单测（Tauri）--"
+    cargo test -p modlattice-desktop --features desktop
+fi
+
 echo "== 4/6 check =="
 cargo check --workspace --all-targets
 
@@ -45,4 +65,8 @@ cargo doc --workspace --no-deps
 echo "== 6/6 deps =="
 python3 scripts/deps-check.py
 
-echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps；不等于完整 P0 验收。"
+if [[ ${desktop_status} == EXECUTED ]]; then
+    echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps；desktop feature 编译/lint/单测已执行；不等于完整 P0 验收，也不等于原生窗口验收。"
+else
+    echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps；desktop feature 门禁 BLOCKED（环境：${desktop_reason}）；不等于完整 P0 验收。"
+fi

@@ -2,6 +2,7 @@
 //!
 //! 提供查询参数解析与分页响应包装，所有列表 API 使用统一结构。
 
+use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
 /// 默认每页大小。
@@ -10,12 +11,47 @@ pub const DEFAULT_PAGE_SIZE: u32 = 20;
 /// 最大每页大小（防止客户端请求过大页面）。
 pub const MAX_PAGE_SIZE: u32 = 100;
 
+/// 数字型分页参数的宽松反序列化。
+///
+/// query string 的值恒为字符串，而 `serde_urlencoded` 把数值类型转发给
+/// `deserialize_any`（只产出字符串），`Option<u32>` 直接派生必然失败
+/// （`invalid type: string "1", expected u32`）。这里同时接受整数与字符串形式，
+/// 空白值视为未提供，非法值报错（不静默回落默认值）。
+fn deserialize_opt_u32<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Int(u32),
+        Text(String),
+    }
+
+    match Option::<Raw>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(Raw::Int(value)) => Ok(Some(value)),
+        Some(Raw::Text(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<u32>()
+                .map(Some)
+                .map_err(|_| de::Error::custom(format!("分页参数必须是非负整数，收到 {text:?}")))
+        }
+    }
+}
+
 /// 分页查询参数（从 query string 解析）。
 #[derive(Debug, Deserialize)]
 pub struct PaginationParams {
     /// 页码（从 1 开始）。
+    #[serde(default, deserialize_with = "deserialize_opt_u32")]
     pub page: Option<u32>,
     /// 每页大小。
+    #[serde(default, deserialize_with = "deserialize_opt_u32")]
     pub page_size: Option<u32>,
     /// 排序字段。
     pub sort_by: Option<String>,
@@ -187,6 +223,31 @@ mod tests {
             sort_order: None,
         };
         assert_eq!(params.page(), 1);
+    }
+
+    /// 数字型参数同时接受字符串与整数形式（query string 恒为字符串）。
+    #[test]
+    fn numeric_params_accept_string_and_integer_forms() {
+        let from_strings: PaginationParams =
+            serde_json::from_str(r#"{"page":"2","page_size":"50"}"#).unwrap();
+        assert_eq!(from_strings.page(), 2);
+        assert_eq!(from_strings.page_size(), 50);
+
+        let from_ints: PaginationParams =
+            serde_json::from_str(r#"{"page":3,"page_size":10}"#).unwrap();
+        assert_eq!(from_ints.page(), 3);
+        assert_eq!(from_ints.page_size(), 10);
+    }
+
+    /// 空白值视为未提供；非法值必须报错，不得静默回落默认值。
+    #[test]
+    fn blank_numeric_param_is_absent_and_invalid_is_rejected() {
+        let blank: PaginationParams = serde_json::from_str(r#"{"page":"  "}"#).unwrap();
+        assert_eq!(blank.page, None);
+        assert_eq!(blank.page(), 1);
+
+        assert!(serde_json::from_str::<PaginationParams>(r#"{"page":"abc"}"#).is_err());
+        assert!(serde_json::from_str::<PaginationParams>(r#"{"page_size":"-1"}"#).is_err());
     }
 
     #[test]

@@ -29,7 +29,7 @@ impl TaskStatus {
     }
 }
 
-/// 任务优先级。
+/// 任务优先级（已确认决策：低／中／高）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaskPriority {
     Low,
@@ -56,7 +56,9 @@ impl TaskPriority {
     }
 }
 
-/// 任务（BASE-04 §3.1：每个任务具有标题、描述、负责人、优先级、截止日期和状态）。
+/// 任务（BASE-04 §3.1：标题、描述、负责人、优先级、截止日期、状态、标签）。
+///
+/// `deleted_at` 非空表示逻辑删除：普通查询不可见，但原数据保留。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub task_id: String,
@@ -65,41 +67,171 @@ pub struct Task {
     pub description: Option<String>,
     pub status: String,
     pub priority: String,
+    pub assignee: Option<String>,
+    pub due_date: Option<String>,
+    pub tags: Vec<String>,
     pub completed_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub deleted_at: Option<String>,
+}
+
+/// 规范化标签：去空白、丢弃空项、按首次出现去重并排序（保证确定性输出）。
+pub fn normalize_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = tags
+        .iter()
+        .map(|t| t.trim().trim_start_matches('#').trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 impl Task {
     /// 创建新任务（BR-002：任务标题不能为空）。
-    pub fn new(task_id: String, project_id: String, title: String, description: Option<String>, priority: &str) -> Result<Self, String> {
+    ///
+    /// 参数与落库列一一对应（仓储 `create_task` 同形），拆结构体会为了绕过 lint
+    /// 而增加一层无含义的中间类型，故沿用仓储侧的显式 allow。
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        task_id: String,
+        project_id: String,
+        title: String,
+        description: Option<String>,
+        priority: &str,
+        assignee: Option<String>,
+        due_date: Option<String>,
+        tags: &[String],
+    ) -> Result<Self, String> {
         if title.trim().is_empty() {
             return Err("任务标题不能为空".into());
         }
-        let _p = TaskPriority::parse(priority)?;
-        let now = super::project::chrono_now();
+        TaskPriority::parse(priority)?;
+        // 已确认决策：截止日期不强制晚于当前时间，只要求可解析的日期形态。
+        if let Some(due) = &due_date {
+            validate_due_date(due)?;
+        }
+        let now = super::project::now_iso();
         Ok(Self {
             task_id,
             project_id,
-            title,
+            title: title.trim().to_string(),
             description,
             status: TaskStatus::Todo.as_str().to_string(),
             priority: priority.to_string(),
+            assignee: assignee.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()),
+            due_date,
+            tags: normalize_tags(tags),
             completed_at: None,
             created_at: now.clone(),
             updated_at: now,
+            deleted_at: None,
         })
     }
 
-    /// 更新任务状态（BR-005：任务完成后应记录完成时间）。
+    /// 状态迁移（BR-005：完成记录时间；已确认决策：重开清除完成时间）。
     pub fn transition_status(&mut self, new_status: &str) -> Result<(), String> {
         let status = TaskStatus::parse(new_status)?;
         self.status = status.as_str().to_string();
-        self.updated_at = super::project::chrono_now();
-        // BR-005：完成时记录时间
-        if status == TaskStatus::Done && self.completed_at.is_none() {
-            self.completed_at = Some(self.updated_at.clone());
+        self.updated_at = super::project::now_iso();
+        match status {
+            TaskStatus::Done => {
+                if self.completed_at.is_none() {
+                    self.completed_at = Some(self.updated_at.clone());
+                }
+            }
+            TaskStatus::Todo | TaskStatus::InProgress => self.completed_at = None,
         }
         Ok(())
+    }
+}
+
+/// 截止日期形态校验：接受 `YYYY-MM-DD`（或带时间部分的 ISO 8601 日期段）。
+///
+/// 已确认决策：不强制晚于当前时间，因此过去日期合法。
+pub fn validate_due_date(due: &str) -> Result<(), String> {
+    let date_part = due.split(['T', ' ']).next().unwrap_or(due);
+    let bytes = date_part.as_bytes();
+    let ok = bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });
+    if !ok {
+        return Err(format!("无效截止日期: {due}，期望 YYYY-MM-DD"));
+    }
+    let month: u32 = date_part[5..7].parse().map_err(|_| format!("无效月份: {due}"))?;
+    let day: u32 = date_part[8..10].parse().map_err(|_| format!("无效日期: {due}"))?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return Err(format!("截止日期超出范围: {due}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    fn task() -> Task {
+        Task::new("t1".into(), "p1".into(), "标题".into(), None, "MEDIUM", None, None, &[])
+            .unwrap()
+    }
+
+    #[test]
+    fn empty_title_rejected() {
+        assert!(Task::new("t1".into(), "p1".into(), "  ".into(), None, "MEDIUM", None, None, &[]).is_err());
+    }
+
+    #[test]
+    fn invalid_priority_and_status_rejected() {
+        assert!(Task::new("t1".into(), "p1".into(), "t".into(), None, "URGENT", None, None, &[]).is_err());
+        assert!(task().transition_status("ARCHIVED").is_err());
+    }
+
+    #[test]
+    fn complete_then_reopen_clears_completed_at() {
+        let mut t = task();
+        assert!(t.completed_at.is_none());
+        t.transition_status("DONE").unwrap();
+        let done_at = t.completed_at.clone();
+        assert!(done_at.is_some(), "完成必须记录时间");
+        t.transition_status("IN_PROGRESS").unwrap();
+        assert_eq!(t.completed_at, None, "重新打开必须清除完成时间");
+    }
+
+    #[test]
+    fn tags_are_normalized_deduped_and_sorted() {
+        let raw = [" b ".to_string(), "a".to_string(), "b".to_string(), "".to_string(), "#c".to_string()];
+        assert_eq!(normalize_tags(&raw), vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+    }
+
+    #[test]
+    fn due_date_format_checked_but_not_future() {
+        // 过去日期允许（已确认决策：不强制晚于当前时间）。
+        let past = Task::new(
+            "t1".into(), "p1".into(), "t".into(), None, "LOW", None,
+            Some("2020-01-01".into()), &[],
+        );
+        assert!(past.is_ok());
+        for bad in ["2020-1-1", "202013-01-01", "2020-13-01", "2020-02-40", "soon"] {
+            assert!(validate_due_date(bad).is_err(), "{bad} 应被拒绝");
+        }
+    }
+
+    #[test]
+    fn assignee_optional_text() {
+        let t = Task::new(
+            "t1".into(), "p1".into(), "t".into(), None, "LOW",
+            Some("  张三  ".into()), None, &[],
+        )
+        .unwrap();
+        assert_eq!(t.assignee.as_deref(), Some("张三"));
+        let blank = Task::new("t1".into(), "p1".into(), "t".into(), None, "LOW", Some("  ".into()), None, &[]).unwrap();
+        assert_eq!(blank.assignee, None);
     }
 }

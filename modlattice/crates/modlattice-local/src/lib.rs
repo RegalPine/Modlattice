@@ -16,7 +16,10 @@
 //! （租户隔离、远程身份治理等由 `modlattice-server` 承载）。
 
 pub mod assembly;
+pub mod cors;
+pub mod credential_store;
 pub mod data_dir;
 pub mod governance;
+pub mod host;
 pub mod recovery;
 pub mod workspace_boundary;

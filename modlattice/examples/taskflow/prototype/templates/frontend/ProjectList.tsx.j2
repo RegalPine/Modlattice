@@ -1,0 +1,77 @@
+import { api, type Project } from './api';
+
+export interface ProjectListProps {
+  projects: Project[];
+  selectedId: string | null;
+  onSelect: (projectId: string) => void;
+  onCreate: (name: string) => Promise<void>;
+  onDelete: (projectId: string) => Promise<void>;
+  busy?: boolean;
+}
+
+/** 项目侧栏：新建、切换、删除（后端在有有效任务时返回 409，由 App 显示原因）。 */
+export function ProjectList({
+  projects,
+  selectedId,
+  onSelect,
+  onCreate,
+  onDelete,
+  busy = false,
+}: ProjectListProps) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.elements.namedItem('project-name') as HTMLInputElement | null;
+    const name = (input?.value ?? '').trim();
+    if (!name) return;
+    await onCreate(name);
+    form.reset();
+  }
+
+  return (
+    <section className="project-list" aria-label="项目列表">
+      <form onSubmit={submit} className="project-create">
+        <input name="project-name" placeholder="新项目名称" aria-label="新项目名称" disabled={busy} />
+        <button type="submit" disabled={busy} data-testid="create-project">
+          新建项目
+        </button>
+      </form>
+
+      {projects.length === 0 ? (
+        <p className="empty" data-testid="project-empty">
+          还没有项目，先创建一个。
+        </p>
+      ) : (
+        <ul data-testid="project-items">
+          {projects.map((project) => (
+            <li key={project.project_id} data-testid={`project-row-${project.project_id}`}>
+              <button
+                type="button"
+                className={project.project_id === selectedId ? 'active' : ''}
+                onClick={() => onSelect(project.project_id)}
+                data-testid={`project-${project.project_id}`}
+              >
+                {project.name}
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => onDelete(project.project_id)}
+                disabled={busy}
+                data-testid="delete-project"
+                aria-label={`删除项目 ${project.name}`}
+              >
+                删除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** 供 App 复用的数据加载（失败必须抛出，不返回空数组冒充）。 */
+export function loadProjects(): Promise<Project[]> {
+  return api.listProjects();
+}

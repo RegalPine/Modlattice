@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ApiError, api } from '../src/api';
+
+/**
+ * REST 客户端失败态契约：失败必须带状态码与可读原因抛出，
+ * 不得被吞成空列表 / undefined（否则页面会把故障伪装成「没有数据」）。
+ *
+ * 只依赖 call() 用到的 Response 成员，故用手写替身而不是构造真实 Response，
+ * 避免 jsdom 未实现 fetch 家族带来的假阴性。
+ */
+function fakeResponse(init: {
+  status: number;
+  body?: string;
+  statusText?: string;
+}): Response {
+  return {
+    status: init.status,
+    statusText: init.statusText ?? '',
+    ok: init.status >= 200 && init.status < 300,
+    text: async () => init.body ?? '',
+  } as unknown as Response;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('api 客户端错误语义', () => {
+  it('网络层异常转换为 status 0 的可读错误', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
+
+    const error = await api.listProjects().then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect((error as ApiError).message).toContain('无法连接后端');
+  });
+
+  it('非 2xx 透出服务端 error 文案与状态码', async () => {
+    vi.stubGlobal('fetch', async () =>
+      fakeResponse({
+        status: 409,
+        body: JSON.stringify({ error: '项目仍有有效任务，无法删除' }),
+      }),
+    );
+
+    const error = await api.deleteProject('p-1').then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+
+    expect((error as ApiError).status).toBe(409);
+    expect((error as ApiError).message).toBe('项目仍有有效任务，无法删除');
+  });
+
+  it('错误体不是 JSON 时退化原文，不抛解析异常', async () => {
+    vi.stubGlobal('fetch', async () =>
+      fakeResponse({ status: 500, statusText: 'Internal Server Error', body: 'boom' }),
+    );
+
+    const error = await api.listTasks('p-1').then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+
+    expect((error as ApiError).status).toBe(500);
+    expect((error as ApiError).message).toContain('boom');
+  });
+
+  it('204 无响应体返回 undefined 而非 JSON 解析失败', async () => {
+    vi.stubGlobal('fetch', async () => fakeResponse({ status: 204 }));
+
+    await expect(api.deleteTask('t-1')).resolves.toBeUndefined();
+  });
+
+  it('列表查询按过滤条件拼 URL 并解析成功响应', async () => {
+    let requested = '';
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      requested = String(input);
+      return fakeResponse({ status: 200, body: JSON.stringify([{ task_id: 't-1' }]) });
+    });
+
+    const tasks = await api.listTasks('p 1', { status: 'TODO', tag: 'ui' });
+
+    expect(requested).toBe('/api/v1/projects/p%201/tasks?status=TODO&tag=ui');
+    expect(tasks).toHaveLength(1);
+  });
+});

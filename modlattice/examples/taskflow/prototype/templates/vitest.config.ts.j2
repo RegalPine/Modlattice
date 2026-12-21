@@ -1,0 +1,13 @@
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+// 组件/表单测试跑在 jsdom；浏览器端到端由 playwright.config.ts 负责，二者不互相冒充。
+export default defineConfig({
+  plugins: [react()],
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    include: ['tests/**/*.test.{ts,tsx}'],
+    css: false,
+  },
+});

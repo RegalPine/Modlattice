@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Modlattice 桌面主窗口默认能力：核心运行时 + 受限窗口控制。原生侧仅启停本地宿主与管理凭据，不授予任意 shell／文件／网络能力。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

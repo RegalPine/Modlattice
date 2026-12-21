@@ -1,12 +1,30 @@
 [package]
 name = "modlattice-desktop"
-description = "Desktop 工作台骨架（MLT-10-01~05）：设计系统 Token + 导航框架 + 页面模板"
+description = "Desktop 工作台（MLT-10-01~05 + B11）：设计系统骨架 + Tauri 2 原生装配"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# 默认构建仅编译设计 Token 骨架（serde），不拉取 Tauri 原生树，
+# 使无图形／无前端产物的环境仍能运行核心门禁（B11 §8）。
+[[bin]]
+name = "modlattice-desktop"
+path = "src/main.rs"
+required-features = ["desktop"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Tauri 原生装配仅在 `desktop` feature 开启时编译：
+# 嵌入式宿主复用 Local Edition（含 keyring 凭据存储），Tokio 仅存在于宿主入口。
+modlattice-local = { path = "../modlattice-local", optional = true }
+tokio = { workspace = true, optional = true, features = ["rt-multi-thread"] }
+tauri = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
+[features]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:modlattice-local", "dep:tokio"]

@@ -1,0 +1,67 @@
+import '@testing-library/jest-dom/vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { TaskForm } from '../src/TaskForm';
+import { parseTags, validateTaskDraft } from '../src/api';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('TaskForm 校验（已确认规则）', () => {
+  it('空标题本地即拒绝，不发出请求', async () => {
+    const onSubmit = vi.fn();
+    render(<TaskForm onSubmit={onSubmit} />);
+
+    await userEvent.click(screen.getByTestId('task-submit'));
+
+    expect(await screen.findByTestId('form-error')).toHaveTextContent('任务标题不能为空');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('负责人为可选文本，缺省不影响提交', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<TaskForm onSubmit={onSubmit} />);
+
+    await userEvent.type(screen.getByTestId('task-title'), '写验收报告');
+    await userEvent.click(screen.getByTestId('task-submit'));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const draft = onSubmit.mock.calls[0]?.[0];
+    expect(draft?.title).toBe('写验收报告');
+    expect(draft?.assignee).toBeUndefined();
+    expect(draft?.priority).toBe('MEDIUM');
+  });
+
+  it('标签去 # 后规范化并按名称排序', () => {
+    expect(parseTags(' #urgent, ui ,urgent,,')).toEqual(['ui', 'urgent']);
+    expect(parseTags('')).toEqual([]);
+  });
+
+  it('截止日期只校验形态，过去日期允许', () => {
+    expect(validateTaskDraft({ title: 't', due_date: '2020-01-01' })).toBeNull();
+    expect(validateTaskDraft({ title: 't', due_date: '05/01/2020' })).toMatch(/YYYY-MM-DD/);
+  });
+
+  it('提交中禁用控件并给出可读状态', async () => {
+    let release: (() => void) | undefined;
+    const onSubmit = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render(<TaskForm onSubmit={onSubmit} />);
+
+    await userEvent.type(screen.getByTestId('task-title'), '阻塞提交');
+    await userEvent.click(screen.getByTestId('task-submit'));
+
+    await waitFor(() => expect(screen.getByTestId('task-submit')).toBeDisabled());
+    expect(screen.getByTestId('task-submit')).toHaveTextContent('提交中');
+
+    release?.();
+    await waitFor(() => expect(screen.getByTestId('task-submit')).toBeEnabled());
+  });
+});

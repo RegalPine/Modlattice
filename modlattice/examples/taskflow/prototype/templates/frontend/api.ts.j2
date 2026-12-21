@@ -1,0 +1,163 @@
+/**
+ * TaskFlow REST 客户端（生成工程前端唯一的服务访问入口）。
+ *
+ * 字段名与后端一致（snake_case）。所有失败都必须带明确原因抛出，
+ * 不得把网络/服务端错误吞成空列表。
+ */
+
+export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';
+export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export interface Project {
+  project_id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+}
+
+export interface Task {
+  task_id: string;
+  project_id: string;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assignee: string | null;
+  due_date: string | null;
+  tags: string[];
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskDraft {
+  title: string;
+  description?: string;
+  priority?: TaskPriority;
+  assignee?: string;
+  due_date?: string;
+  tags?: string[];
+}
+
+export interface TaskPatch {
+  title?: string;
+  description?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  assignee?: string;
+  due_date?: string;
+  tags?: string[];
+}
+
+export interface TaskFilter {
+  status?: TaskStatus | '';
+  tag?: string;
+}
+
+/** 带状态码与后端 error 文案的错误，供页面区分校验失败与网络失败。 */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+const API_BASE = '/api/v1';
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+    });
+  } catch (cause) {
+    throw new ApiError(0, `无法连接后端：${String(cause)}`);
+  }
+
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await resp.text();
+  const payload: unknown = text ? safeParse(text) : null;
+  const message = extractError(payload) ?? `${resp.status} ${resp.statusText}`;
+
+  if (!resp.ok) {
+    throw new ApiError(resp.status, message);
+  }
+  return payload as T;
+}
+
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { error: text };
+  }
+}
+
+function extractError(payload: unknown): string | null {
+  if (payload && typeof payload === 'object' && 'error' in payload) {
+    const error = (payload as { error: unknown }).error;
+    if (typeof error === 'string') return error;
+  }
+  return null;
+}
+
+export const api = {
+  listProjects: (): Promise<Project[]> => call<Project[]>('/projects'),
+
+  createProject: (name: string, description?: string): Promise<Project> =>
+    call<Project>('/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name, description: description ?? null }),
+    }),
+
+  deleteProject: (projectId: string): Promise<void> =>
+    call<void>(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }),
+
+  listTasks: (projectId: string, filter: TaskFilter = {}): Promise<Task[]> => {
+    const params = new URLSearchParams();
+    if (filter.status) params.set('status', filter.status);
+    if (filter.tag) params.set('tag', filter.tag);
+    const query = params.toString();
+    return call<Task[]>(`/projects/${encodeURIComponent(projectId)}/tasks${query ? `?${query}` : ''}`);
+  },
+
+  createTask: (projectId: string, draft: TaskDraft): Promise<Task> =>
+    call<Task>(`/projects/${encodeURIComponent(projectId)}/tasks`, {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    }),
+
+  updateTask: (taskId: string, patch: TaskPatch): Promise<Task> =>
+    call<Task>(`/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteTask: (taskId: string): Promise<void> =>
+    call<void>(`/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' }),
+};
+
+/** 表单校验（与后端规则同口径，提前给出可读反馈，不替代服务端校验）。 */
+export function validateTaskDraft(draft: TaskDraft): string | null {
+  if (!draft.title.trim()) return '任务标题不能为空';
+  if (draft.due_date && !/^\d{4}-\d{2}-\d{2}$/.test(draft.due_date)) {
+    return '截止日期格式应为 YYYY-MM-DD';
+  }
+  return null;
+}
+
+/** 标签输入 → 规范化数组（去 #、去空白、去重、排序），与后端一致。 */
+export function parseTags(raw: string): string[] {
+  const tags = raw
+    .split(',')
+    .map((tag) => tag.trim().replace(/^#+/, '').trim())
+    .filter((tag) => tag.length > 0);
+  return Array.from(new Set(tags)).sort();
+}

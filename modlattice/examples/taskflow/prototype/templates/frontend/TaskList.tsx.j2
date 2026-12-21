@@ -1,0 +1,124 @@
+import { type Task, type TaskFilter, type TaskStatus } from './api';
+
+export interface TaskListProps {
+  tasks: Task[];
+  filter: TaskFilter;
+  onFilterChange: (filter: TaskFilter) => void;
+  onComplete: (task: Task) => void;
+  onReopen: (task: Task) => void;
+  onDelete: (task: Task) => void;
+  onEdit: (task: Task) => void;
+}
+
+const STATUS_LABEL: Record<TaskStatus, string> = {
+  TODO: '待处理',
+  IN_PROGRESS: '进行中',
+  DONE: '已完成',
+};
+
+const PRIORITY_LABEL: Record<Task['priority'], string> = {
+  LOW: '低',
+  MEDIUM: '中',
+  HIGH: '高',
+};
+
+/** 任务列表：状态/标签筛选、完成与重开、删除（逻辑删除，列表不再出现）。 */
+export function TaskList({
+  tasks,
+  filter,
+  onFilterChange,
+  onComplete,
+  onReopen,
+  onDelete,
+  onEdit,
+}: TaskListProps) {
+  return (
+    <section className="task-list" aria-label="任务列表">
+      <div className="filters">
+        <label>
+          状态
+          <select
+            value={filter.status ?? ''}
+            onChange={(e) =>
+              onFilterChange({ ...filter, status: e.target.value as TaskStatus | '' })
+            }
+            data-testid="filter-status"
+          >
+            <option value="">全部</option>
+            <option value="TODO">待处理</option>
+            <option value="IN_PROGRESS">进行中</option>
+            <option value="DONE">已完成</option>
+          </select>
+        </label>
+        <label>
+          标签
+          <input
+            value={filter.tag ?? ''}
+            placeholder="按标签筛选"
+            onChange={(e) => onFilterChange({ ...filter, tag: e.target.value })}
+            data-testid="filter-tag"
+          />
+        </label>
+      </div>
+
+      {tasks.length === 0 ? (
+        <p className="empty" data-testid="task-empty">
+          没有符合条件的任务。
+        </p>
+      ) : (
+        <ul data-testid="task-items">
+          {tasks.map((task) => (
+            <li key={task.task_id} data-testid={`task-row-${task.task_id}`}>
+              <div className="task-main">
+                <span className="task-title">{task.title}</span>
+                <span className={`status status-${task.status}`}>{STATUS_LABEL[task.status]}</span>
+                <span className="priority">优先级：{PRIORITY_LABEL[task.priority]}</span>
+                {task.assignee && <span className="assignee">负责人：{task.assignee}</span>}
+                {task.due_date && <span className="due">截止：{task.due_date}</span>}
+                {task.completed_at && (
+                  <span className="completed">完成于 {task.completed_at}</span>
+                )}
+              </div>
+              {task.tags.length > 0 && (
+                <ul className="tags" aria-label="标签">
+                  {task.tags.map((tag) => (
+                    <li key={tag} data-testid={`tag-${task.task_id}-${tag}`}>
+                      <button
+                        type="button"
+                        onClick={() => onFilterChange({ ...filter, tag })}
+                      >
+                        #{tag}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="task-actions">
+                <button type="button" onClick={() => onEdit(task)}>
+                  编辑
+                </button>
+                {task.status === 'DONE' ? (
+                  <button type="button" onClick={() => onReopen(task)} data-testid="reopen-task">
+                    重新打开
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => onComplete(task)} data-testid="complete-task">
+                    完成
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => onDelete(task)}
+                  data-testid="delete-task"
+                >
+                  删除
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

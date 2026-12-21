@@ -1,5 +1,5 @@
 -- TaskFlow SQLite Schema (BASE-04 §7.3)
--- 由 Modlattice Generation Engine 生成
+-- 由 Modlattice Generation Engine 生成（Prototype: {{ prototype_id }} v{{ prototype_version }}）
 
 CREATE TABLE IF NOT EXISTS projects (
     project_id TEXT PRIMARY KEY,
@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at TEXT NOT NULL
 );
 
+-- 任务规则（已确认决策）：
+-- - 负责人为可选文本；截止日期可选且不强制晚于当前时间；
+-- - 任务为逻辑删除（deleted_at），普通查询不可见但原数据保留；
+-- - 完成记录 completed_at，重新打开清除 completed_at。
 CREATE TABLE IF NOT EXISTS tasks (
     task_id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
@@ -15,10 +19,22 @@ CREATE TABLE IF NOT EXISTS tasks (
     description TEXT,
     status TEXT NOT NULL DEFAULT 'TODO' CHECK(status IN ('TODO', 'IN_PROGRESS', 'DONE')),
     priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK(priority IN ('LOW', 'MEDIUM', 'HIGH')),
+    assignee TEXT,
+    due_date TEXT,
     completed_at TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+
+-- 标签（BASE-04 §12 增量能力）：一个任务可有多个规范化标签。
+CREATE TABLE IF NOT EXISTS task_tags (
+    task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (task_id, tag)
 );
 
 CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at);
+CREATE INDEX IF NOT EXISTS idx_task_tags_tag ON task_tags(tag);

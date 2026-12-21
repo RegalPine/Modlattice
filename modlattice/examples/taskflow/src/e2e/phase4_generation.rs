@@ -24,50 +24,53 @@ pub struct Phase4Result {
     pub output_dir: String,
 }
 
-/// 模板清单：`(逻辑名, 模板源文件, 目标相对路径)`。
+/// 模板清单：`(模板 ID, 模板源文件, 目标相对路径)`。
+///
+/// 模板 ID 与 `prototype/mapping.yaml` 的 `templateRefs` 严格一致，偏差由
+/// `phase3_prototype.rs` 的漂移测试当场报红。
 const TEMPLATES: &[(&str, &str, &str)] = &[
     (
-        "Cargo.toml",
+        "cargo_toml",
         include_str!("../../prototype/templates/Cargo.toml.j2"),
         "Cargo.toml",
     ),
     (
-        "main.rs",
+        "main_rs",
         include_str!("../../prototype/templates/src/main.rs.j2"),
         "src/main.rs",
     ),
     (
-        "domain/mod.rs",
+        "domain_mod",
         include_str!("../../prototype/templates/src/domain/mod.rs.j2"),
         "src/domain/mod.rs",
     ),
     (
-        "domain/project.rs",
+        "domain_project",
         include_str!("../../prototype/templates/src/domain/project.rs.j2"),
         "src/domain/project.rs",
     ),
     (
-        "domain/task.rs",
+        "domain_task",
         include_str!("../../prototype/templates/src/domain/task.rs.j2"),
         "src/domain/task.rs",
     ),
     (
-        "db.rs",
+        "db_rs",
         include_str!("../../prototype/templates/src/db.rs.j2"),
         "src/db.rs",
     ),
     (
-        "db/schema.sql",
+        "schema_sql",
         include_str!("../../prototype/templates/src/db/schema.sql.j2"),
         "src/db/schema.sql",
     ),
     (
-        "README.md",
+        "readme_md",
         include_str!("../../prototype/templates/README.md.j2"),
         "README.md",
     ),
     (
-        "package.json",
+        "package_json",
         include_str!("../../prototype/templates/package.json.j2"),
         "frontend/package.json",
     ),
@@ -76,7 +79,97 @@ const TEMPLATES: &[(&str, &str, &str)] = &[
         include_str!("../../prototype/templates/tests/functional_test.rs.j2"),
         "tests/functional.rs",
     ),
+    // 后端 lib 目标：集成测试需要 pub 路由与 handler（B11 §3）。
+    (
+        "lib_rs",
+        include_str!("../../prototype/templates/src/lib.rs.j2"),
+        "src/lib.rs",
+    ),
+    // 前端配置（B11 §3）：落在 frontend/ 下，与 package.json 同级。
+    (
+        "index_html",
+        include_str!("../../prototype/templates/index.html.j2"),
+        "frontend/index.html",
+    ),
+    (
+        "tsconfig_json",
+        include_str!("../../prototype/templates/tsconfig.json.j2"),
+        "frontend/tsconfig.json",
+    ),
+    (
+        "vite_config",
+        include_str!("../../prototype/templates/vite.config.ts.j2"),
+        "frontend/vite.config.ts",
+    ),
+    (
+        "vitest_config",
+        include_str!("../../prototype/templates/vitest.config.ts.j2"),
+        "frontend/vitest.config.ts",
+    ),
+    (
+        "playwright_config",
+        include_str!("../../prototype/templates/playwright.config.ts.j2"),
+        "frontend/playwright.config.ts",
+    ),
+    // 前端源码。
+    (
+        "frontend_main",
+        include_str!("../../prototype/templates/frontend/main.tsx.j2"),
+        "frontend/src/main.tsx",
+    ),
+    (
+        "frontend_app",
+        include_str!("../../prototype/templates/frontend/App.tsx.j2"),
+        "frontend/src/App.tsx",
+    ),
+    (
+        "frontend_api",
+        include_str!("../../prototype/templates/frontend/api.ts.j2"),
+        "frontend/src/api.ts",
+    ),
+    (
+        "frontend_project_list",
+        include_str!("../../prototype/templates/frontend/ProjectList.tsx.j2"),
+        "frontend/src/ProjectList.tsx",
+    ),
+    (
+        "frontend_task_list",
+        include_str!("../../prototype/templates/frontend/TaskList.tsx.j2"),
+        "frontend/src/TaskList.tsx",
+    ),
+    (
+        "frontend_task_form",
+        include_str!("../../prototype/templates/frontend/TaskForm.tsx.j2"),
+        "frontend/src/TaskForm.tsx",
+    ),
+    (
+        "frontend_styles",
+        include_str!("../../prototype/templates/frontend/styles.css.j2"),
+        "frontend/src/styles.css",
+    ),
+    // 前端测试：Vitest 组件/客户端测试 + Playwright 浏览器端到端。
+    (
+        "frontend_api_test",
+        include_str!("../../prototype/templates/tests/api.test.ts.j2"),
+        "frontend/tests/api.test.ts",
+    ),
+    (
+        "frontend_unit_test",
+        include_str!("../../prototype/templates/tests/task_form.test.tsx.j2"),
+        "frontend/tests/task_form.test.tsx",
+    ),
+    (
+        "frontend_e2e_spec",
+        include_str!("../../prototype/templates/tests/taskflow.spec.ts.j2"),
+        "frontend/tests/taskflow.spec.ts",
+    ),
 ];
+
+/// 模板清单（ID, 模板源, 目标路径）：供资产漂移测试比对 `mapping.yaml` 与
+/// `project_structure.yaml`，避免声明文件与真实渲染器双轨漂移。
+pub fn template_inventory() -> &'static [(&'static str, &'static str, &'static str)] {
+    TEMPLATES
+}
 
 pub fn execute(
     data_dir: &Path,
@@ -90,9 +183,13 @@ pub fn execute(
 
     // 模板上下文（确定性来源：除 timestamp 外全固定；timestamp 不进任何字节比较的产物）。
     let mut context = BTreeMap::new();
+    let project_name = "taskflow-generated";
+    context.insert("project_name".to_string(), serde_json::json!(project_name));
+    // Rust crate 名不能含连字符：模板据此渲染 [lib] name / 集成测试 use 路径与
+    // `cargo run --bin`，缺失会静默渲染成空串并产出损坏工程，故必须显式提供。
     context.insert(
-        "project_name".to_string(),
-        serde_json::json!("taskflow-generated"),
+        "crate_name".to_string(),
+        serde_json::json!(project_name.replace('-', "_")),
     );
     context.insert(
         "prototype_id".to_string(),
@@ -105,8 +202,11 @@ pub fn execute(
     let engine = MiniJinjaEngine::new();
     let mut rules = Vec::new();
     let mut template_refs = BTreeMap::new();
+    let mut rejected: Vec<String> = Vec::new();
     for (name, source, target) in TEMPLATES {
-        if engine.add_template(name, source).is_err() {
+        if let Err(err) = engine.add_template(name, source) {
+            // fail-closed：语法错误的模板不得被静默跳过（否则产物静默缺文件）。
+            rejected.push(format!("{name}: {err}"));
             continue;
         }
         template_refs.insert((*name).to_string(), (*name).to_string());
@@ -124,6 +224,10 @@ pub fn execute(
             optional: false,
             condition: None,
         });
+    }
+
+    if !rejected.is_empty() {
+        return Err(format!("模板注册失败（fail-closed，不静默缺文件）：{rejected:?}").into());
     }
 
     let mapping = PrototypeMapping {
@@ -278,5 +382,88 @@ mod tests {
                 .to_string()
         };
         assert_eq!(hash_of(&r1), hash_of(&r2), "同输入产物字节摘要必须一致");
+    }
+
+    /// 每条模板都必须真实落盘且无未解析占位符（防静默丢文件 / 空串渲染）。
+    #[test]
+    fn phase4_renders_every_template_without_placeholders() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = execute(dir.path(), "test-project", "exec-1").unwrap();
+        let files = result.generated_files["files"].as_array().unwrap();
+        assert_eq!(
+            files.len(),
+            TEMPLATES.len(),
+            "模板数与落盘文件数必须一致，不得静默跳过"
+        );
+
+        for (name, _, target) in TEMPLATES {
+            let entry = files
+                .iter()
+                .find(|f| f["path"] == *target)
+                .unwrap_or_else(|| panic!("模板 {name} 未落盘到 {target}"));
+            assert!(
+                entry["size_bytes"].as_u64().unwrap_or(0) > 0,
+                "{target} 不得为空产物"
+            );
+            let text = std::fs::read_to_string(Path::new(&result.output_dir).join(target))
+                .unwrap_or_else(|e| panic!("{target} 未真实写入磁盘: {e}"));
+            for marker in ["{{", "%}"] {
+                assert!(
+                    !text.contains(marker),
+                    "{target} 残留未解析标记 {marker}（上下文变量缺失会静默渲染为空串）"
+                );
+            }
+        }
+    }
+
+    /// B11 §3：前端产物（配置 + 源码 + 测试）必须出现在生成工程中。
+    #[test]
+    fn phase4_emits_frontend_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = execute(dir.path(), "test-project", "exec-1").unwrap();
+        let paths: Vec<&str> = result.generated_files["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f["path"].as_str())
+            .collect();
+
+        for expected in [
+            "frontend/package.json",
+            "frontend/index.html",
+            "frontend/tsconfig.json",
+            "frontend/vite.config.ts",
+            "frontend/vitest.config.ts",
+            "frontend/playwright.config.ts",
+            "frontend/src/main.tsx",
+            "frontend/src/App.tsx",
+            "frontend/src/api.ts",
+            "frontend/src/ProjectList.tsx",
+            "frontend/src/TaskList.tsx",
+            "frontend/src/TaskForm.tsx",
+            "frontend/src/styles.css",
+            "frontend/tests/api.test.ts",
+            "frontend/tests/task_form.test.tsx",
+            "frontend/tests/taskflow.spec.ts",
+            "src/lib.rs",
+        ] {
+            assert!(paths.contains(&expected), "缺少前端产物 {expected}");
+        }
+
+        // crate_name 必须真实解析（空串会产出损坏工程）。
+        let cargo =
+            std::fs::read_to_string(Path::new(&result.output_dir).join("Cargo.toml")).unwrap();
+        assert!(
+            cargo.contains("name = \"taskflow_generated\""),
+            "Cargo.toml 的 crate_name 未解析: {cargo}"
+        );
+        let playwright = std::fs::read_to_string(
+            Path::new(&result.output_dir).join("frontend/playwright.config.ts"),
+        )
+        .unwrap();
+        assert!(
+            playwright.contains("cargo run --quiet --bin taskflow_generated"),
+            "playwright 配置的 bin 名未解析"
+        );
     }
 }

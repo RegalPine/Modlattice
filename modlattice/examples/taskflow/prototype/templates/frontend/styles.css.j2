@@ -1,0 +1,194 @@
+:root {
+  --bg: #f6f7f9;
+  --fg: #1f2328;
+  --muted: #6b7280;
+  --line: #d8dee4;
+  --accent: #2563eb;
+  --danger: #b42318;
+  --ok: #15803d;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.app {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 3rem;
+}
+
+header h1 {
+  font-size: 1.4rem;
+  margin: 0.5rem 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.page-state,
+.page-error {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  background: #fff;
+}
+
+.page-error,
+.form-error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.project-list,
+.task-list {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.8rem;
+}
+
+.project-create {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.project-list ul,
+.task-list ul,
+.tags {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0;
+}
+
+.project-list li {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.task-list li {
+  border-top: 1px solid var(--line);
+  padding: 0.6rem 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.task-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.task-title {
+  font-weight: 600;
+}
+
+.status {
+  font-size: 0.78rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.status-DONE {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.assignee,
+.due,
+.priority,
+.completed {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.tags {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.tags button {
+  background: #eef2ff;
+  border: 0;
+  border-radius: 4px;
+  padding: 0.1rem 0.4rem;
+  cursor: pointer;
+}
+
+.filters {
+  display: flex;
+  gap: 0.8rem;
+  align-items: end;
+  margin-bottom: 0.6rem;
+}
+
+.task-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.task-form label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.task-form textarea {
+  min-height: 3rem;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fg);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.task-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.empty {
+  color: var(--muted);
+  margin: 0.6rem 0;
+}

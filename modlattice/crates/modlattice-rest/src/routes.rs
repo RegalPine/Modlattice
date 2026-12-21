@@ -3,9 +3,10 @@
 //! 组装所有 P0 API 域控制器到统一路由树，并配置安全头与 CORS。
 
 use axum::Router;
+use axum::http::{HeaderName, HeaderValue, Method};
 use axum::routing::{get, post};
 use std::sync::Arc;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
@@ -126,7 +127,19 @@ pub fn build_router() -> Router {
 }
 
 /// 构建带自定义状态的完整路由树（供 Local/Server Edition 装配使用）。
+///
+/// 不放行任何跨域来源；需要浏览器端直连时改用
+/// [`build_router_with_state_and_origins`] 显式给出白名单。
 pub fn build_router_with_state(state: AppState) -> Router {
+    build_router_with_state_and_origins(state, &[])
+}
+
+/// 构建带自定义状态与显式跨域来源白名单的完整路由树。
+///
+/// `allowed_origins` 为完整 `Origin` 值（如 `http://127.0.0.1:5173`），按条目精确
+/// 匹配，不用 permissive 通配；空白名单等价于不放行任何跨域来源（B11 §1：Web
+/// 工作台直连本地宿主时由宿主显式放行）。
+pub fn build_router_with_state_and_origins(state: AppState, allowed_origins: &[String]) -> Router {
     let api_v1 = Router::new()
         // ── 模型域 ──
         .route("/models", get(models::list_models))
@@ -197,7 +210,7 @@ pub fn build_router_with_state(state: AppState) -> Router {
 
     // 安全头 + CORS + 请求追踪。
     app.layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::new())
+        .layer(cors_layer(allowed_origins))
         .layer(SetResponseHeaderLayer::overriding(
             axum::http::header::X_CONTENT_TYPE_OPTIONS,
             axum::http::HeaderValue::from_static("nosniff"),
@@ -207,6 +220,34 @@ pub fn build_router_with_state(state: AppState) -> Router {
             axum::http::HeaderValue::from_static("DENY"),
         ))
         .with_state(state)
+}
+
+/// 按显式白名单构建 CORS 层。
+///
+/// 空白名单返回默认层（不放行任何跨域来源，保持既有安全默认）；非空时只放行
+/// 列出的来源，并只允许本 API 契约实际使用的方法与请求头，不启用凭据（会话令牌
+/// 走 `Authorization` 头，不依赖 Cookie）。非法条目被忽略，等价于不放行。
+fn cors_layer(allowed_origins: &[String]) -> CorsLayer {
+    let origins: Vec<HeaderValue> = allowed_origins
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin.trim()).ok())
+        .filter(|origin| !origin.is_empty())
+        .collect();
+    if origins.is_empty() {
+        return CorsLayer::new();
+    }
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            HeaderName::from_static("authorization"),
+            HeaderName::from_static("content-type"),
+            HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("x-tenant"),
+            HeaderName::from_static("x-actor-id"),
+            HeaderName::from_static("x-workspace-id"),
+            HeaderName::from_static("x-correlation-id"),
+        ])
 }
 
 #[cfg(test)]
@@ -392,5 +433,153 @@ mod tests {
                 .unwrap(),
             "DENY"
         );
+    }
+
+    /// B11 §1：显式白名单只放行列出的来源，白名单外来源仍无跨域许可。
+    #[tokio::test]
+    async fn allowlisted_origin_is_allowed_and_others_are_not() {
+        let router = build_router_with_state_and_origins(
+            AppState::new(),
+            &["http://127.0.0.1:5173".to_string()],
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        let allowed = client
+            .get(format!("http://{addr}/api/v1/models"))
+            .header("Origin", "http://127.0.0.1:5173")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(allowed.status(), 503);
+        assert_eq!(
+            allowed
+                .headers()
+                .get("access-control-allow-origin")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "http://127.0.0.1:5173"
+        );
+
+        let denied = client
+            .get(format!("http://{addr}/api/v1/models"))
+            .header("Origin", "https://untrusted.invalid")
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            denied
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none(),
+            "白名单外来源不得被放行"
+        );
+    }
+
+    /// B11 §1：白名单来源的预检被应答，且只声明契约实际使用的方法与请求头。
+    #[tokio::test]
+    async fn preflight_from_allowlisted_origin_is_answered() {
+        let router = build_router_with_state_and_origins(
+            AppState::new(),
+            &["http://127.0.0.1:5173".to_string()],
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        let resp = client
+            .request(
+                reqwest::Method::OPTIONS,
+                format!("http://{addr}/api/v1/auth/sessions"),
+            )
+            .header("Origin", "http://127.0.0.1:5173")
+            .header("Access-Control-Request-Method", "POST")
+            .header(
+                "Access-Control-Request-Headers",
+                "authorization,content-type,idempotency-key",
+            )
+            .send()
+            .await
+            .unwrap();
+
+        assert!(resp.status().is_success(), "预检应被应答");
+        assert_eq!(
+            resp.headers()
+                .get("access-control-allow-origin")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "http://127.0.0.1:5173"
+        );
+        let methods = resp
+            .headers()
+            .get("access-control-allow-methods")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_uppercase();
+        assert!(methods.contains("POST"), "methods: {methods}");
+        let headers = resp
+            .headers()
+            .get("access-control-allow-headers")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_lowercase();
+        for expected in ["authorization", "content-type", "idempotency-key"] {
+            assert!(headers.contains(expected), "headers: {headers}");
+        }
+        assert!(
+            resp.headers()
+                .get("access-control-allow-credentials")
+                .is_none(),
+            "令牌走 Authorization 头，不启用凭据"
+        );
+    }
+
+    /// 分页查询参数是数字（ARCH-014 §4.6），而 query string 恒为字符串：
+    /// 必须能解析并走到 handler（此处未装配回 503），不得退化成 400；
+    /// 非法数字仍须被拒。
+    #[tokio::test]
+    async fn numeric_pagination_query_params_are_parsed() {
+        let router = build_router();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        for query in [
+            "page=1&page_size=20",
+            "page=2",
+            "page_size=50",
+            "sort_by=name&sort_order=asc",
+            "page=2&page_size=50&sort_by=name",
+        ] {
+            let response = client
+                .get(format!("http://{addr}/api/v1/projects?{query}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 503, "{query}");
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE", "{query}");
+        }
+
+        let invalid = client
+            .get(format!("http://{addr}/api/v1/projects?page=abc"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), 400, "非法数字必须被拒");
     }
 }

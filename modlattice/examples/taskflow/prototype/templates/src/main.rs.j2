@@ -1,209 +1,31 @@
 //! {{ project_name }} — TaskFlow 轻量级任务管理系统
 //!
 //! 由 Modlattice Generation Engine 生成（Prototype: {{ prototype_id }} v{{ prototype_version }}）。
-
-mod domain;
-mod db;
-
-use axum::{
-    Json, Router,
-    extract::{Path, Query, State},
-    http::StatusCode,
-    routing::{delete, get, patch, post},
-};
-use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
-use tower_http::cors::CorsLayer;
-
-use db::Database;
-
-/// 应用状态。
-struct AppState {
-    db: Database,
-}
+//!
+//! 二进制只做「打开数据库 + 绑定端口 + 提供服务」；路由与 handler 在库入口
+//! `src/lib.rs` 中，集成测试复用同一份定义。
+//!
+//! 环境变量（仅影响运行期，不影响生成字节）：
+//! - `TASKFLOW_DB`：SQLite 路径，默认 `taskflow.db`；
+//! - `TASKFLOW_PORT`：监听端口，默认 `3000`（浏览器端到端用 0 由系统分配后读取日志）。
 
 #[tokio::main]
 async fn main() {
-    let db = Database::open("taskflow.db").expect("数据库初始化失败");
-    let state = Arc::new(AppState { db });
+    let db_path = std::env::var("TASKFLOW_DB").unwrap_or_else(|_| "taskflow.db".to_string());
+    let db = {{ crate_name }}::db::Database::open(&db_path).expect("数据库初始化失败");
+    let app = {{ crate_name }}::build_router(db);
 
-    let app = Router::new()
-        .route("/api/v1/projects", post(create_project))
-        .route("/api/v1/projects/{project_id}", get(get_project))
-        .route("/api/v1/projects/{project_id}", delete(delete_project))
-        .route("/api/v1/projects/{project_id}/tasks", post(create_task))
-        .route("/api/v1/projects/{project_id}/tasks", get(list_tasks))
-        .route("/api/v1/tasks/{task_id}", get(get_task))
-        .route("/api/v1/tasks/{task_id}", patch(update_task))
-        .route("/api/v1/tasks/{task_id}", delete(delete_task))
-        .layer(CorsLayer::permissive())
-        .with_state(state);
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
+    // 端口 0 由 OS 分配，便于并行测试；真实地址打印到 stdout 供工具读取。
+    let port: u16 = std::env::var("TASKFLOW_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(3000);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .expect("绑定端口失败");
-    println!("TaskFlow server listening on 127.0.0.1:3000");
+    println!(
+        "TASKFLOW_LISTENING=http://127.0.0.1:{}",
+        listener.local_addr().expect("读取监听地址").port()
+    );
     axum::serve(listener, app).await.expect("服务器启动失败");
-}
-
-// ── 请求/响应类型 ──
-
-#[derive(Deserialize)]
-struct CreateProjectRequest {
-    name: String,
-    #[serde(default)]
-    description: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ProjectResponse {
-    project_id: String,
-    name: String,
-    description: Option<String>,
-    created_at: String,
-}
-
-#[derive(Deserialize)]
-struct CreateTaskRequest {
-    title: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    priority: Option<String>,
-}
-
-#[derive(Serialize)]
-struct TaskResponse {
-    task_id: String,
-    project_id: String,
-    title: String,
-    description: Option<String>,
-    status: String,
-    priority: String,
-    completed_at: Option<String>,
-    created_at: String,
-    updated_at: String,
-}
-
-#[derive(Deserialize)]
-struct UpdateTaskRequest {
-    #[serde(default)]
-    title: Option<String>,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    status: Option<String>,
-    #[serde(default)]
-    priority: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ListTasksQuery {
-    #[serde(default)]
-    status: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ErrorResponse {
-    error: String,
-}
-
-fn error_json(msg: &str) -> Json<ErrorResponse> {
-    Json(ErrorResponse { error: msg.to_string() })
-}
-
-// ── Handlers ──
-
-async fn create_project(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<CreateProjectRequest>,
-) -> Result<(StatusCode, Json<ProjectResponse>), (StatusCode, Json<ErrorResponse>)> {
-    if req.name.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, error_json("项目名称不能为空")));
-    }
-    let project = state.db.create_project(&req.name, req.description.as_deref())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, error_json(&e.to_string())))?;
-    Ok((StatusCode::OK, Json(project)))
-}
-
-async fn get_project(
-    State(state): State<Arc<AppState>>,
-    Path(project_id): Path<String>,
-) -> Result<Json<ProjectResponse>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_project(&project_id)
-        .map(Json)
-        .map_err(|_| (StatusCode::NOT_FOUND, error_json("项目不存在")))
-}
-
-async fn delete_project(
-    State(state): State<Arc<AppState>>,
-    Path(project_id): Path<String>,
-) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    let task_count = state.db.count_tasks(&project_id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, error_json(&e.to_string())))?;
-    if task_count > 0 {
-        return Err((StatusCode::CONFLICT, error_json("项目下仍有任务，无法删除")));
-    }
-    state.db.delete_project(&project_id)
-        .map(|_| StatusCode::NO_CONTENT)
-        .map_err(|_| (StatusCode::NOT_FOUND, error_json("项目不存在")))
-}
-
-async fn create_task(
-    State(state): State<Arc<AppState>>,
-    Path(project_id): Path<String>,
-    Json(req): Json<CreateTaskRequest>,
-) -> Result<(StatusCode, Json<TaskResponse>), (StatusCode, Json<ErrorResponse>)> {
-    if req.title.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, error_json("任务标题不能为空")));
-    }
-    // 验证项目存在
-    state.db.get_project(&project_id)
-        .map_err(|_| (StatusCode::NOT_FOUND, error_json("项目不存在")))?;
-    let priority = req.priority.as_deref().unwrap_or("MEDIUM");
-    let task = state.db.create_task(&project_id, &req.title, req.description.as_deref(), priority)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, error_json(&e.to_string())))?;
-    Ok((StatusCode::CREATED, Json(task)))
-}
-
-async fn list_tasks(
-    State(state): State<Arc<AppState>>,
-    Path(project_id): Path<String>,
-    Query(query): Query<ListTasksQuery>,
-) -> Result<Json<Vec<TaskResponse>>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.list_tasks(&project_id, query.status.as_deref())
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, error_json(&e.to_string())))
-}
-
-async fn get_task(
-    State(state): State<Arc<AppState>>,
-    Path(task_id): Path<String>,
-) -> Result<Json<TaskResponse>, (StatusCode, Json<ErrorResponse>)> {
-    state.db.get_task(&task_id)
-        .map(Json)
-        .map_err(|_| (StatusCode::NOT_FOUND, error_json("任务不存在")))
-}
-
-async fn update_task(
-    State(state): State<Arc<AppState>>,
-    Path(task_id): Path<String>,
-    Json(req): Json<UpdateTaskRequest>,
-) -> Result<Json<TaskResponse>, (StatusCode, Json<ErrorResponse>)> {
-    // 验证任务存在
-    state.db.get_task(&task_id)
-        .map_err(|_| (StatusCode::NOT_FOUND, error_json("任务不存在")))?;
-    state.db.update_task(&task_id, req.title.as_deref(), req.description.as_deref(),
-                         req.status.as_deref(), req.priority.as_deref())
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, error_json(&e.to_string())))
-}
-
-async fn delete_task(
-    State(state): State<Arc<AppState>>,
-    Path(task_id): Path<String>,
-) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
-    state.db.delete_task(&task_id)
-        .map(|_| StatusCode::NO_CONTENT)
-        .map_err(|_| (StatusCode::NOT_FOUND, error_json("任务不存在")))
 }

@@ -131,8 +131,14 @@ fn run_serve() -> Result<(), Box<dyn std::error::Error>> {
     println!("Press Ctrl+C to stop.");
 
     // B08 §6：装配带真实受理入口的路由（三协议共享同一 DispatcherAdmission）。
+    // 跨域来源白名单由环境变量显式给出（默认不放行任何跨域来源）。
+    let allowed_origins = modlattice_local::cors::allowed_origins_from_env();
+    if !allowed_origins.is_empty() {
+        println!("CORS allowed origins: {}", allowed_origins.join(", "));
+    }
     let state = instance.rest_app_state();
-    let router = modlattice_rest::routes::build_router_with_state(state);
+    let router =
+        modlattice_rest::routes::build_router_with_state_and_origins(state, &allowed_origins);
     // B08 §8／§9：在同一 loopback 监听上挂载 Remote MCP Streamable HTTP（/mcp），
     // 复用与 REST／CLI 同一可信受理入口。
     let router = router.merge(instance.mcp_router()?);

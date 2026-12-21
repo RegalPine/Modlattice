@@ -1,20 +1,26 @@
 # TaskFlow Prototype Mapping (BASE-04 §8.3)
 # 模型元素 → 工程目标映射规则
+#
+# 本文件必须能被平台自身的 `MappingParser::parse_yaml` 解析为 `PrototypeMapping`
+# （targetType 用 SCREAMING_SNAKE_CASE，`input.type` 用 camelCase 变体名而变体字段
+# 保持 snake_case 如 `model_type`）；模板绑定走 `templateRef`，因此不重复写
+# `transformation`（渲染侧同样只带 template_ref）。
+#
+# examples/taskflow/src/e2e/phase4_generation.rs 的 TEMPLATES 是渲染侧清单，两者的
+# templateRef ID 与 targetPattern 必须一致，由 phase3_prototype.rs 的漂移测试守住。
 mappingId: "taskflow-mapping-v1"
 prototypeId: "taskflow-react-rust-sqlite"
 version: "1.0.0"
 
 rules:
+  # ---------- 后端（Rust + SQLite）----------
   - ruleId: "MAP-001"
     name: "Project 领域对象 → Rust 源文件"
     input:
-      type: "ModelType"
-      modelType: "taskflow.project"
-    targetType: "SourceFile"
+      type: "modelType"
+      model_type: "taskflow.project"
+    targetType: "SOURCE_FILE"
     targetPattern: "src/domain/project.rs"
-    transformation:
-      type: "Template"
-      templateId: "domain_project"
     templateRef: "domain_project"
     priority: 10
     optional: false
@@ -23,13 +29,10 @@ rules:
   - ruleId: "MAP-002"
     name: "Task 领域对象 → Rust 源文件"
     input:
-      type: "ModelType"
-      modelType: "taskflow.task"
-    targetType: "SourceFile"
+      type: "modelType"
+      model_type: "taskflow.task"
+    targetType: "SOURCE_FILE"
     targetPattern: "src/domain/task.rs"
-    transformation:
-      type: "Template"
-      templateId: "domain_task"
     templateRef: "domain_task"
     priority: 20
     optional: false
@@ -38,28 +41,22 @@ rules:
   - ruleId: "MAP-003"
     name: "数据库 Schema → SQL 文件"
     input:
-      type: "ModelLayer"
+      type: "modelLayer"
       layer: "implementation"
-    targetType: "SourceFile"
+    targetType: "SOURCE_FILE"
     targetPattern: "src/db/schema.sql"
-    transformation:
-      type: "Template"
-      templateId: "schema_sql"
     templateRef: "schema_sql"
     priority: 30
     optional: false
     condition: null
 
   - ruleId: "MAP-004"
-    name: "后端入口 → Rust 主文件"
+    name: "后端可执行入口 → Rust bin"
     input:
-      type: "ModelLayer"
+      type: "modelLayer"
       layer: "implementation"
-    targetType: "SourceFile"
+    targetType: "SOURCE_FILE"
     targetPattern: "src/main.rs"
-    transformation:
-      type: "Template"
-      templateId: "main_rs"
     templateRef: "main_rs"
     priority: 40
     optional: false
@@ -68,13 +65,10 @@ rules:
   - ruleId: "MAP-005"
     name: "项目配置 → Cargo.toml"
     input:
-      type: "ModelLayer"
+      type: "modelLayer"
       layer: "implementation"
-    targetType: "BuildConfig"
+    targetType: "BUILD_CONFIG"
     targetPattern: "Cargo.toml"
-    transformation:
-      type: "Template"
-      templateId: "cargo_toml"
     templateRef: "cargo_toml"
     priority: 50
     optional: false
@@ -83,46 +77,254 @@ rules:
   - ruleId: "MAP-006"
     name: "项目文档 → README.md"
     input:
-      type: "ModelLayer"
+      type: "modelLayer"
       layer: "implementation"
-    targetType: "Documentation"
+    targetType: "DOCUMENTATION"
     targetPattern: "README.md"
-    transformation:
-      type: "Template"
-      templateId: "readme_md"
     templateRef: "readme_md"
     priority: 60
     optional: false
     condition: null
 
   - ruleId: "MAP-007"
-    name: "功能测试 → 集成测试文件"
+    name: "功能测试 GT-001~GT-012 → Rust 集成测试"
     input:
-      type: "ModelLayer"
+      type: "modelLayer"
       layer: "implementation"
-    targetType: "SourceFile"
+    targetType: "SOURCE_FILE"
     targetPattern: "tests/functional.rs"
-    transformation:
-      type: "Template"
-      templateId: "functional_test"
     templateRef: "functional_test"
     priority: 70
     optional: false
     condition: null
 
   - ruleId: "MAP-008"
-    name: "前端配置 → package.json"
+    name: "前端依赖与脚本 → package.json"
     input:
-      type: "ModelLayer"
+      type: "modelLayer"
       layer: "software"
-    targetType: "BuildConfig"
+    targetType: "BUILD_CONFIG"
     targetPattern: "frontend/package.json"
-    transformation:
-      type: "Template"
-      templateId: "package_json"
     templateRef: "package_json"
     priority: 80
-    optional: true
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-009"
+    name: "领域模块声明 → src/domain/mod.rs"
+    input:
+      type: "modelLayer"
+      layer: "implementation"
+    targetType: "SOURCE_FILE"
+    targetPattern: "src/domain/mod.rs"
+    templateRef: "domain_mod"
+    priority: 90
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-010"
+    name: "SQLite 仓储 → src/db.rs"
+    input:
+      type: "modelLayer"
+      layer: "implementation"
+    targetType: "SOURCE_FILE"
+    targetPattern: "src/db.rs"
+    templateRef: "db_rs"
+    priority: 100
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-011"
+    name: "REST 路由与 handler → src/lib.rs（lib + bin 双目标）"
+    input:
+      type: "modelLayer"
+      layer: "implementation"
+    targetType: "SOURCE_FILE"
+    targetPattern: "src/lib.rs"
+    templateRef: "lib_rs"
+    priority: 110
+    optional: false
+    condition: null
+
+  # ---------- 前端（React + TypeScript + Vite）----------
+  - ruleId: "MAP-012"
+    name: "页面入口 → frontend/index.html"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/index.html"
+    templateRef: "index_html"
+    priority: 120
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-013"
+    name: "TypeScript strict 配置 → frontend/tsconfig.json"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "CONFIGURATION_FILE"
+    targetPattern: "frontend/tsconfig.json"
+    templateRef: "tsconfig_json"
+    priority: 130
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-014"
+    name: "开发服务器与 /api 同源代理 → frontend/vite.config.ts"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "CONFIGURATION_FILE"
+    targetPattern: "frontend/vite.config.ts"
+    templateRef: "vite_config"
+    priority: 140
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-015"
+    name: "组件测试运行器 → frontend/vitest.config.ts"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "CONFIGURATION_FILE"
+    targetPattern: "frontend/vitest.config.ts"
+    templateRef: "vitest_config"
+    priority: 150
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-016"
+    name: "浏览器端到端运行器 → frontend/playwright.config.ts"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "CONFIGURATION_FILE"
+    targetPattern: "frontend/playwright.config.ts"
+    templateRef: "playwright_config"
+    priority: 160
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-017"
+    name: "前端挂载入口 → frontend/src/main.tsx"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/main.tsx"
+    templateRef: "frontend_main"
+    priority: 170
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-018"
+    name: "主界面与加载/失败态 → frontend/src/App.tsx"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/App.tsx"
+    templateRef: "frontend_app"
+    priority: 180
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-019"
+    name: "API 客户端与表单校验 → frontend/src/api.ts"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/api.ts"
+    templateRef: "frontend_api"
+    priority: 190
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-020"
+    name: "Project 视图 → frontend/src/ProjectList.tsx"
+    input:
+      type: "modelType"
+      model_type: "taskflow.project"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/ProjectList.tsx"
+    templateRef: "frontend_project_list"
+    priority: 200
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-021"
+    name: "Task 视图与状态流转 → frontend/src/TaskList.tsx"
+    input:
+      type: "modelType"
+      model_type: "taskflow.task"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/TaskList.tsx"
+    templateRef: "frontend_task_list"
+    priority: 210
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-022"
+    name: "Task 表单（负责人/优先级/截止日期/标签）→ frontend/src/TaskForm.tsx"
+    input:
+      type: "modelType"
+      model_type: "taskflow.task"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/TaskForm.tsx"
+    templateRef: "frontend_task_form"
+    priority: 220
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-023"
+    name: "前端样式 → frontend/src/styles.css"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/src/styles.css"
+    templateRef: "frontend_styles"
+    priority: 230
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-024"
+    name: "表单组件测试 → frontend/tests/task_form.test.tsx"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/tests/task_form.test.tsx"
+    templateRef: "frontend_unit_test"
+    priority: 240
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-025"
+    name: "浏览器端到端用例 → frontend/tests/taskflow.spec.ts"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/tests/taskflow.spec.ts"
+    templateRef: "frontend_e2e_spec"
+    priority: 250
+    optional: false
+    condition: null
+
+  - ruleId: "MAP-026"
+    name: "REST 客户端失败态测试 → frontend/tests/api.test.ts"
+    input:
+      type: "modelLayer"
+      layer: "software"
+    targetType: "SOURCE_FILE"
+    targetPattern: "frontend/tests/api.test.ts"
+    templateRef: "frontend_api_test"
+    priority: 260
+    optional: false
     condition: null
 
 templateRefs:
@@ -134,3 +336,21 @@ templateRefs:
   readme_md: "templates/README.md.j2"
   functional_test: "templates/tests/functional_test.rs.j2"
   package_json: "templates/package.json.j2"
+  domain_mod: "templates/src/domain/mod.rs.j2"
+  db_rs: "templates/src/db.rs.j2"
+  lib_rs: "templates/src/lib.rs.j2"
+  index_html: "templates/index.html.j2"
+  tsconfig_json: "templates/tsconfig.json.j2"
+  vite_config: "templates/vite.config.ts.j2"
+  vitest_config: "templates/vitest.config.ts.j2"
+  playwright_config: "templates/playwright.config.ts.j2"
+  frontend_main: "templates/frontend/main.tsx.j2"
+  frontend_app: "templates/frontend/App.tsx.j2"
+  frontend_api: "templates/frontend/api.ts.j2"
+  frontend_project_list: "templates/frontend/ProjectList.tsx.j2"
+  frontend_task_list: "templates/frontend/TaskList.tsx.j2"
+  frontend_task_form: "templates/frontend/TaskForm.tsx.j2"
+  frontend_styles: "templates/frontend/styles.css.j2"
+  frontend_api_test: "templates/tests/api.test.ts.j2"
+  frontend_unit_test: "templates/tests/task_form.test.tsx.j2"
+  frontend_e2e_spec: "templates/tests/taskflow.spec.ts.j2"

@@ -21,3 +21,8 @@ poc/**/tmp/
 .localtest/
 *.sqlite-wal
 *.sqlite-shm
+
+node_modules/
+
+# 生成工程真实验证沙箱（渲染产物 + 其独立 cargo/npm 构建输出，非交付物）
+/.verify-taskflow/

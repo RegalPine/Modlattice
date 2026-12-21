@@ -1,0 +1,25 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// 后端地址：默认 3000，可用 TASKFLOW_API_PORT 覆盖（浏览器端到端用系统分配端口）。
+const apiPort = process.env.TASKFLOW_API_PORT ?? '3000';
+const apiTarget = `http://127.0.0.1:${apiPort}`;
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    strictPort: false,
+    // /api 同源代理到 Rust 后端：开发期不需要后端放开 CORS。
+    proxy: {
+      '/api': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
+    },
+  },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+  },
+});

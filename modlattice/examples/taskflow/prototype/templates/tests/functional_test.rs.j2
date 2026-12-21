@@ -1,232 +1,394 @@
-//! GT-001~GT-012 功能验收测试（BASE-04 §11.1）。
+//! GT-001~GT-012 功能验收测试（BASE-04 §11.1、§14.1）。
 //!
-//! 由 Modlattice Generation Engine 生成。
+//! 由 Modlattice Generation Engine 生成（Prototype: {{ prototype_id }} v{{ prototype_version }}）。
+//!
+//! 这些测试**真实启动 axum 服务器 + SQLite**，通过 HTTP 断言业务结果，并用同一
+//! `Database` 句柄回读数据库，验证「API 成功且数据库可回读」「逻辑删除原数据保留」。
 
-use std::net::TcpListener;
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
-/// 启动测试服务器并返回基础 URL。
-async fn start_test_server() -> (String, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("绑定端口");
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+use std::sync::Arc;
 
-    let handle = tokio::spawn(async move {
-        // 使用内存数据库启动服务器
-        let db = {{ project_name }}::db::Database::open_memory().expect("数据库初始化");
-        let state = std::sync::Arc::new({{ project_name }}::AppState { db });
-        let app = axum::Router::new()
-            .route("/api/v1/projects", axum::routing::post({{ project_name }}::create_project))
-            .route("/api/v1/projects/{project_id}", axum::routing::get({{ project_name }}::get_project))
-            .route("/api/v1/projects/{project_id}", axum::routing::delete({{ project_name }}::delete_project))
-            .route("/api/v1/projects/{project_id}/tasks", axum::routing::post({{ project_name }}::create_task))
-            .route("/api/v1/projects/{project_id}/tasks", axum::routing::get({{ project_name }}::list_tasks))
-            .route("/api/v1/tasks/{task_id}", axum::routing::get({{ project_name }}::get_task))
-            .route("/api/v1/tasks/{task_id}", axum::routing::patch({{ project_name }}::update_task))
-            .route("/api/v1/tasks/{task_id}", axum::routing::delete({{ project_name }}::delete_task))
-            .with_state(state);
-        let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await.unwrap();
-        axum::serve(listener, app).await.unwrap();
+use {{ crate_name }}::db::Database;
+use {{ crate_name }}::build_router_with;
+
+/// 启动测试服务器（内存库 + 系统分配端口）。
+async fn start_test_server() -> (String, Arc<Database>) {
+    let db = Arc::new(Database::open_memory().expect("数据库初始化"));
+    let app = build_router_with(Arc::clone(&db));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("绑定端口");
+    let addr = listener.local_addr().expect("读取监听地址");
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("服务器启动失败");
     });
-
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    (format!("http://127.0.0.1:{port}"), handle)
+    (format!("http://{addr}"), db)
 }
 
-/// GT-001: 创建项目 — 成功创建。
+/// 创建项目并返回 project_id。
+async fn new_project(client: &reqwest::Client, base: &str, name: &str) -> String {
+    let resp = client
+        .post(format!("{base}/api/v1/projects"))
+        .json(&serde_json::json!({ "name": name }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201, "创建项目应返回 201");
+    let body: serde_json::Value = resp.json().await.unwrap();
+    body["project_id"].as_str().unwrap().to_string()
+}
+
+/// 在项目下创建任务并返回响应体。
+async fn new_task(client: &reqwest::Client, base: &str, pid: &str, title: &str) -> serde_json::Value {
+    let resp = client
+        .post(format!("{base}/api/v1/projects/{pid}/tasks"))
+        .json(&serde_json::json!({ "title": title }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201, "创建任务应返回 201");
+    resp.json().await.unwrap()
+}
+
+/// GT-001: 创建项目 — API 成功且数据库/UI 可回读。
 #[tokio::test]
 async fn gt_001_create_project() {
-    let (base, _handle) = start_test_server().await;
+    let (base, db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let resp = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "测试项目", "description": "GT-001"}))
-        .send().await.unwrap();
-    assert_eq!(resp.status(), 200, "GT-001: 创建项目应返回 200");
+    let pid = new_project(&client, &base, "测试项目").await;
+
+    let resp = client
+        .get(format!("{base}/api/v1/projects/{pid}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200, "GT-001: 创建后应可回读");
     let body: serde_json::Value = resp.json().await.unwrap();
-    assert!(body["project_id"].as_str().is_some(), "GT-001: 响应应含 project_id");
     assert_eq!(body["name"], "测试项目");
+    // 数据库侧回读（同一实例）。
+    assert_eq!(db.list_projects().unwrap().len(), 1, "GT-001: 数据库应有 1 条项目");
 }
 
-/// GT-002: 空项目名称 — 拒绝保存。
+/// GT-002: 空项目名称 — 拒绝且数据库无新增。
 #[tokio::test]
 async fn gt_002_empty_project_name_rejected() {
-    let (base, _handle) = start_test_server().await;
+    let (base, db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let resp = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": ""}))
-        .send().await.unwrap();
+    let resp = client
+        .post(format!("{base}/api/v1/projects"))
+        .json(&serde_json::json!({ "name": "   " }))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status(), 400, "GT-002: 空项目名称应返回 400");
+    assert!(db.list_projects().unwrap().is_empty(), "GT-002: 数据库不得新增项目");
 }
 
-/// GT-003: 创建任务 — 成功创建。
+/// GT-003: 创建任务 — 正确关联项目。
 #[tokio::test]
 async fn gt_003_create_task() {
-    let (base, _handle) = start_test_server().await;
+    let (base, db) = start_test_server().await;
     let client = reqwest::Client::new();
-    // 先创建项目
-    let proj_resp = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-003 项目"}))
-        .send().await.unwrap();
-    let proj: serde_json::Value = proj_resp.json().await.unwrap();
-    let project_id = proj["project_id"].as_str().unwrap();
-    // 创建任务
-    let resp = client.post(format!("{base}/api/v1/projects/{project_id}/tasks"))
-        .json(&serde_json::json!({"title": "GT-003 任务", "priority": "HIGH"}))
-        .send().await.unwrap();
-    assert_eq!(resp.status(), 201, "GT-003: 创建任务应返回 201");
-    let body: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(body["title"], "GT-003 任务");
-    assert_eq!(body["status"], "TODO");
+    let pid = new_project(&client, &base, "GT-003 项目").await;
+    let task = new_task(&client, &base, &pid, "GT-003 任务").await;
+    assert_eq!(task["project_id"], pid, "GT-003: 任务必须关联所属项目");
+    assert_eq!(task["status"], "TODO");
+    assert_eq!(task["priority"], "MEDIUM", "未指定优先级时默认 MEDIUM");
+    assert_eq!(db.list_tasks(&pid, None, None).unwrap().len(), 1);
 }
 
-/// GT-004: 空任务标题 — 拒绝保存。
+/// GT-004: 空任务标题 — 拒绝且数据库无新增。
 #[tokio::test]
 async fn gt_004_empty_task_title_rejected() {
-    let (base, _handle) = start_test_server().await;
+    let (base, db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj_resp = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-004 项目"}))
-        .send().await.unwrap();
-    let proj: serde_json::Value = proj_resp.json().await.unwrap();
-    let project_id = proj["project_id"].as_str().unwrap();
-    let resp = client.post(format!("{base}/api/v1/projects/{project_id}/tasks"))
-        .json(&serde_json::json!({"title": ""}))
-        .send().await.unwrap();
+    let pid = new_project(&client, &base, "GT-004 项目").await;
+    let resp = client
+        .post(format!("{base}/api/v1/projects/{pid}/tasks"))
+        .json(&serde_json::json!({ "title": "" }))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status(), 400, "GT-004: 空任务标题应返回 400");
+    assert!(db.list_tasks(&pid, None, None).unwrap().is_empty(), "GT-004: 不得落库");
 }
 
-/// GT-005: 查询项目任务 — 返回正确任务。
+/// GT-005: 按项目查询 — 只返回本项目任务。
 #[tokio::test]
-async fn gt_005_list_project_tasks() {
-    let (base, _handle) = start_test_server().await;
+async fn gt_005_list_project_tasks_scoped_by_project() {
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-005"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "任务A"})).send().await.unwrap();
-    client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "任务B"})).send().await.unwrap();
-    let resp = client.get(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .send().await.unwrap();
+    let p1 = new_project(&client, &base, "项目一").await;
+    let p2 = new_project(&client, &base, "项目二").await;
+    new_task(&client, &base, &p1, "任务A").await;
+    new_task(&client, &base, &p1, "任务B").await;
+    new_task(&client, &base, &p2, "别的项目任务").await;
+
+    let resp = client
+        .get(format!("{base}/api/v1/projects/{p1}/tasks"))
+        .send()
+        .await
+        .unwrap();
     let tasks: Vec<serde_json::Value> = resp.json().await.unwrap();
-    assert_eq!(tasks.len(), 2, "GT-005: 应返回 2 个任务");
+    assert_eq!(tasks.len(), 2, "GT-005: 应只返回本项目的 2 个任务");
+    assert!(tasks.iter().all(|t| t["project_id"] == p1));
 }
 
-/// GT-006: 按状态筛选 — 返回匹配任务。
+/// GT-006: 按状态筛选 — 结果准确，非法筛选值被拒。
 #[tokio::test]
 async fn gt_006_filter_by_status() {
-    let (base, _handle) = start_test_server().await;
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-006"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "待办"})).send().await.unwrap();
-    let task_resp: serde_json::Value = client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "进行中"})).send().await.unwrap().json().await.unwrap();
-    let tid = task_resp["task_id"].as_str().unwrap();
-    client.patch(format!("{base}/api/v1/tasks/{tid}"))
-        .json(&serde_json::json!({"status": "IN_PROGRESS"})).send().await.unwrap();
-    let resp = client.get(format!("{base}/api/v1/projects/{pid}/tasks?status=TODO"))
-        .send().await.unwrap();
+    let pid = new_project(&client, &base, "GT-006").await;
+    new_task(&client, &base, &pid, "待办").await;
+    let doing = new_task(&client, &base, &pid, "进行中").await;
+    let tid = doing["task_id"].as_str().unwrap();
+    client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({ "status": "IN_PROGRESS" }))
+        .send()
+        .await
+        .unwrap();
+
+    let resp = client
+        .get(format!("{base}/api/v1/projects/{pid}/tasks?status=TODO"))
+        .send()
+        .await
+        .unwrap();
     let tasks: Vec<serde_json::Value> = resp.json().await.unwrap();
     assert_eq!(tasks.len(), 1, "GT-006: 筛选 TODO 应返回 1 个");
     assert_eq!(tasks[0]["title"], "待办");
+
+    let bad = client
+        .get(format!("{base}/api/v1/projects/{pid}/tasks?status=ARCHIVED"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400, "GT-006: 非法筛选值应返回 400");
 }
 
-/// GT-007: 修改任务 — 更新正确。
+/// GT-006b: 按标签筛选（BASE-04 §12 标签增量）。
+#[tokio::test]
+async fn gt_006b_filter_by_tag() {
+    let (base, _db) = start_test_server().await;
+    let client = reqwest::Client::new();
+    let pid = new_project(&client, &base, "GT-006b").await;
+    let t1 = new_task(&client, &base, &pid, "带标签").await;
+    let t2 = new_task(&client, &base, &pid, "无标签").await;
+    let tid1 = t1["task_id"].as_str().unwrap();
+    let tid2 = t2["task_id"].as_str().unwrap();
+
+    let patched = client
+        .patch(format!("{base}/api/v1/tasks/{tid1}"))
+        .json(&serde_json::json!({ "tags": ["#urgent", "ui", "urgent"] }))
+        .send()
+        .await
+        .unwrap();
+    let body: serde_json::Value = patched.json().await.unwrap();
+    assert_eq!(body["tags"], serde_json::json!(["ui", "urgent"]), "标签需去重、去 # 后排序");
+
+    let resp = client
+        .get(format!("{base}/api/v1/projects/{pid}/tasks?tag=urgent"))
+        .send()
+        .await
+        .unwrap();
+    let tasks: Vec<serde_json::Value> = resp.json().await.unwrap();
+    assert_eq!(tasks.len(), 1, "GT-006b: 标签筛选应只返回带该标签的任务");
+    assert_eq!(tasks[0]["task_id"], tid1);
+    assert_ne!(tasks[0]["task_id"], tid2);
+}
+
+/// GT-007: 修改任务 — 负责人／优先级／截止日期规则一致。
 #[tokio::test]
 async fn gt_007_update_task() {
-    let (base, _handle) = start_test_server().await;
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-007"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    let task: serde_json::Value = client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "原标题"})).send().await.unwrap().json().await.unwrap();
+    let pid = new_project(&client, &base, "GT-007").await;
+    let task = new_task(&client, &base, &pid, "原标题").await;
     let tid = task["task_id"].as_str().unwrap();
-    let resp = client.patch(format!("{base}/api/v1/tasks/{tid}"))
-        .json(&serde_json::json!({"title": "新标题"})).send().await.unwrap();
+
+    let resp = client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({
+            "title": "新标题",
+            "assignee": "张三",
+            "priority": "HIGH",
+            "due_date": "2020-01-05"
+        }))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status(), 200);
     let updated: serde_json::Value = resp.json().await.unwrap();
     assert_eq!(updated["title"], "新标题", "GT-007: 标题应更新");
+    assert_eq!(updated["assignee"], "张三", "GT-007: 负责人为可选文本");
+    assert_eq!(updated["priority"], "HIGH");
+    // 已确认决策：截止日期不强制晚于当前时间，过去日期允许。
+    assert_eq!(updated["due_date"], "2020-01-05", "GT-007: 过去截止日期应允许");
+
+    let bad = client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({ "due_date": "05/01/2020" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400, "GT-007: 非法截止日期形态应被拒");
 }
 
-/// GT-008: 修改任务状态 — 状态正确变化。
+/// GT-008: 状态迁移 — 合法迁移生效，非法输入明确错误。
 #[tokio::test]
-async fn gt_008_update_task_status() {
-    let (base, _handle) = start_test_server().await;
+async fn gt_008_change_task_status() {
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-008"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    let task: serde_json::Value = client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "状态测试"})).send().await.unwrap().json().await.unwrap();
+    let pid = new_project(&client, &base, "GT-008").await;
+    let task = new_task(&client, &base, &pid, "状态测试").await;
     let tid = task["task_id"].as_str().unwrap();
     assert_eq!(task["status"], "TODO");
-    let resp = client.patch(format!("{base}/api/v1/tasks/{tid}"))
-        .json(&serde_json::json!({"status": "IN_PROGRESS"})).send().await.unwrap();
+
+    let resp = client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({ "status": "IN_PROGRESS" }))
+        .send()
+        .await
+        .unwrap();
     let updated: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(updated["status"], "IN_PROGRESS", "GT-008: 状态应变为 IN_PROGRESS");
+    assert_eq!(updated["status"], "IN_PROGRESS", "GT-008: 合法迁移应生效");
+
+    let bad = client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({ "status": "DONEED" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400, "GT-008: 非法状态应返回 400");
+    let after: serde_json::Value = client
+        .get(format!("{base}/api/v1/tasks/{tid}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after["status"], "IN_PROGRESS", "GT-008: 非法输入不得改变状态");
 }
 
-/// GT-009: 完成任务 — 记录完成时间。
+/// GT-009: 完成记录时间；重新打开清除完成时间。
 #[tokio::test]
-async fn gt_009_complete_task_records_time() {
-    let (base, _handle) = start_test_server().await;
+async fn gt_009_complete_and_reopen_task() {
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-009"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    let task: serde_json::Value = client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "完成测试"})).send().await.unwrap().json().await.unwrap();
+    let pid = new_project(&client, &base, "GT-009").await;
+    let task = new_task(&client, &base, &pid, "完成测试").await;
     let tid = task["task_id"].as_str().unwrap();
     assert!(task["completed_at"].is_null(), "GT-009: 未完成时 completed_at 应为空");
-    let resp = client.patch(format!("{base}/api/v1/tasks/{tid}"))
-        .json(&serde_json::json!({"status": "DONE"})).send().await.unwrap();
-    let updated: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(updated["status"], "DONE");
-    assert!(updated["completed_at"].as_str().is_some(), "GT-009: 完成后应记录时间");
+
+    let done: serde_json::Value = client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({ "status": "DONE" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(done["status"], "DONE");
+    let completed = done["completed_at"].as_str().unwrap_or_default();
+    assert!(!completed.is_empty(), "GT-009: 完成后必须记录完成时间");
+
+    let reopened: serde_json::Value = client
+        .patch(format!("{base}/api/v1/tasks/{tid}"))
+        .json(&serde_json::json!({ "status": "TODO" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(reopened["completed_at"].is_null(), "GT-009: 重新打开必须清除完成时间");
 }
 
-/// GT-010: 查询不存在的任务 — 返回明确错误。
+/// GT-010: 不存在的任务 — 明确 NotFound，不返回成功空对象。
 #[tokio::test]
 async fn gt_010_get_nonexistent_task() {
-    let (base, _handle) = start_test_server().await;
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let resp = client.get(format!("{base}/api/v1/tasks/nonexistent-id"))
-        .send().await.unwrap();
+    let resp = client
+        .get(format!("{base}/api/v1/tasks/nonexistent-id"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status(), 404, "GT-010: 不存在的任务应返回 404");
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert!(body["error"].as_str().is_some(), "GT-010: 应带明确错误信息");
 }
 
-/// GT-011: 删除任务 — 符合删除策略。
+/// GT-011: 删除任务 — 逻辑删除，普通查询不可见且原数据保留。
 #[tokio::test]
-async fn gt_011_delete_task() {
-    let (base, _handle) = start_test_server().await;
+async fn gt_011_delete_task_is_logical() {
+    let (base, db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-011"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    let task: serde_json::Value = client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "待删除"})).send().await.unwrap().json().await.unwrap();
+    let pid = new_project(&client, &base, "GT-011").await;
+    let task = new_task(&client, &base, &pid, "待删除").await;
     let tid = task["task_id"].as_str().unwrap();
-    let resp = client.delete(format!("{base}/api/v1/tasks/{tid}")).send().await.unwrap();
+
+    let resp = client
+        .delete(format!("{base}/api/v1/tasks/{tid}"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status(), 204, "GT-011: 删除应返回 204");
-    // 验证确实删除
-    let get_resp = client.get(format!("{base}/api/v1/tasks/{tid}")).send().await.unwrap();
-    assert_eq!(get_resp.status(), 404);
+
+    let get_resp = client
+        .get(format!("{base}/api/v1/tasks/{tid}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(get_resp.status(), 404, "GT-011: 逻辑删除后普通查询不可见");
+    let list: Vec<serde_json::Value> = client
+        .get(format!("{base}/api/v1/projects/{pid}/tasks"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(list.is_empty(), "GT-011: 列表不得出现已删除任务");
+    // 原数据保留（不是物理 DELETE）。
+    assert!(db.task_row_exists(tid).unwrap(), "GT-011: 原始行必须仍在库中");
+    assert!(db
+        .get_task_including_deleted(tid)
+        .unwrap()
+        .deleted_at
+        .is_some());
 }
 
-/// GT-012: 删除非空项目 — 符合项目删除规则。
+/// GT-012: 删除非空项目 — 有有效任务时 reject；任务删空后成功。
 #[tokio::test]
 async fn gt_012_delete_nonempty_project_rejected() {
-    let (base, _handle) = start_test_server().await;
+    let (base, _db) = start_test_server().await;
     let client = reqwest::Client::new();
-    let proj: serde_json::Value = client.post(format!("{base}/api/v1/projects"))
-        .json(&serde_json::json!({"name": "GT-012"})).send().await.unwrap().json().await.unwrap();
-    let pid = proj["project_id"].as_str().unwrap();
-    client.post(format!("{base}/api/v1/projects/{pid}/tasks"))
-        .json(&serde_json::json!({"title": "阻止删除"})).send().await.unwrap();
-    let resp = client.delete(format!("{base}/api/v1/projects/{pid}")).send().await.unwrap();
-    assert_eq!(resp.status(), 409, "GT-012: 非空项目删除应返回 409");
+    let pid = new_project(&client, &base, "GT-012").await;
+    let task = new_task(&client, &base, &pid, "阻止删除").await;
+    let tid = task["task_id"].as_str().unwrap();
+
+    let resp = client
+        .delete(format!("{base}/api/v1/projects/{pid}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 409, "GT-012: 含有效任务的项目删除应返回 409");
+
+    // 逻辑删除的任务不计入「有效任务」，删完后项目可删除。
+    client
+        .delete(format!("{base}/api/v1/tasks/{tid}"))
+        .send()
+        .await
+        .unwrap();
+    let after = client
+        .delete(format!("{base}/api/v1/projects/{pid}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(after.status(), 204, "GT-012: 无有效任务时项目删除应成功");
 }

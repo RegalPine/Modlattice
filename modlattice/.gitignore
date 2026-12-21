@@ -5,3 +5,13 @@
 *.db-shm
 *.db-journal
 /docs/implementation/_raw/
+# Tauri 构建期生成物（tauri-build 产出的 schema/ACL 清单）
+/crates/modlattice-desktop/gen/
+# 前端构建产物（frontendDist 指向此目录；B11 §1 工作台）
+/apps/*/dist/
+# Playwright 运行产物（非交付物）
+/apps/*/test-results/
+/apps/*/playwright-report/
+# 前端依赖与工具缓存
+/apps/*/node_modules/
+/apps/*/.vite/

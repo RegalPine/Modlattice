@@ -1,0 +1,336 @@
+//! {{ project_name }} — 库入口（HTTP API + 领域 + 持久化）。
+//!
+//! 由 Modlattice Generation Engine 生成（Prototype: {{ prototype_id }} v{{ prototype_version }}）。
+//! 集成测试与二进制共用本模块，因此路由与 handler 必须是 `pub`（早期模板只有
+//! `src/main.rs`，导致 `tests/functional.rs` 无法引用 crate 而根本不能编译）。
+
+pub mod db;
+pub mod domain;
+
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    // 后续动词用 MethodRouter 的 `.patch()/.delete()` 方法，不从这里导入自由函数。
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use db::Database;
+
+/// 应用状态。
+pub struct AppState {
+    pub db: Arc<Database>,
+}
+
+/// 构建 API 路由（供 `main.rs` 与集成测试共用，避免两份路由定义漂移）。
+pub fn build_router(db: Database) -> Router {
+    build_router_with(Arc::new(db))
+}
+
+/// 用共享数据库句柄构建路由：验收测试需要同一库实例来做直接断言。
+pub fn build_router_with(db: Arc<Database>) -> Router {
+    let state = Arc::new(AppState { db });
+    Router::new()
+        .route("/api/v1/projects", post(create_project).get(list_projects))
+        .route(
+            "/api/v1/projects/{project_id}",
+            get(get_project).delete(delete_project),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/tasks",
+            post(create_task).get(list_tasks),
+        )
+        .route(
+            "/api/v1/tasks/{task_id}",
+            get(get_task).patch(update_task).delete(delete_task),
+        )
+        .with_state(state)
+}
+
+// ── 请求/响应类型 ──
+
+#[derive(Deserialize)]
+pub struct CreateProjectRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ProjectResponse {
+    pub project_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateTaskRequest {
+    pub title: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// 负责人：可选文本（已确认决策）。
+    #[serde(default)]
+    pub assignee: Option<String>,
+    /// 截止日期：可选，格式 YYYY-MM-DD，不强制晚于当前时间。
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateTaskRequest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub priority: Option<String>,
+    #[serde(default)]
+    pub assignee: Option<String>,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    /// 传入即整体替换标签集合；省略表示不改动。
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Serialize)]
+pub struct TaskResponse {
+    pub task_id: String,
+    pub project_id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: String,
+    pub priority: String,
+    pub assignee: Option<String>,
+    pub due_date: Option<String>,
+    pub tags: Vec<String>,
+    pub completed_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Deserialize)]
+pub struct ListTasksQuery {
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ErrorResponse {
+    pub error: String,
+}
+
+type ApiError = (StatusCode, Json<ErrorResponse>);
+
+fn error_json(msg: &str) -> Json<ErrorResponse> {
+    Json(ErrorResponse { error: msg.to_string() })
+}
+
+fn bad_request(msg: &str) -> ApiError {
+    (StatusCode::BAD_REQUEST, error_json(msg))
+}
+
+fn not_found(msg: &str) -> ApiError {
+    (StatusCode::NOT_FOUND, error_json(msg))
+}
+
+fn server_error(msg: &str) -> ApiError {
+    (StatusCode::INTERNAL_SERVER_ERROR, error_json(msg))
+}
+
+fn to_project_response(p: domain::project::Project) -> ProjectResponse {
+    ProjectResponse {
+        project_id: p.project_id,
+        name: p.name,
+        description: p.description,
+        created_at: p.created_at,
+    }
+}
+
+fn to_task_response(t: domain::task::Task) -> TaskResponse {
+    TaskResponse {
+        task_id: t.task_id,
+        project_id: t.project_id,
+        title: t.title,
+        description: t.description,
+        status: t.status,
+        priority: t.priority,
+        assignee: t.assignee,
+        due_date: t.due_date,
+        tags: t.tags,
+        completed_at: t.completed_at,
+        created_at: t.created_at,
+        updated_at: t.updated_at,
+    }
+}
+
+// ── Handlers ──
+
+pub async fn create_project(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<CreateProjectRequest>,
+) -> Result<(StatusCode, Json<ProjectResponse>), ApiError> {
+    if req.name.trim().is_empty() {
+        return Err(bad_request("项目名称不能为空"));
+    }
+    let project = state
+        .db
+        .create_project(&req.name, req.description.as_deref())
+        .map_err(|e| bad_request(&e))?;
+    Ok((StatusCode::CREATED, Json(to_project_response(project))))
+}
+
+pub async fn list_projects(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<ProjectResponse>>, ApiError> {
+    state
+        .db
+        .list_projects()
+        .map(|items| Json(items.into_iter().map(to_project_response).collect()))
+        .map_err(|e| server_error(&e))
+}
+
+pub async fn get_project(
+    State(state): State<Arc<AppState>>,
+    Path(project_id): Path<String>,
+) -> Result<Json<ProjectResponse>, ApiError> {
+    state
+        .db
+        .get_project(&project_id)
+        .map(|p| Json(to_project_response(p)))
+        .map_err(|_| not_found("项目不存在"))
+}
+
+/// GT-012：含有效任务的项目不可删除；逻辑删除的任务不计入有效任务。
+pub async fn delete_project(
+    State(state): State<Arc<AppState>>,
+    Path(project_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let active = state
+        .db
+        .count_active_tasks(&project_id)
+        .map_err(|e| server_error(&e))?;
+    if active > 0 {
+        return Err((
+            StatusCode::CONFLICT,
+            error_json("项目下仍有有效任务，无法删除"),
+        ));
+    }
+    state
+        .db
+        .delete_project(&project_id)
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(|_| not_found("项目不存在"))
+}
+
+pub async fn create_task(
+    State(state): State<Arc<AppState>>,
+    Path(project_id): Path<String>,
+    Json(req): Json<CreateTaskRequest>,
+) -> Result<(StatusCode, Json<TaskResponse>), ApiError> {
+    if req.title.trim().is_empty() {
+        return Err(bad_request("任务标题不能为空"));
+    }
+    if state.db.get_project(&project_id).is_err() {
+        return Err(not_found("项目不存在"));
+    }
+    let priority = req.priority.as_deref().unwrap_or("MEDIUM");
+    let task = state
+        .db
+        .create_task(
+            &project_id,
+            &req.title,
+            req.description.as_deref(),
+            priority,
+            req.assignee.as_deref(),
+            req.due_date.as_deref(),
+            req.tags.as_deref().unwrap_or(&[]),
+        )
+        .map_err(|e| bad_request(&e))?;
+    Ok((StatusCode::CREATED, Json(to_task_response(task))))
+}
+
+/// GT-005 / GT-006 + 标签筛选：只返回项目的有效任务。
+pub async fn list_tasks(
+    State(state): State<Arc<AppState>>,
+    Path(project_id): Path<String>,
+    Query(query): Query<ListTasksQuery>,
+) -> Result<Json<Vec<TaskResponse>>, ApiError> {
+    if let Some(status) = query.status.as_deref() {
+        if !domain::VALID_STATUSES.contains(&status) {
+            return Err(bad_request("无效状态筛选值"));
+        }
+    }
+    state
+        .db
+        .list_tasks(&project_id, query.status.as_deref(), query.tag.as_deref())
+        .map(|items| Json(items.into_iter().map(to_task_response).collect()))
+        .map_err(|e| server_error(&e))
+}
+
+pub async fn get_task(
+    State(state): State<Arc<AppState>>,
+    Path(task_id): Path<String>,
+) -> Result<Json<TaskResponse>, ApiError> {
+    state
+        .db
+        .get_task(&task_id)
+        .map(|t| Json(to_task_response(t)))
+        .map_err(|_| not_found("任务不存在"))
+}
+
+pub async fn update_task(
+    State(state): State<Arc<AppState>>,
+    Path(task_id): Path<String>,
+    Json(req): Json<UpdateTaskRequest>,
+) -> Result<Json<TaskResponse>, ApiError> {
+    if let Some(priority) = req.priority.as_deref() {
+        if !domain::VALID_PRIORITIES.contains(&priority) {
+            return Err(bad_request("无效优先级"));
+        }
+    }
+    let task = state
+        .db
+        .update_task(
+            &task_id,
+            req.title.as_deref(),
+            req.description.as_deref(),
+            req.status.as_deref(),
+            req.priority.as_deref(),
+            // 省略字段 = 不改动；显式传入（空串表示清空）= 覆盖。
+            req.assignee.as_ref().map(|v| Some(v.as_str())),
+            req.due_date.as_ref().map(|v| Some(v.as_str())),
+            req.tags.as_deref(),
+        )
+        .map_err(|e| {
+            if e == "任务不存在" {
+                not_found(&e)
+            } else {
+                bad_request(&e)
+            }
+        })?;
+    Ok(Json(to_task_response(task)))
+}
+
+/// GT-011：逻辑删除（返回 204，普通查询不可见，原数据保留）。
+pub async fn delete_task(
+    State(state): State<Arc<AppState>>,
+    Path(task_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .delete_task(&task_id)
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(|_| not_found("任务不存在"))
+}
