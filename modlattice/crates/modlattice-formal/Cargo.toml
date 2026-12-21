@@ -20,3 +20,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 jsonschema = { workspace = true }
 serde_yaml = { workspace = true }
+
+# FVP3-08：本轨道首个 criterion 同步基准（仅 dev，不入生产依赖面；
+# 不把 `cargo bench` 接入 check.sh 自动门禁，基准 diff 属 FV-P5）。
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "contract_validation"
+harness = false
