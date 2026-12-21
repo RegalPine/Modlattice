@@ -3,7 +3,7 @@
 //! Model Baseline 冻结与 Requirement Baseline 冻结都是**已发布的能力**（B04 §4）：
 //! 校验成员模型、COMMITTED 修订、摘要、重复项与跨资源访问，返回真实 BaselineId。
 //! REST 侧只把 HTTP 请求映射为一次同步能力调用，复用与 CLI／MCP 完全相同的
-//! [`CapabilityExecutionService`] 入口，绝不在此重述冻结规则（§6「不另造业务实现」）。
+//! [`modlattice_application::CapabilityExecutionService`] 入口，绝不在此重述冻结规则（§6「不另造业务实现」）。
 //! 未装配一律回 503。
 
 use axum::Json;

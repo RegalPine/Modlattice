@@ -60,11 +60,14 @@ impl TraceRepository for InMemoryTraces {
             .filter(|e| e.from_id == from_id && kind.is_none_or(|k| e.kind == k))
             .cloned()
             .collect();
+        // 内存假件未截断，本批过滤结果就是全量，可如实报总数。
+        let total = items.len() as u64;
         Ok(PageOf {
             items,
             offset: page.offset,
             limit: page.limit,
             has_more: false,
+            total: Some(total),
         })
     }
     fn edges_to(
@@ -79,11 +82,14 @@ impl TraceRepository for InMemoryTraces {
             .filter(|e| e.to_id == to_id && kind.is_none_or(|k| e.kind == k))
             .cloned()
             .collect();
+        // 内存假件未截断，本批过滤结果就是全量，可如实报总数。
+        let total = items.len() as u64;
         Ok(PageOf {
             items,
             offset: page.offset,
             limit: page.limit,
             has_more: false,
+            total: Some(total),
         })
     }
     fn unlink(&self, _edge: &TraceEdge) -> RepositoryResult<usize> {
@@ -106,11 +112,14 @@ impl TraceRepository for InMemoryTraces {
             })
             .cloned()
             .collect();
+        // 内存假件未截断，本批过滤结果就是全量，可如实报总数。
+        let total = items.len() as u64;
         Ok(PageOf {
             items,
             offset: page.offset,
             limit: page.limit,
             has_more: false,
+            total: Some(total),
         })
     }
     fn edges_to_with_status(
@@ -130,11 +139,14 @@ impl TraceRepository for InMemoryTraces {
             })
             .cloned()
             .collect();
+        // 内存假件未截断，本批过滤结果就是全量，可如实报总数。
+        let total = items.len() as u64;
         Ok(PageOf {
             items,
             offset: page.offset,
             limit: page.limit,
             has_more: false,
+            total: Some(total),
         })
     }
     fn invalidate_relationship(&self, _id: &str) -> RepositoryResult<usize> {

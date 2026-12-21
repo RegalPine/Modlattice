@@ -146,3 +146,73 @@ describe('paginationQuery', () => {
     });
   });
 });
+
+describe('读侧端点契约（B11 剩余 §1）', () => {
+  it('日志端点返回分页结构而不是裸数组', async () => {
+    fetchMock.mockResolvedValue(
+      fakeResponse(200, {
+        items: [{ timestamp: '2026-12-21T00:00:00Z', level: 'INFO', message: 'digest=abc' }],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_count: null,
+          total_pages: null,
+          has_next: true,
+          has_prev: false,
+        },
+      }),
+    );
+    const client = new ApiClient('http://host.test');
+    const page = await client.getExecutionLogs('e-1');
+
+    expect(page.items[0]?.message).toBe('digest=abc');
+    // 总数未知得保持未知：后端未 COUNT 时前端不得把它读成 0。
+    expect(page.pagination.total_count).toBeNull();
+    expect(page.pagination.total_pages).toBeNull();
+    expect(page.pagination.has_next).toBe(true);
+    expect(lastCall().url).toContain('/api/v1/executions/e-1/logs');
+  });
+
+  it('原型列表不构造 platform 参数（后端对它会显式拒 400）', async () => {
+    fetchMock.mockResolvedValue(
+      fakeResponse(200, {
+        items: [],
+        pagination: {
+          page: 1,
+          page_size: 20,
+          total_count: 0,
+          total_pages: 0,
+          has_next: false,
+          has_prev: false,
+        },
+      }),
+    );
+    const client = new ApiClient('http://host.test');
+    await client.listPrototypes({ page: 1 });
+
+    expect(lastCall().url).not.toContain('platform');
+  });
+
+  it('生成详情解包 { data }', async () => {
+    fetchMock.mockResolvedValue(
+      fakeResponse(200, {
+        data: {
+          id: 'g-1',
+          project_id: 'p-1',
+          status: 'SUCCEEDED',
+          created_at: '2026-12-21T00:00:00Z',
+          plan_hash: 'sha256:1',
+          written_paths: ['src/main.rs'],
+          skipped_paths: [],
+          errors: [],
+          journal_ref: 'journal/g-1.jsonl',
+        },
+      }),
+    );
+    const client = new ApiClient('http://host.test');
+    const detail = await client.getGeneration('g-1');
+
+    expect(detail.written_paths).toEqual(['src/main.rs']);
+    expect(lastCall().url).toBe('http://host.test/api/v1/generations/g-1');
+  });
+});

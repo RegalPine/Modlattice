@@ -17,15 +17,17 @@
 //! 以及把「键已被占用」表达成可诊断的 `AlreadyExists`，而不是 SQL 约束串。
 
 use modlattice_capability::{ExecutionFinalization, ExecutionStatus, HandlerId};
-use modlattice_kernel::{ActorType, ContentDigest, CorrelationId, ExecutionId, Timestamp};
+use modlattice_kernel::{
+    ActorType, ContentDigest, CorrelationId, ExecutionId, TenantId, Timestamp,
+};
 use modlattice_repository::{
-    AssetKind, ConflictKind, EvidenceRecord, EvidenceRepository, ExecutionRecord,
+    AssetKind, ConflictKind, EvidenceRecord, EvidenceRepository, ExecutionFilter, ExecutionRecord,
     ExecutionRepository, ExecutionType, Page, PageOf, RepositoryError, RepositoryResult,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::store::{
-    SqliteStore, detached_model_id, is_unique_violation, map_sql, read_actor_id,
+    SqliteStore, count_rows, detached_model_id, is_unique_violation, map_sql, read_actor_id,
     read_correlation_id, read_execution_id, read_optional_timestamp, read_project_id,
     read_timestamp, read_workspace_id, stamp, window, window_bounds,
 };
@@ -34,7 +36,23 @@ use crate::store::{
 const EXECUTION_COLUMNS: &str = "execution_id, capability_id, capability_version, actor_id, \
     actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, status, \
     error_code, input_digest, output_digest, idempotency_key, trace_context, \
-    execution_type, parent_execution_id, handler_id";
+    execution_type, parent_execution_id, handler_id, tenant_id";
+
+/// 租户归属列的可信读取：空串（NULL）读作「0015 之前落库的无主遗留行」；
+/// 非空但不合租户形状的列属于库内数据不可信，fail-closed 为完整性错误，
+/// 不得当成无租户（那会把一条真实归属的行降级成「谁都能读」的遗留行）。
+fn read_tenant(identity: &str, text: Option<&str>) -> RepositoryResult<Option<TenantId>> {
+    let Some(raw) = text else {
+        return Ok(None);
+    };
+    TenantId::parse(raw).map(Some).ok_or_else(|| {
+        RepositoryError::integrity(
+            AssetKind::Execution,
+            identity.to_string(),
+            format!("executions.tenant_id=\"{raw}\" 不符合租户形状，无法判定归属"),
+        )
+    })
+}
 
 /// 把一行执行记录读成 `ExecutionRecord`（列值不可解析即数据不可信）。
 fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
@@ -102,6 +120,7 @@ fn map_execution(cells: &[String]) -> RepositoryResult<ExecutionRecord> {
             )?)
         },
         handler_id: none_if_empty(&cells[18]),
+        tenant_id: read_tenant(identity, none_if_empty(&cells[19]).as_deref())?,
     })
 }
 
@@ -181,8 +200,8 @@ impl ExecutionRepository for SqliteStore {
                 "INSERT INTO executions(execution_id, capability_id, capability_version, actor_id, \
                     actor_type, workspace_id, project_id, correlation_id, started_at, completed_at, \
                     status, error_code, input_digest, output_digest, idempotency_key, trace_context, \
-                    execution_type, parent_execution_id, handler_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                    execution_type, parent_execution_id, handler_id, tenant_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                 params![
                     record.execution_id.to_text(),
                     record.capability_id,
@@ -203,6 +222,7 @@ impl ExecutionRepository for SqliteStore {
                     record.execution_type.as_str(),
                     record.parent_execution_id.map(|id| id.to_text()),
                     record.handler_id,
+                    record.tenant_id.as_ref().map(|tenant| tenant.as_str()),
                 ],
             )
             .map_err(|error| {
@@ -593,6 +613,136 @@ impl ExecutionRepository for SqliteStore {
         )?;
         page_of(rows, page)
     }
+
+    fn list(
+        &self,
+        filter: &ExecutionFilter,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        query_executions(&guard, filter, page, None)
+    }
+
+    fn get_scoped(
+        &self,
+        tenant: &TenantId,
+        execution_id: ExecutionId,
+    ) -> RepositoryResult<Option<ExecutionRecord>> {
+        let guard = self.conn()?;
+        // 归属与身份在同一条语句里判定：不把别人的行先读进进程再筛。
+        let cells = window(
+            &guard,
+            &format!(
+                "SELECT {EXECUTION_COLUMNS} FROM executions \
+                 WHERE execution_id = ?1 AND tenant_id = ?2"
+            ),
+            &[&execution_id.to_text(), &tenant.as_str()],
+        )?;
+        cells.first().map(|row| map_execution(row)).transpose()
+    }
+
+    fn list_scoped(
+        &self,
+        tenant: &TenantId,
+        filter: &ExecutionFilter,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+        let guard = self.conn()?;
+        query_executions(&guard, filter, page, Some(tenant))
+    }
+}
+
+/// `list`／`list_scoped` 的共用查询体：租户作用域在这里下推成 SQL 条件。
+///
+/// 独立成函数是为了让「是否施加作用域」只剩一个判定点：`Some(tenant)` 时
+/// `tenant_id = ?1` 恒为首个条件，不存在忘记拼接的分支。
+fn query_executions(
+    conn: &Connection,
+    filter: &ExecutionFilter,
+    page: Page,
+    tenant: Option<&TenantId>,
+) -> RepositoryResult<PageOf<ExecutionRecord>> {
+    // 两个作用域开关同时打开时无法确定唯一意图，fail-closed 而不是默默取交集。
+    if filter.status.is_some() && filter.unfinished_only {
+        return Err(RepositoryError::integrity(
+            AssetKind::Execution,
+            "executions.list",
+            "status 与 unfinished_only 互斥，同时给出时拒绝推断调用方意图".to_string(),
+        ));
+    }
+    let (limit, offset) = window_bounds(page);
+    // 约束全部下推 SQL：单库无 RLS 兜底，取全量再内存筛等于把作用域交给调用方自觉。
+    let mut clauses: Vec<String> = Vec::new();
+    let mut owned: Vec<String> = Vec::new();
+    let mut next = 1usize;
+    // 租户作用域永远是首个条件（遗留 NULL 行因此自然不匹配任何租户）。
+    if let Some(tenant) = tenant {
+        clauses.push(format!("tenant_id = ?{next}"));
+        owned.push(tenant.as_str().to_string());
+        next += 1;
+    }
+    if let Some(capability) = filter.capability_id.as_ref() {
+        clauses.push(format!("capability_id = ?{next}"));
+        owned.push(capability.clone());
+        next += 1;
+    }
+    if let Some(status) = filter.status {
+        clauses.push(format!("status = ?{next}"));
+        owned.push(status.as_str().to_string());
+        next += 1;
+    }
+    if let Some(workspace) = filter.workspace_id.as_ref() {
+        clauses.push(format!("workspace_id = ?{next}"));
+        owned.push(workspace.to_text());
+        next += 1;
+    }
+    if let Some(project) = filter.project_id.as_ref() {
+        clauses.push(format!("project_id = ?{next}"));
+        owned.push(project.to_text());
+        next += 1;
+    }
+    if filter.unfinished_only {
+        // 终态集合仍由词表判定，不在 SQL 里硬编码状态串（同 `list_unfinished`）。
+        let terminal: Vec<String> = ExecutionStatus::ALL
+            .iter()
+            .copied()
+            .filter(|status| status.is_terminal())
+            .map(|status| status.as_str().to_string())
+            .collect();
+        let placeholders: Vec<String> = (0..terminal.len())
+            .map(|i| format!("?{}", next + i))
+            .collect();
+        clauses.push(format!("status NOT IN ({})", placeholders.join(", ")));
+        next += terminal.len();
+        owned.extend(terminal);
+    }
+    let mut args: Vec<&dyn rusqlite::ToSql> = owned
+        .iter()
+        .map(|value| value as &dyn rusqlite::ToSql)
+        .collect();
+    args.push(&limit);
+    args.push(&offset);
+    let scope = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", clauses.join(" AND "))
+    };
+    // 总数在同一组绑定参数上数出来（不用 offset + len 推算页码）。
+    let total = count_rows(
+        conn,
+        &format!("SELECT COUNT(*) FROM executions{scope}"),
+        &args[..args.len() - 2],
+    )?;
+    let rows = window(
+        conn,
+        &format!(
+            "SELECT {EXECUTION_COLUMNS} FROM executions{scope} \
+                 ORDER BY started_at DESC, execution_id ASC LIMIT ?{next} OFFSET ?{}",
+            next + 1
+        ),
+        &args,
+    )?;
+    page_of(rows, page).map(|page| page.with_total(total))
 }
 
 fn state_conflict() -> RepositoryError {

@@ -34,11 +34,13 @@ use modlattice_capability::{
     CapabilityResult, CapabilityStatus, CapabilityVersion, EvidenceLedger, ExecutionJournal,
     HandlerResolver, PermissionCheckPort, PolicyGate,
 };
+use modlattice_kernel::TenantId;
 use modlattice_repository::{
-    BaselineRepository, CapabilityRegistryRepository, ContentStore, DispatchRepository,
-    EvidenceRepository, ExecutionRepository, GenerationRepository, MappingRepository,
-    ModelRepository, ProjectBaselineRepository, ProjectRepository, PrototypeRegistryRepository,
-    RepositoryResult, SchemaRepository, TraceRepository,
+    ApprovalRepository, BaselineRepository, CapabilityRegistryRepository, ContentStore,
+    DispatchRepository, EvidenceRepository, ExecutionRepository, GenerationRepository,
+    MappingRepository, ModelRepository, ProjectBaselineRepository, ProjectRepository,
+    PrototypeRegistryRepository, RepositoryResult, SchemaRepository, TraceRepository,
+    ValidationResultRepository, WorkspaceRepository,
 };
 use modlattice_security::AuthorizationService;
 use modlattice_storage_sqlite::SqliteStore;
@@ -63,6 +65,12 @@ pub struct RepositorySet {
     baselines: Arc<BaselineService>,
     requirement_store: Arc<RequirementStore>,
     requirement_baselines: Arc<RequirementBaselineService>,
+    /// 宿主租户权威（§十一 A3）：只能由宿主在装配时显式声明，不来自任何协议输入。
+    ///
+    /// 用途是给**同步执行路径**补写 `executions.tenant_id`（见
+    /// [`SqliteExecutionJournal::with_tenant_authority`]）。`None` = 宿主未声明租户归属，
+    /// 此时新写入的执行行按无主遗留处理（作用域读不可见），绝不猜一个。
+    tenant_authority: Option<TenantId>,
 }
 
 impl RepositorySet {
@@ -95,7 +103,24 @@ impl RepositorySet {
             baselines,
             requirement_store,
             requirement_baselines,
+            tenant_authority: None,
         }
+    }
+
+    /// 声明宿主自身的租户权威（单租户宿主如 Local Edition 使用）。
+    ///
+    /// 与 [`Self::open_local`] 分开而不做成参数：多数调用点（测试、CLI）只关心读回
+    /// 自己的资产，不需要参与执行归属判定；默认无权威是更安全的形状。
+    #[must_use]
+    pub fn with_tenant_authority(mut self, tenant: TenantId) -> Self {
+        self.tenant_authority = Some(tenant);
+        self
+    }
+
+    /// 取宿主租户权威（未声明为 `None`）。
+    #[must_use]
+    pub fn tenant_authority(&self) -> Option<&TenantId> {
+        self.tenant_authority.as_ref()
     }
 
     /// 底层 SQLite 句柄（按表核对证据／重启回读用例需要）。
@@ -158,6 +183,46 @@ impl RepositorySet {
         Arc::clone(&self.store) as Arc<dyn ContentStore>
     }
 
+    /// 模型仓储端口（B11 剩余 §1：列表／详情读侧的真实来源）。
+    #[must_use]
+    pub fn models(&self) -> Arc<dyn ModelRepository> {
+        Arc::clone(&self.store) as Arc<dyn ModelRepository>
+    }
+
+    /// Schema 仓储端口（B11 剩余 §1：类型契约列表／详情的真实来源）。
+    #[must_use]
+    pub fn schemas(&self) -> Arc<dyn SchemaRepository> {
+        Arc::clone(&self.store) as Arc<dyn SchemaRepository>
+    }
+
+    /// Evidence 端口（B11 剩余 §1：执行日志端点只投影真实登记的证据条目，
+    /// 不合成日志行）。
+    #[must_use]
+    pub fn evidences(&self) -> Arc<dyn EvidenceRepository> {
+        Arc::clone(&self.store) as Arc<dyn EvidenceRepository>
+    }
+
+    /// 审批端口（B10 作废后 SQLite 单库承接 `approvals` 表；B11 剩余 §1 的
+    /// approvals 端点唯一数据源）。
+    #[must_use]
+    pub fn approvals(&self) -> Arc<dyn ApprovalRepository> {
+        Arc::clone(&self.store) as Arc<dyn ApprovalRepository>
+    }
+
+    /// 工作区端口（B11 剩余 §1：项目详情的根目录来自真实 `workspaces` 行，
+    /// 无记录时报「未知」而非填占位路径）。
+    #[must_use]
+    pub fn workspaces(&self) -> Arc<dyn WorkspaceRepository> {
+        Arc::clone(&self.store) as Arc<dyn WorkspaceRepository>
+    }
+
+    /// 验证结果端口（B11 剩余 §1：模型详情的 `validation_status` 唯一真实来源，
+    /// 不以固定 PASSED 冒充）。
+    #[must_use]
+    pub fn validations(&self) -> Arc<dyn ValidationResultRepository> {
+        Arc::clone(&self.store) as Arc<dyn ValidationResultRepository>
+    }
+
     /// 模型资产用例（Schema 固定 + 修订写入 + 回读）：全平台唯一的资产写入入口。
     #[must_use]
     pub fn assets(&self) -> &Arc<ModelAssetService> {
@@ -215,7 +280,13 @@ impl CoreRuntime {
         authorizer: Arc<dyn PermissionCheckPort>,
     ) -> CapabilityResult<Self> {
         let registry = persistent_registry(repositories.registry_repo());
-        let journal = Arc::new(SqliteExecutionJournal::new(repositories.execution_repo()));
+        // 同步执行记账带上宿主租户权威（§十一 A3）：SQLite 单库无 RLS 兜底，
+        // 无归属的行无法经协议层读回，因此归属必须在写入侧就确定。
+        let mut journal = SqliteExecutionJournal::new(repositories.execution_repo());
+        if let Some(tenant) = repositories.tenant_authority().cloned() {
+            journal = journal.with_tenant_authority(tenant);
+        }
+        let journal = Arc::new(journal);
         let ledger = Arc::new(SqliteEvidenceLedger::new(repositories.evidence_repo()));
         let coordinator = ExecutionCoordinator::builder(
             registry,
@@ -330,6 +401,54 @@ impl CoreRuntime {
     #[must_use]
     pub fn project_baselines(&self) -> Arc<dyn ProjectBaselineRepository> {
         self.repositories.project_baselines()
+    }
+
+    /// 执行记录端口（B11 剩余 §1：宿主读侧列表／详情的真实来源）。
+    #[must_use]
+    pub fn executions(&self) -> Arc<dyn ExecutionRepository> {
+        self.repositories.executions()
+    }
+
+    /// 受控内容存储端口（B11 剩余 §1：执行日志正文按摘要回读）。
+    #[must_use]
+    pub fn content(&self) -> Arc<dyn ContentStore> {
+        self.repositories.content()
+    }
+
+    /// 模型仓储端口（B11 剩余 §1）。
+    #[must_use]
+    pub fn models(&self) -> Arc<dyn ModelRepository> {
+        self.repositories.models()
+    }
+
+    /// Schema 仓储端口（B11 剩余 §1）。
+    #[must_use]
+    pub fn schemas(&self) -> Arc<dyn SchemaRepository> {
+        self.repositories.schemas()
+    }
+
+    /// Evidence 端口（B11 剩余 §1）。
+    #[must_use]
+    pub fn evidences(&self) -> Arc<dyn EvidenceRepository> {
+        self.repositories.evidences()
+    }
+
+    /// 审批端口（B11 剩余 §1：approvals 端点的真实数据源）。
+    #[must_use]
+    pub fn approvals(&self) -> Arc<dyn ApprovalRepository> {
+        self.repositories.approvals()
+    }
+
+    /// 工作区端口（B11 剩余 §1：项目详情根目录的真实数据源）。
+    #[must_use]
+    pub fn workspaces(&self) -> Arc<dyn WorkspaceRepository> {
+        self.repositories.workspaces()
+    }
+
+    /// 验证结果端口（B11 剩余 §1：模型验证状态的真实数据源）。
+    #[must_use]
+    pub fn validations(&self) -> Arc<dyn ValidationResultRepository> {
+        self.repositories.validations()
     }
 
     /// 模型资产用例（供宿主直接驱动资产写入与回读）。

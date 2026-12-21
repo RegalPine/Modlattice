@@ -10,6 +10,7 @@
 //! - Capability Adapter：Controller → Capability Executor 调用桥接。
 //! - 统一错误响应：HTTP 状态码 + 17 码错误码 + 上下文。
 //! - 分页/过滤/排序统一约定。
+//! - [`typed_query::TypedQuery`]：查询参数解析失败也走统一 `ErrorResponse` 体。
 //!
 //! ## 非职责
 //!
@@ -21,6 +22,7 @@ pub mod controllers;
 pub mod error_handler;
 pub mod pagination;
 pub mod routes;
+pub mod typed_query;
 
 /// 稳定 crate 标识。
 pub const CRATE_NAME: &str = "modlattice-rest";

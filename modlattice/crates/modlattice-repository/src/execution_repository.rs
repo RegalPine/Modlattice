@@ -23,7 +23,7 @@
 
 use modlattice_capability::{ExecutionFinalization, ExecutionStatus};
 use modlattice_kernel::{
-    ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, Timestamp,
+    ActorId, ActorType, ContentDigest, CorrelationId, ExecutionId, ProjectId, TenantId, Timestamp,
     WorkspaceId,
 };
 use modlattice_model::{ModelId, RevisionId};
@@ -52,6 +52,14 @@ pub struct ExecutionRecord {
     pub workspace_id: WorkspaceId,
     /// 所属项目（可空）。
     pub project_id: Option<ProjectId>,
+    /// 归属租户（§十一 A3）。
+    ///
+    /// `None` 只有一种合法来源：`0015_tenant_scope` 之前落库的历史行。存储已收敛为
+    /// SQLite 单库、数据库层 RLS 兜底随 B10 作废移除（计划 §一 明确接受的缺口），
+    /// 租户归属是跨租户隔离的唯一防线，因此这类「无主遗留行」在作用域读里一律**不可见**
+    /// ——不猜归属、不因「本机只有一个租户」而放行。新受理必须写真实租户
+    /// （`AcceptCommand::tenant_id` 权威，顺带闭合 B03 §6 的「租户未落库」遗留）。
+    pub tenant_id: Option<TenantId>,
     /// 跨操作关联标识。
     pub correlation_id: CorrelationId,
     /// 受理时间。
@@ -169,6 +177,60 @@ pub trait ExecutionRepository: Send + Sync {
         exec_type: ExecutionType,
         page: Page,
     ) -> RepositoryResult<PageOf<ExecutionRecord>>;
+
+    /// 条件分页列表（B11 剩余 §1：`GET /executions` 的真实读侧）。
+    ///
+    /// 约束必须下推到 SQL：存储已收敛为 SQLite 单库、数据库层 RLS 兜底随 B10
+    /// 作废移除，这里不取全量再在内存里筛（那等于把作用域交给调用方自觉）。
+    /// 降序按 `started_at`（同值按 `execution_id`）以保证分页稳定可复现。
+    fn list(
+        &self,
+        filter: &ExecutionFilter,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>>;
+
+    /// **租户作用域**读取单条执行（§十一 A3：协议读侧的唯一入口）。
+    ///
+    /// 与 [`Self::get`] 的区别不是便利，而是信任边界：`get` 属控制面／恢复路径
+    /// （启动恢复、Worker 领取、审计）可按身份直读；协议层代表某个租户发起的读取
+    /// 一律走本方法，归属不符必须返回 `None`（不是 `Conflict`）——跨租户读取
+    /// 不得泄露「该身份是否存在」。
+    ///
+    /// `tenant_id` 为 NULL 的遗留行对任何租户都不可见（见 [`ExecutionRecord::tenant_id`]）。
+    fn get_scoped(
+        &self,
+        tenant: &TenantId,
+        execution_id: ExecutionId,
+    ) -> RepositoryResult<Option<ExecutionRecord>>;
+
+    /// **租户作用域**条件分页列表（§十一 A3）：作用域必须下推到 SQL。
+    ///
+    /// 不得「取全量再在内存里筛」：单库下 executions 会跨租户增长，后置筛既让
+    /// 分页总数失真，也让一次越权读取先进了进程内存。
+    fn list_scoped(
+        &self,
+        tenant: &TenantId,
+        filter: &ExecutionFilter,
+        page: Page,
+    ) -> RepositoryResult<PageOf<ExecutionRecord>>;
+}
+
+/// [`ExecutionRepository::list`] 的中立过滤条件（全 `None` = 无约束）。
+///
+/// 只提供已被真实用例验证过的等值维度；不提供按文本模糊匹配、不按创建人筛，
+/// 避免把未审计的作用域语义泄露给协议层。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecutionFilter {
+    /// 能力标识精确匹配。
+    pub capability_id: Option<String>,
+    /// 状态精确匹配（十一态词表，不接字符串弱类型）。
+    pub status: Option<ExecutionStatus>,
+    /// 工作区精确匹配（宿主有作用域时必须给）。
+    pub workspace_id: Option<WorkspaceId>,
+    /// 项目精确匹配。
+    pub project_id: Option<ProjectId>,
+    /// 仅返回未进入终态的执行（与 `status` 互斥；同时给出时实现按冲突拒绝）。
+    pub unfinished_only: bool,
 }
 
 /// 执行证据记录（MLT-IMPL-08 §10 字段表，七项 + 登记主体）。
@@ -282,6 +344,23 @@ mod tests {
             Ok(None)
         }
 
+        fn get_scoped(
+            &self,
+            _tenant: &TenantId,
+            _execution_id: ExecutionId,
+        ) -> RepositoryResult<Option<ExecutionRecord>> {
+            Ok(None)
+        }
+
+        fn list_scoped(
+            &self,
+            _tenant: &TenantId,
+            _filter: &ExecutionFilter,
+            page: Page,
+        ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+            Ok(PageOf::empty(page))
+        }
+
         fn list_by_correlation(
             &self,
             _correlation_id: CorrelationId,
@@ -313,6 +392,14 @@ mod tests {
         fn list_by_type(
             &self,
             _exec_type: ExecutionType,
+            page: Page,
+        ) -> RepositoryResult<PageOf<ExecutionRecord>> {
+            Ok(PageOf::empty(page))
+        }
+
+        fn list(
+            &self,
+            _filter: &ExecutionFilter,
             page: Page,
         ) -> RepositoryResult<PageOf<ExecutionRecord>> {
             Ok(PageOf::empty(page))
@@ -357,6 +444,7 @@ mod tests {
             actor_type: ActorType::System,
             workspace_id: WorkspaceId::new(EntityId::now_v7()),
             project_id: None,
+            tenant_id: None,
             correlation_id: CorrelationId::new(EntityId::now_v7()),
             started_at: Timestamp::now_utc(),
             completed_at: None,

@@ -375,6 +375,9 @@ impl Fixture {
                 execution_type: modlattice_repository::ExecutionType::Generation,
                 parent_execution_id: None,
                 handler_id: None,
+                // 本用例只验控制面恢复视图（不经协议层作用域读），所以留无主归属：
+                // 它同时是 0015 前遗留行的形状，而控制读路径不依赖租户列。
+                tenant_id: None,
             },
         )
         .expect("非终态执行记录必须可写入");

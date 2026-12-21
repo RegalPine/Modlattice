@@ -1509,3 +1509,117 @@ fn traceability_crate_depends_only_on_kernel_and_repository() {
         );
     }
 }
+
+/// 禁令 13（§十一 A3）：协议可见的执行读路径只能走 `*_scoped` 端口。
+///
+/// 为什么需要扫源码而不是只靠行为用例：`get_scoped`／`list_scoped` 存在并不等于
+/// 协议层在用它。真正的风险是将来有人在 REST/MCP 处理里图省事补一句
+/// `executions.get(id)`——那时越权只是 SQL 里少了一个 `WHERE`，而所有既有行为
+/// 用例仍然是绿的。把「不得引用」写成门禁，旁路才会在评审阶段就红。
+///
+/// 控制面例外（按身份直读属既定设计，见 `ExecutionRepository::get_scoped` 文档注释）：
+/// - `runtime/src/dispatch.rs`：启动恢复、Worker 领取、取消落库；
+/// - `runtime/src/capability/execution_coordinator.rs`：幂等探针与既有行核对。
+///
+/// 这两处的跨租户面由 `storage-sqlite/tests/tenant_scope_gate.rs` 如实钉住并回写
+/// RISK-LEDGER，而不是假装它们不存在。
+#[test]
+fn protocol_read_paths_use_scoped_execution_ports() {
+    // 无租户参数的执行读端口（名字唯一，不会与其他类型的方法重名）。
+    const UNSCOPED_LISTERS: [&str; 6] = [
+        "list_unfinished",
+        "list_by_correlation",
+        "list_by_capability",
+        "list_by_type",
+        "list_children",
+        "find_by_idempotency_key",
+    ];
+    // 按身份直读：名字太通用，因此只认「带调用括号的接收者形状」。
+    const UNSCOPED_READS: [&str; 4] = [
+        "executions.get(",
+        "executions.list(",
+        "ExecutionRepository::get(",
+        "ExecutionRepository::list(",
+    ];
+    // 协议入口与宿主：一律不得出现无作用域执行读（它们应只调中立端口）。
+    for crate_name in [
+        "modlattice-rest",
+        "modlattice-mcp",
+        "modlattice-cli",
+        "modlattice-local",
+        "modlattice-server",
+        "modlattice-desktop",
+    ] {
+        let dir = workspace_root().join("crates").join(crate_name);
+        let src = dir.join("src");
+        for (path, text) in sources(&dir) {
+            if !path.starts_with(&src) || path.ends_with("architecture.rs") {
+                continue;
+            }
+            let code = strip_comments(&text);
+            for needle in UNSCOPED_LISTERS.into_iter().chain(UNSCOPED_READS) {
+                assert!(
+                    !code.contains(needle),
+                    "{} 出现无作用域执行读 `{needle}`（禁令 13：协议侧只能走 *_scoped）",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    // 装配层：允许上面两个控制面文件，其余（含 queries.rs 这一协议读侧实现）不得出现。
+    let allowed = ["dispatch.rs", "execution_coordinator.rs"];
+    let runtime_dir = workspace_root().join("crates").join("modlattice-runtime");
+    let runtime_src = runtime_dir.join("src");
+    let mut allowlist_hits = 0usize;
+    for (path, text) in sources(&runtime_dir) {
+        if !path.starts_with(&runtime_src) || path.ends_with("architecture.rs") {
+            continue;
+        }
+        let in_allowed = path
+            .file_name()
+            .is_some_and(|name| allowed.contains(&name.to_string_lossy().as_ref()));
+        let code = strip_comments(&text);
+        for needle in UNSCOPED_LISTERS.into_iter().chain(UNSCOPED_READS) {
+            if code.contains(needle) {
+                assert!(
+                    in_allowed,
+                    "{} 在控制面白名单外引用了无作用域执行读 `{needle}`（禁令 13）",
+                    path.display()
+                );
+                allowlist_hits += 1;
+            }
+        }
+    }
+    // 白名单不得退化为空转：本门禁至少要看清一处控制面直读，否则它什么也没锁。
+    assert!(
+        allowlist_hits > 0,
+        "控制面白名单里一处无作用域执行读都没找到，说明扫描已失效"
+    );
+
+    // 正控：一段真实调用必须被判出，一句注释不得被误判为旁路。
+    let code_sample =
+        "// 历史上这里曾用 executions.get(id) 取回详情\nlet row = self.executions.get(id)?;\n";
+    assert!(
+        strip_comments(code_sample).contains("executions.get("),
+        "禁令 13 的扫描失效：真实调用点没被判出"
+    );
+    assert!(
+        !strip_comments("/// 说明：协议侧不得走 executions.get(id)\n").contains("executions.get("),
+        "禁令 13 把注释里的散文当成了调用点"
+    );
+}
+
+/// 剔除行注释后的源码文本：禁令 13 只判**调用点**，不判措辞。
+///
+/// 只处理 `//` 行注释（与本仓现有扫描一致）；不展开宏、不解析块注释——门禁
+/// 的目的是挡住新写的旁路调用，不是做一个完整的 Rust 词法器。
+fn strip_comments(text: &str) -> String {
+    text.lines()
+        .map(|line| match line.find("//") {
+            Some(index) => &line[..index],
+            None => line,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}

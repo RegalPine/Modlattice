@@ -26,8 +26,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::store::{
-    SqliteStore, detached_model_id, is_unique_violation, map_sql, read_model_id, read_revision_id,
-    read_schema_id, read_timestamp, read_validation_id, stamp, window, window_bounds,
+    SqliteStore, count_rows, detached_model_id, is_unique_violation, map_sql, read_model_id,
+    read_revision_id, read_schema_id, read_timestamp, read_validation_id, stamp, window,
+    window_bounds,
 };
 
 /// 规范化摘要文本（键序无关，故同一语义定义永远得到同一值）。
@@ -206,6 +207,12 @@ impl SchemaRepository for SqliteStore {
              LIMIT ?2 OFFSET ?3",
             &[&model_type.to_string(), &limit, &offset],
         )?;
+        // 同一 model_type 作用域上数出真实总数（不用 offset + len 推算页码）。
+        let total = count_rows(
+            &guard,
+            "SELECT COUNT(*) FROM schemas WHERE model_type = ?1",
+            &[&model_type.to_string() as &dyn rusqlite::ToSql],
+        )?;
         let mut items = Vec::with_capacity(rows.len());
         for cells in rows {
             let identity = format!("{}@{}", cells[0], cells[1]);
@@ -222,7 +229,7 @@ impl SchemaRepository for SqliteStore {
                 )?,
             });
         }
-        Ok(PageOf::from_window(items, page))
+        Ok(PageOf::from_window(items, page).with_total(total))
     }
 
     fn status_of(

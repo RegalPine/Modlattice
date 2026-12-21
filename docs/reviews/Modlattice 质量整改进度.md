@@ -2,11 +2,48 @@
 
 ## 完整 P0 现行实施进度
 
+### 现行状态（2026-12-21 对齐，B12-0 治理项）
+
+下方「历史下文的规范整改与阶段报告保留当时事实」的两段写于 B02 期间，其中
+**「B03～B12 仍待实施」与「PG 17 连库／TLS／池耗尽…尚未全验收」两句已被后续交付与存储裁决推翻**，
+现行事实以本小节与 `docs/adr/RISK-LEDGER.md` §现行实施事实为准：
+
+- **批次完成度**：B01～B09 已交付；B10 整批 **SUPERSEDED**（存储收敛 SQLite-only，PostgreSQL 方案作废）；
+  B11 三个切片已交付但**整批未完成**；B12 **未开始**。
+- **环境预检**：`remote_mcp_lifecycle` 现由 `scripts/environment-check.py` 真实执行 B08 的
+  `cargo test --locked -p modlattice-mcp --test remote_mcp_flow`（2026-12-21 实测 **PASSED，2 passed／0 failed**），
+  不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
+  `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
+- **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：GP-E01～18 与 `M8-evidence.md`（A6）；
+  A2～A4 已闭合（见下面三行），B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
+  恢复用例、P0 验收结论）仍未做。
+- **A2 已闭合（2026-12-21）**：Local 宿主的 `GET /executions`、`/executions/{id}/logs`、projects／models／schemas／
+  prototypes／generations 列表与详情、approvals 均已接真实读侧端口（不再回 503），非法查询参数改走统一
+  `ErrorResponse`；取证见 `modlattice/docs/implementation/B11-evidence.md` §1。**出口判据的浏览器那一半由 A4 闭合**，
+  因此 B11 整批仍记为未完成。
+- **A3 已闭合（2026-12-21）**：SQLite 单库跨租户逐路径越权负例门禁（`tenant_scope_gate` 7 例）与业务饱和下的
+  控制路径可用性（`control_path_under_saturation` 5 例）已落，并进 `0015_tenant_scope` 迁移与读作用域强制；
+  取证见 `modlattice/docs/implementation/B10-evidence.md` 追加节。三项 B10 残余中的 `VACUUM INTO` 备份恢复
+  取证**仍未闭合**，移交 A6。
+- **A4 已闭合（2026-12-21）**：`examples/taskflow/tests/functional_tests_gt.rs` 不再检查模板
+  字面量，而是经 Worker 受控执行真跑生成工程并消费其落盘运行事实（JSONL 观测＋Playwright JSON），
+  13 条 GT 的 API／DB 维度与其中 11 条的浏览器回读维度有逐条证据（双维度 **13/13 PASSED**、
+  `stats.expected=9`）；取证见 `modlattice/docs/implementation/B12-evidence.md` 追加节。
+  **诚实保留**：真跑靠环境开关驱动（默认核心门禁只产 NOT_EXECUTED 口径），且取证一度被本机磁盘写满
+  （ENOSPC）卡住，需先清理可再生 `target` 才能复跑。
+- **证据文件**：`B01-evidence.md` 与 `B03-evidence.md` 已于 2026-12-21 补建为**汇总索引**
+  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4 追加；
+  `M8-evidence.md` 仍缺，随 A6 产出。
+
+### 历史段落（B02 期间事实，保留不回写）
+
 历史下文的规范整改与阶段报告保留当时事实，不作为当前 P0 完成证据。B01 已完成假成功止血、安全写盘及可信证据门禁；B02 正在收口治理和预检：根 index 唯一登记双目录 ADR，根 019／020 保留，实施重号改 021／022，023／024 预留；历史 PoC 分级不改为后续 ACCEPTED。声明侧覆盖全部 23 个 workspace 成员，源码侧覆盖 22 个平台 crate；协议不能绕过 application，核心不能引入直接 SDK。同步 PG 池已替换假 connect，并有 TLS、预算、坏配置和坏服务端负例。
 
 `modlattice/scripts/check.sh` 已纳入两组 Python fixtures 与真实 xref；完整环境预检由 `MODLATTICE_REQUIRE_P0_ENV=1` 显式要求，缺环境／未执行非零退出。当前 Rust／rmcp feature 编译有证据；PG 17 连库／TLS／池耗尽、Linux bwrap 有效隔离、Node 22、Tauri 原生窗口与 Remote MCP 生命周期尚未全验收。B03～B12 仍待实施，不以本地核心门禁通过称完整 M8。
 
-现行证据：`modlattice/docs/implementation/B02-evidence.md`。历史提到的 `scripts/check_spec_consistency.py` 当前不存在，不能作为可复跑命令或本轮验证结果；现行治理使用 `poc/scripts/xref-check.py`，该脚本也不替代完整语义／产品测试。未提交、推送或修改 git remote。
+当前证据索引：`modlattice/docs/implementation/B01-evidence.md`～`B11-evidence.md`（批次证据）、
+`modlattice/docs/implementation/CI-evidence.md`（门禁）、`docs/adr/RISK-LEDGER.md` §现行实施事实（权威台账）。
+历史提到的 `scripts/check_spec_consistency.py` 当前不存在，不能作为可复跑命令或本轮验证结果；现行治理使用 `poc/scripts/xref-check.py`，该脚本也不替代完整语义／产品测试。未提交、推送或修改 git remote。
 
 ## 第三批已处理
 

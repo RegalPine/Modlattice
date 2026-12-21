@@ -3,12 +3,15 @@
 //! 提供项目的查询与同步接口。
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
-use serde::{Deserialize, Serialize};
+use axum::extract::{Path, State};
+use serde::Deserialize;
 
-use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationParams};
+use modlattice_adapter_common::query_ports::{ProjectDetailView, ProjectSummaryView};
+
+use crate::error_handler::{ApiResponse, RestError, require_found};
+use crate::pagination::{PaginatedResponse, PaginationParams, paged};
 use crate::routes::AppState;
+use crate::typed_query::TypedQuery;
 
 /// 项目列表查询参数。
 #[derive(Debug, Deserialize)]
@@ -17,49 +20,28 @@ pub struct ListProjectsParams {
     pub pagination: PaginationParams,
 }
 
-/// 项目摘要视图。
-#[derive(Debug, Serialize)]
-pub struct ProjectSummary {
-    /// 项目 ID。
-    pub id: String,
-    /// 项目名称。
-    pub name: String,
-    /// 描述。
-    pub description: Option<String>,
-    /// 创建时间。
-    pub created_at: String,
-    /// 更新时间。
-    pub updated_at: String,
-}
-
-/// 项目详情视图。
-#[derive(Debug, Serialize)]
-pub struct ProjectDetail {
-    /// 基础摘要。
-    #[serde(flatten)]
-    pub summary: ProjectSummary,
-    /// 项目根目录。
-    pub root_path: String,
-    /// 关联模型数量。
-    pub model_count: u64,
-    /// 关联 Schema 数量。
-    pub schema_count: u64,
-}
-
 /// `GET /api/v1/projects` — 列出项目。
 pub async fn list_projects(
-    Query(_params): Query<ListProjectsParams>,
-    State(_state): State<AppState>,
-) -> Result<Json<PaginatedResponse<ProjectSummary>>, RestError> {
-    Err(RestError::unavailable())
+    TypedQuery(params): TypedQuery<ListProjectsParams>,
+    State(state): State<AppState>,
+) -> Result<Json<PaginatedResponse<ProjectSummaryView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let envelope = port.list_projects(params.pagination.page_query())?;
+    Ok(Json(paged(envelope, std::convert::identity)))
 }
 
 /// `GET /api/v1/projects/:id` — 获取项目详情。
+///
+/// `root_path` 只从已绑定的工作区行取（未绑定为 `null`）；旧契约里的
+/// `model_count`／`schema_count` 已删——models 表没有项目列，保留它们
+/// 只能靠编数字。
 pub async fn get_project(
-    Path(_project_id): Path<String>,
-    State(_state): State<AppState>,
-) -> Result<Json<ApiResponse<ProjectDetail>>, RestError> {
-    Err(RestError::unavailable())
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<ProjectDetailView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let detail = require_found(port.project(&project_id)?, &format!("项目 {project_id}"))?;
+    Ok(Json(ApiResponse::success(detail)))
 }
 
 /// `POST /api/v1/projects/:id/sync` — 同步项目状态。

@@ -26,7 +26,25 @@ class EnvironmentTests(unittest.TestCase):
         results = {item["name"]: item for item in MODULE.check_environment(self.runner, {}, "Darwin")}
         self.assertEqual(results["linux_bwrap_namespace_mount"]["status"], "BLOCKED")
         self.assertEqual(results["tauri_native_window"]["status"], "NOT_EXECUTED")
-        self.assertEqual(results["remote_mcp_lifecycle"]["status"], "NOT_EXECUTED")
+
+    def test_remote_mcp_lifecycle_runs_real_test_binary(self):
+        """r2：预检必须跑 B08 真实协议用例，不得再用写死的 NOT_EXECUTED 或仅编译代替。"""
+        results = {item["name"]: item for item in MODULE.check_environment(self.runner, {}, "Darwin")}
+        lifecycle = results["remote_mcp_lifecycle"]
+        self.assertEqual(lifecycle["status"], "PASSED", "注入的用例通过时预检应如实报 PASSED")
+        self.assertIn("remote_mcp_flow", lifecycle["command"])
+        self.assertEqual(lifecycle["command"][:4], ["cargo", "test", "--locked", "-p"])
+
+    def test_remote_mcp_lifecycle_failure_is_not_downgraded(self):
+        """用例失败必须拖总结果为 FAILED，不能当成环境缺项 BLOCKED 后忽略。"""
+        def failing(name, command):
+            base = self.runner(name, command)
+            if name == "remote_mcp_lifecycle":
+                base.update(status="FAILED", exit_code=101)
+            return base
+
+        results = MODULE.check_environment(failing, {}, "Darwin")
+        self.assertEqual(next(item for item in results if item["name"] == "remote_mcp_lifecycle")["status"], "FAILED")
 
     def test_missing_bwrap_on_linux_is_blocked(self):
         with patch.object(MODULE.shutil, "which", return_value=None):

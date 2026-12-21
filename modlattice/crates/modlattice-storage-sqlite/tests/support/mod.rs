@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use modlattice_capability::ExecutionStatus;
 use modlattice_kernel::{
     ActorId, ActorType, ContentDigest, CorrelationId, EntityId, ExecutionId, ModelId, ProjectId,
-    RevisionId, Timestamp, WorkspaceId,
+    RevisionId, TenantId, Timestamp, WorkspaceId,
 };
 use modlattice_model::{
     AuditStamp, BaselineMember, Model, ModelBaseline, ModelContent, ModelIdentity, ModelName,
@@ -175,6 +175,10 @@ pub fn validation(
 }
 
 /// 造一条执行记录（默认非终态，字段自洽）。
+///
+/// `tenant_id` 故意置 `None`：那正是 0015 之前历史行的形状，默认夹具必须能表达它
+/// （跨租户门禁要靠「无主遗留行对任何租户都不可见」这一例）。需要归属时用
+/// [`execution_for_tenant`]。
 pub fn execution(status: ExecutionStatus) -> ExecutionRecord {
     let started = Timestamp::now_utc();
     let terminal = status.is_terminal();
@@ -198,6 +202,17 @@ pub fn execution(status: ExecutionStatus) -> ExecutionRecord {
         execution_type: ExecutionType::Generation,
         parent_execution_id: None,
         handler_id: None,
+        tenant_id: None,
+    }
+}
+
+/// 造一条**已归属某租户**的执行记录（§十一 A3 跨租户门禁的输入形状）。
+pub fn execution_for_tenant(status: ExecutionStatus, tenant: &str) -> ExecutionRecord {
+    ExecutionRecord {
+        tenant_id: Some(
+            TenantId::parse(tenant).unwrap_or_else(|| panic!("夹具租户非法：{tenant}")),
+        ),
+        ..execution(status)
     }
 }
 

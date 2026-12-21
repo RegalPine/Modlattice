@@ -345,3 +345,142 @@
   全工作区默认门禁不受影响（对齐 §94）。
 - 未以连接池骨架冒充完整存储：lib.rs 文档与台账明示「全仓 28 个 `*Repository` trait（已交付 24）与双租户 Server 装配仍在推进」。
 - 未凭空宣称版本组合：证据绑定本机实测 `server_version_num=170011`（PG 17.11）与本次 `Cargo.lock`。
+
+---
+
+## 追加（2026-12-21，计划 §十一 A3）：SQLite 单库跨租户越权门禁 + 控制路径饱和取证
+
+### 本批结论
+
+- 本节只闭合 B10 作废后转出的**两条**可执行缺口（RISK-LEDGER §六原文列举）：
+  1. **单库跨租户逐路径越权负例门禁** —— 已闭合（行为门禁 + 源码门禁双侧，且做过 4 次反向变异）；
+  2. **业务饱和下的控制路径可用性** —— 已闭合（真实 SQLite + 真实 `Dispatcher`，5 例）。
+- 第三条残余 **SQLite `VACUUM INTO` 备份恢复取证** 不属本批，仍由计划 §十一 A6 跟踪，本文件不宣称。
+- **本节不复活 B10**：PostgreSQL 方案仍作废（计划 §一），上述门禁全部在 SQLite 单库上取证；
+  上方历史章节（含真库 PG17 数据）按「历史归档」口径阅读，不回写不删改。
+
+### 环境
+
+- macOS（darwin 26.7.3），host `aarch64-apple-darwin`；`cargo 1.99.1 (5f94df478 2026-08-27)` /
+  `rustc 1.99.1 (58cf8f9c3 2026-10-13)`（按 `rust-toolchain.toml`）。
+- 存储：`rusqlite`（bundled）单库，无 PostgreSQL、无 `MODLATTICE_PG_DSN`；工作树未提交，HEAD `d905637`。
+- 门禁运行：`bash scripts/check.sh` → **exit=0**（六步全绿），证据登记
+  `EXEC-d905637-78213-115723`（`CI-evidence.md`，`cargo test --workspace` 汇总 **2110 passed / 0 failed**）。
+
+### A3-1：先盘后改——执行读路径的租户过滤现状
+
+盘点对象是 `modlattice-repository/src/execution_repository.rs` 声明的 10 条读路径，调用者分布用
+跨 crate 源码扫描得出（不是按端口名推测）：
+
+| 读路径 | 生产 `src/` 真实调用者 | A3 前是否有租户作用域 | 处置 |
+|---|---|---|---|
+| `get` | `runtime/dispatch.rs:335/398/486`、`runtime/capability/execution_coordinator.rs:136` | 无 | 保留为控制面原语，进禁令 13 白名单 |
+| `find_by_idempotency_key` | `execution_coordinator.rs:212` | 无 | 保留，但**登记为残余信道**（见诚实边界 ①） |
+| `list_by_correlation` / `list_by_capability` / `list_unfinished` / `list_children` / `list_by_type` | **零调用者** | 无 | 不给无调用者的端口凭空加 `TenantId` 参数；改由禁令 13 禁止协议层引用 + `control_plane_listers_are_cross_tenant_by_design` 如实记录其跨租语义 |
+| `list` | 宿主管理台／统计 | 无 | 同上 |
+| `get_scoped` / `list_scoped` | **A3 新增**，协议读侧唯一入口 | 有 | REST／CLI／MCP／Worker 回读一律走这两条 |
+
+一处必须更正的口径（也是 A2 追加段已预告的）：**除 `tenants`（0001 主键）与 `dispatch_queue`（0013）外，
+单库业务表均无 `tenant_id` 列**，`executions` 也没有——B03 §6 的「`ExecutionDraft` 接入真实租户」只活在内存里，
+从未落库。所以 A3 前「按租户强制作用域读」在 SQL 层**无从下推**，不是「过滤写漏了」而是「列不存在」。
+
+### A3-2：落点（写侧归属 → 读侧强制 → 解码 fail-closed）
+
+1. **落库前提**：新建 `crates/modlattice-storage-sqlite/migrations/0015_tenant_scope.sql`
+   （已在 `migrations.rs` 注册）——`ALTER TABLE executions ADD COLUMN tenant_id TEXT`，
+   外加两条下推索引：`ix_executions_tenant (tenant_id, started_at)`（列表页形状）、
+   `ix_dispatch_tenant (tenant_id, state)`（每次受理都要跑 `count_in_flight_for_tenant`，
+   业务饱和时它落在**控制路径**上，全表扫不可接受）。NULL **刻意不回填**：0015 之前的历史行按无主处理。
+2. **写侧三层兜底**：`AcceptCommand.tenant_id`（必填权威，`dispatch.rs:223` 填进 `ExecutionDraft`）
+   → 宿主声明的 `SqliteExecutionJournal.tenant_authority`（`execution_coordinator.rs:122-124`
+   以 `draft.tenant_id.or(authority)` 兜底，同步执行路径因此不再恒为无主）→ 二者皆无则写 NULL。
+   注入链：`RepositorySet::with_tenant_authority` → `CoreRuntime::assemble`（`runtime/assembly.rs:286-287`）
+   → Local 宿主 `local_tenant_authority()`（`local/assembly.rs:87`，同时喂 REST 读作用域 `assembly.rs:210-211`）。
+3. **读侧强制**：`get_scoped` SQL 为 `WHERE execution_id = ?1 AND tenant_id = ?2`
+   （`execution_store.rs:637`），`list_scoped` 把 **`tenant_id = ?1` 恒置为首个条件**
+   （`execution_store.rs:658/680`），不存在「忘记 AND」的分支形状；归属不符与不存在**同为 `None`**，
+   对外一律 404／`AdmissionErrorKind::NotFound`，不回 403／Conflict 泄露存在性。
+   端口签名同步收紧：`ExecutionAdmission::status／cancel` 增带 `tenant: &TenantId`
+   （`adapter-common/src/execution_bridge.rs`），runtime 查询侧列表走 `list_scoped`、
+   日志走 `get_scoped` + `list_for_execution`（`runtime/src/queries.rs`）。
+4. **REST 可信租户来源**：`resolve_tenant()`（`rest/src/controllers/executions.rs:118-132`）
+   只认两条——已验证会话（`AuthPort::verify → IdentityView.tenant`）优先，其次宿主权威，
+   都拿不到就 **503**（不开无作用域旁路）；客户端自报的 `x-tenant` **不参与判定**，
+   它仍留在 CORS allowlist 只为不破坏既有工作台预检（`rest/src/routes.rs:306-308` 就地注明）。
+5. **解码 fail-closed**：`read_tenant()`（`execution_store.rs:36-60`）把空/NULL 读作无主遗留行；
+   非空但不合 `TenantId` 形状（`[A-Za-z0-9_-]`、1..=64）时报 `RepositoryError::IntegrityViolation`
+   （稳定码 `RECOVERY_REQUIRED`），**不得降级成「谁都能读」**。
+6. **MCP 契约补齐**：`admission_tools()` 里 status/cancel 的 `id_schema` 原先**参数存在但契约未声明**，
+   现补 `tenant` 属性并把工具描述改为「限定在租户作用域内」（`mcp/src/gateway.rs:417-430`）；
+   描述里如实写明「缺省 local」——**不声称**它是可信隔离（见诚实边界 ③）。
+
+### A3-3：门禁清单（行为侧逐路径 + 源码侧防旁路）
+
+| 套件 | 用例 | 判据 |
+|---|---|---|
+| **新建** `storage-sqlite/tests/tenant_scope_gate.rs`（7 例） | `an_owned_row_is_invisible_to_every_other_tenant`、`every_filter_dimension_still_carries_the_tenant_clause`、`paging_window_and_total_shrink_with_the_tenant`、`a_malformed_owner_column_fails_closed`、`ownerless_rows_stay_out_of_scoped_lists_but_remain_recoverable`、`idempotency_key_namespace_currently_spans_tenants`、`control_plane_listers_are_cross_tenant_by_design` | 逐条 `ExecutionFilter` 维度（capability_id／status／workspace_id／project_id／unfinished_only）**以及全 None 过滤器**都要先证「无作用域确实命中」再断 `scoped_ids ⊆ acme_ids`、`hidden ⊆ foreign_ids`、`total` 同步收缩；`a_malformed_owner_column_fails_closed` 经 `rusqlite::Connection::open(store.database_path())` 直改列值为 `'bad tenant'`，断 `get`／`list` 报 `IntegrityViolation` 且作用域读一律不命中、`total == Some(0)` |
+| **新建** `local/tests/rest_read_side_flow.rs::execution_reads_stop_at_the_tenant_boundary` | 真实 HTTP，同一库上再起一个 `globex` 权威宿主（`serve_state`） | 先证宿主权威读得到（否则拒绝是假阳性）→ 他租权威列表 `items == 0` 且 `pagination.total_count == Some(0)`、详情／日志／取消全 404 + `error_code == RESOURCE_NOT_FOUND` → `local` 会话 200／`globex` 会话 404／`globex` 会话带 `x-tenant: local` 仍 404／无会话带 `x-tenant: globex` 仍 200（头被忽略） |
+| `rest/tests/api_contract_flow.rs`（6 例中新增 2 例） | `forged_tenant_header_does_not_move_the_execution`、`scoped_reads_are_unavailable_without_a_tenant_authority` | 伪造头不得移动执行行；既无会话又无宿主权威时回 503 而非放行全库 |
+| `runtime/tests/durable_dispatch.rs::shared_admission_entry_returns_same_facts_across_reopen` | 库重开后 intruder 租户 status／cancel | 跨租户与不存在同为 `NotFound`，且原租户回读事实不变 |
+| **新建** `runtime/tests/architecture.rs::protocol_read_paths_use_scoped_execution_ports`（禁令 13） | 扫 6 个协议／宿主 crate（rest／mcp／cli／local／server／desktop）的 `src/` | 禁 6 个 `list_by_*` 名 + 4 个无作用域调用形状；runtime 侧白名单只有 `dispatch.rs`／`execution_coordinator.rs`，并断 `allowlist_hits > 0` 防空转。之所以还要扫源码：`*_scoped` 存在 ≠ 协议层在用它——一旦有人改回 `executions.get(id)`，越权只是 SQL 少了一个条件，而所有行为用例仍然绿 |
+
+假阳性防护（本批刻意做的两件事）：
+
+- `twin_of()` 造一条与基准行**共享全部可过滤维度、只归属不同**的记录——若两条行的工作区／能力／状态都不一样，
+  「读不到对方」可能只是因为过滤器本来就不命中；
+- 禁令 13 用 `strip_comments()` 只判**调用点**不判注释措辞，并配正控断言（真实调用必须被判出、
+  散文注释不得被误判）。
+
+### 变异证据：每条门禁都临时拆掉被测约束验证「会咬人」
+
+| 变异 | 拆掉的约束 | 报红结果 | 还原 |
+|---|---|---|---|
+| A | `execution_store.rs` 的 `query_executions(..., Some(tenant))` → `None`（`list_scoped` 失去作用域） | `tenant_scope_gate` **5 例 FAILED**（paging 报「总数按本租户计」、filters 报「无过滤条件时也必须只返回本租户的行」…） | `cp /tmp/es.bak` + `diff -q` 一致 |
+| B | 仅删 `AND tenant_id = ?2`（A 的替换串带前引号，匹配不到跨行续写的 SQL 字面量，故单独拆 WHERE） | `an_owned_row_is_invisible_to_every_other_tenant`、`a_malformed_owner_column_fails_closed`、`idempotency_key_namespace_currently_spans_tenants` **3 例 FAILED** | 同上 |
+| C | REST `if let Some(token) = bearer(headers)` → `if false { … }`（会话租户不参与判定） | local HTTP 用例 FAILED：「会话租户与归属不符时必须拒读」left 200 / right 404 | `diff -q` 一致 |
+| D | `state.tenant_authority().cloned()` → `TenantId::parse("local")`（宿主权威写死） | local HTTP 用例 FAILED：「他租权威不得看到本地宿主写入的执行」left 1 / right 0 | `diff -q` 一致 |
+
+### A3-4：业务饱和下控制路径仍可用
+
+**新建** `runtime/tests/control_path_under_saturation.rs`（5 例，真实 SQLite + 真实 `Dispatcher`）。
+B08 的 `admission_limits.rs` 只在**纯函数** `admit()` 上锁「控制请求有独立保留容量」这一判定，
+判定绿灯不等于真实派发器在饱和态下还能落库一次状态回读和一次取消，因此本套件端到端跑：
+`BudgetLimits { max_in_flight_business: 4, max_in_flight_per_tenant: 2, reserved_control_slots: 2,
+max_queue_depth: 2, max_payload_bytes: 1024 }`（注意 `admit()` 只给 `business_headroom = 4 − 2 = 2`
+的余量，额度取 2 才能**真的**形成饱和，写成「2 − 2」会让「满了」根本没发生）——
+先用真实受理占满业务额度并**断言快照确实饱和**，再验：
+`control_reads_and_cancel_succeed_while_business_is_saturated`（饱和态下状态／列表／单条回读全部成功
+且不占业务额度）、`control_reads_do_not_consume_business_slots_under_concurrency`（`Barrier` 并发下不吞槽位）、
+`running_cancel_stops_at_cancel_requested_and_does_not_claim_process_death`（运行中取消**只到**
+`CANCEL_REQUESTED`，无 B09 进程树确认时不得谎称 `CANCELLED`）、`cancel_records_the_stable_before_start_code`
+（执行前取消落 `REJECTED` + 稳定码）、`overloaded_admissions_leave_no_fake_accepted_rows`（被拒的过载请求
+不留队列位、不伪造 `ACCEPTED`）。
+
+### 验证表（同一次门禁运行）
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/check.sh`（六步：fmt／clippy／test／check／doc／deps + fixtures／xref／desktop-gate） | **exit=0**；`target/gate/test.exit-code` = 0 |
+| `cargo test --workspace`（`target/gate/test.log`） | 155 套件 / **2110 passed / 0 failed / 1 ignored**；唯一 ignored 是既有 `modlattice-mcp/src/protocol/transport.rs` doc-test（环境门控），非本批引入 |
+| 含 `--features desktop` 的 Tauri 侧单测（`target/gate/gate.log`） | 158 套件 / **2143 passed** |
+| 本批新增用例是否真被计入全量门禁 | 是：`gate.log` L2418 `Running tests/tenant_scope_gate.rs` → 7 passed；L722 `execution_reads_stop_at_the_tenant_boundary ... ok`；L1524 `protocol_read_paths_use_scoped_execution_ports ... ok`；L1555 `control_path_under_saturation` 5 passed；L1415-1416 两条 rest 越权/无权威用例 ok |
+| `cargo clippy --workspace --exclude modlattice-desktop --all-targets --all-features -- -D warnings` | 无 error（desktop 默认部分与 `desktop` feature 部分各自通过，Tauri 门禁状态 `EXECUTED`） |
+
+### 诚实边界（不构成本批关闭的部分，逐条回写 RISK-LEDGER）
+
+- **① 幂等键仍是跨租户可观察信道**：`idempotency_key` 在库层**全局唯一**，
+  `find_prior → IdempotencyDecision::Reuse/Conflict` 只过**能力／主体级**授权（`capability/src/executor.rs:195-300`），
+  不是租户归属级。本批用 `idempotency_key_namespace_currently_spans_tenants` **钉住现状**（不是宣称合规），
+  真正的键命名空间隔离留待 B13。
+- **② 只有 `executions` 被作用域化**：`projects`／`models`／`approvals` 等根表**至今没有租户列也没有租户来源**
+  （kernel `ExecutionContext` 不携带 `TenantId`，`IdentityContextBuilder` 也不设租户），给它们加列只能填常量，
+  属装饰性隔离，故本批刻意不做；这些表当前的唯一隔离仍是**内容目录根**（tenant／project 路径）。
+- **③ MCP 侧不构成租户隔离**：`tenant` 仍来自**工具参数**（缺省 `local`，`gateway.rs:122-125/162`），
+  不是会话绑定；多租户 Server 上任何持有连接的 Agent 都能传任意 `tenant`。契约描述已如实写明这一点。
+- **④ Server 路径尚未闭环**：`ServerAssembly::assemble` 走 `RepositorySet::open_local()`
+  **不带** `with_tenant_authority`，其同步执行记账因此落 NULL（无主行，作用域读一律不可见），
+  且 Server 的 REST 逐端点接线本身仍是骨架。故 A3 的读作用域闭环目前只在 **Local 宿主 + REST 会话**上成立。
+- **⑤ 防线只剩一层**：无 RLS／无分库（计划 §一 明确接受的缺口），越权隔离完全依赖应用层 SQL 条件——
+  这正是本批同时上行为门禁与源码门禁的原因，也是它仍比数据库级隔离弱的原因。
+- **⑥ 未做**：`VACUUM INTO` 备份恢复取证（A6）、真实多进程／多租户并发压测（本机单库串行），
+  均未宣称。

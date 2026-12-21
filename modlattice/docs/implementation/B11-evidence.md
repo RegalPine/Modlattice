@@ -439,5 +439,100 @@ e2e 覆盖：未连接只显示连接页 → 签发会话 → 总览 + 主导航
 - **生成工程前端的受控执行**：把 tsc／vitest／playwright 纳入 phase5 Worker 证据链（含 GT 事件）。
 - **就地更新的摘要持久化**：`trusted_digest` 已接线（本轮完成），下一步需把“上一轮生成记录”从
   驱动侧 `.render-record.json` 换成平台 GP-E13 Journal 存储，并区分**原地全量重写**与 MLT-09 增量差异生成。
-- **REST 契约待收口**：查询参数拒绝路径统一为 `ErrorResponse`；列表／详情／审批端点接线。
+- **REST 契约收口**：已完成（见下方「§1 端点接线与统一错误体收口」）；浏览器侧对四个读侧端点的真实回读仍待接。
 - **Desktop 专属 CI**：三平台原生构建／启动，需图形环境，属外部阻塞。
+
+## §1 端点接线与统一错误体收口（2026-12-21 追加）
+
+对应计划 §五 B11「本批剩余（本机可闭合）」第 1、2 条与 §十一 A2。上一节写的「REST 契约待收口」在本节闭合；
+第 3～5 条（前端受控执行、Registry 检索、`.render-record.json` 接 Journal）**本批未动**，仍列在上方「后续」。
+
+### 接线的端点与数据源
+
+读侧端口原先不存在，本批新增并接线（宿主不再对这些端点回 503）：
+
+| 端点 | 端口方法 | 真实数据源 |
+|---|---|---|
+| `GET /executions` | `ExecutionQueryPort::list` | `executions` 表（capability／status／execution_type／时间列） |
+| `GET /executions/{id}/logs` | `ExecutionQueryPort::logs` | 执行记录列 ＋ `EvidenceRepository::list_for_execution`（只报 `digest=`，不倒正文） |
+| `GET /projects`、`/projects/{id}` | `AssetQueryPort::projects`／`project` | `ProjectRepository` |
+| `GET /models`、`/models/{id}` | `models`／`model` | `ModelRepository` ＋ `ModelRevisionRepository` |
+| `GET /schemas`、`/schemas/{id}` | `schemas`／`schema` | `SchemaRepository`（列表按 `find_by_model_type`，详情取 `SchemaDefinition`） |
+| `GET /prototypes`、`/prototypes/{id}` | `prototypes`／`prototype` | `PrototypeRepository` ＋ `PrototypeVersionRepository` |
+| `GET /generations`、`/generations/{id}`、`/generations/{id}/diff` | `generations`／`generation`／`generation_diff` | `GenerationRepository` ＋ `WorkspaceJournal` |
+| `GET/POST /approvals*` | `ApprovalPort` | 单库 `approvals` 表（迁移 0014 补 `decided_by` 审计列） |
+
+端口落在 `modlattice-runtime/src/queries.rs`（不放 local）：实现只依赖 `CoreRuntime` 已装配的仓储集合，
+放 runtime 才能让 Local 与 Server 共用同一份查询语义（计划 §三「宿主只装配和桥接」）。中立视图与查询类型定义在
+`modlattice-adapter-common/src/query_ports.rs`，REST 控制器**直接复用端口视图**（沿用 traces／approvals 的既有先例），
+删除控制器内同形 struct——两处各定义一个同形结构只会让契约漂移。
+
+### 反向删除的无来源字段（不是改名，是删）
+
+| 字段 | 删除理由 |
+|---|---|
+| `ProjectDetail.model_count`／`schema_count` | `models`、`schemas` 表没有项目列，无法按项目 COUNT |
+| `ProjectDetail.root_path` | 路径由宿主内容根派生，不是 `ProjectRecord` 的列（改 `null`，保留为扩展点） |
+| `ModelSummary.version` | 只有 `current_revision_id` 指针 ＋ `revision_count`，修订不是版本号 |
+| `SchemaSummary.name` | `schemas` 表列为 `schema_id/schema_version/model_type/status/content_digest/registered_at`，无显示名列 |
+| `SchemaDetailView.content_digest`／`created_at` | 详情来自 `SchemaDefinition` 聚合，这两个值只存在于列表投影的 DB 行 |
+| `PrototypeSummary.platform` | 平台属版本 Package 属性，包级无该列 |
+
+前端 TS 契约同步删除这些字段（`apps/workbench/src/api/contracts.ts`）；`Assets.tsx` 的「平台」列改为「分类」，
+模型列表改列「当前修订／修订数」。后端已删的字段若继续留在前端类型里，就是装饰性契约。
+
+### 分页与总数纪律
+
+- `PaginationMeta.total_count`／`total_pages` 改为 `number | null`：`null` 表示数据源未 COUNT，协议层**不推算**
+  （禁止 `offset + items.len()` 冒充总数）；唯一投影处是 `pagination::paged()` ＋ `PageEnvelope`，避免七个控制器各写回填。
+- 新增 `TypedQuery<T>` 提取器（`src/typed_query.rs`）＋ `From<QueryRejection> for RestError`：非法查询参数从
+  **400 纯文本**改为统一 `ErrorResponse` 体＋`INVALID_ARGUMENT` 稳定码。只改响应形状，**不放宽校验**——
+  `page=abc` 当 `page=1` 会让调用方以为自己看到了第一页。
+- 未接线的过滤参数显式拒绝：`GET /prototypes?platform=…` → 400（静默忽略等于假装已筛）；`GET /schemas` 缺
+  `category`、`GET /generations` 缺 `project_id` → 400（不给条件即跨项目读整表，单库无数据库层作用域兜底）。
+- 读侧端口 `Ok(None)` 经 `error_handler::require_found()` 如实转 404，不以 `data: null` 冒充成功读取（GT-010 同类纪律）。
+
+### 真实执行结果
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -p modlattice-local --test rest_read_side_flow` | **5 passed**（本批新增套件） |
+| `cargo test -p modlattice-rest` | lib **27 passed** ＋ `api_contract_flow` **4 passed** |
+| `cargo test -p modlattice-local` | lib **26** ＋ `cli_rest_parity` **3** ＋ `host_http_flow` **1** ＋ `rest_genuine_flow` **2** ＋ `rest_read_side_flow` **5** = **37 passed** |
+| `cd apps/workbench && npx tsc --noEmit && npx vitest run` | tsc 干净；vitest **52 passed** |
+| `bash scripts/check.sh` | 退出 **0**（六步全绿）；同次 `cargo test --workspace` 经 `scripts/evidence.py --f CI` 记录为 **2128 条用例 / 2127 passed / 0 failed / 1 ignored**，`execution_id=EXEC-d905637-33121-110535`，`worktree_digest=979a42cc…`，日志 SHA-256 `6d1ddf2c…`（详 `CI-evidence.md`） |
+| `cargo doc --no-deps -p modlattice-{rest,local,runtime,adapter-common}` | **unresolved link 0 条**（本批修 13 处指向不存在项的文档链接） |
+| 全 workspace `cargo doc --no-deps` | 仍余 **20 条**：`modlattice-mcp` 14、`taskflow` 3、cli／desktop／repository 各 1（均本批未触碰） |
+
+`rest_read_side_flow.rs` 的断言口径（刻意不用「端点返回 200」当通过条件）：
+
+1. 同一宿主、同一 SQLite 库：`POST /requirements/models` 真实执行后，`GET /executions` 列出**同一** execution_id 与
+   `capability_id=requirement.model.create`，`GET /executions/{id}/logs` 回读同一 `EXEC-` 前缀 ID；
+2. 非法参数四例（`page=abc`／`page_size=-1`／`page=1.5`／`page=99999999999999`）逐个断言
+   `content-type: application/json` ＋ `error_code=INVALID_ARGUMENT` ＋ message 含「分页参数」；同时夹取
+   `page=0`／`page_size=100000` 单独取证，证明是真夹取而非丢参数；
+3. 缺必填 `principal` → 400 契约体；`/executions/{未知}`、`/models/{未知}` → 404 且 `execution_id` 为 null，
+   证明详情路径不是空对象兜底；
+4. 七个详情端点（projects／models／schemas／prototypes／generations ×2／executions）的未知 ID 逐个回
+   404 ＋ `RESOURCE_NOT_FOUND`，证明详情路径不是空对象兜底；
+5. 审批：按审批人可见、他人不可见、决定权属于记录指定的审批人、已决记录不可改写（**主体级**隔离，
+   **不是租户级**，见下方边界）；
+6. `cli_rest_parity` 中原「`GET /models` 未接线回 503」的用例已随接线改写为**真实列表 200 ＋ 未知模型 404**；
+   `POST /models/{id}/validate` 仍无真实验证接线（验证要跑 Worker，属 A4／B12-3），宿主保持 fail-closed 回 503。
+
+### 本批仍存的边界
+
+- **浏览器端到端未跑**：A2 出口判据原文含「在真实宿主浏览器跑通」。本轮证据是同一宿主的**真实 HTTP 边界**回读；
+  workbench 侧只做了 tsc ＋ vitest 契约单测，四个读侧端点的 Playwright 主流程仍缺。
+- `Monitor.tsx` 日志面板只用第一页（`page_size=50`），`has_next` 未接分页控件／自动续读。
+- `RuntimeApprovalPort::list` 在单页 `has_more` 为真时报错而非伪造「无待审批」；真实审批积压需补分页端点。
+- 全 workspace `cargo doc` 仍余 **20 条** unresolved link（`modlattice-mcp` 14／`taskflow` 3／cli、desktop、repository 各 1），
+  均在本批未触碰的 crate，属计划 §五 B12 第 6 项 rustdoc 门禁收口，**不计入本批**。
+- **本批没有任何租户级隔离证据**（原写「跨租户只见本租户」有误，已改）：实际盘点结果是
+  **除 `tenants` 与 `dispatch_queue` 外，所有业务表都没有 `tenant_id` 列**，仓储端口签名也不带 `TenantId`
+  （全仓仅 12 个文件提及 TenantId：kernel 身份、capability execution、dispatch 三层、security authentication、
+  local governance 与两个运行时测试）。因此计划 §一 冻结选择描述的「共享 SQLite 单库＋显式 `tenant_id`＋
+  应用层强制作用域」在仓储层**尚未成立**，单库下的跨租户隔离当前只存在于内容目录根
+  （`<content_root>/<tenant>/<project>`）与派发队列。这属 §十一 A3 的主体工作，**不得**拿本批的主体级
+  可见性用例当它已闭合。
+- 跨租户越权的**逐路径仓储门禁**（§十一 A3）未做：端口内部过滤的完整性仍靠 A3 兜。

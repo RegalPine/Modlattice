@@ -91,7 +91,73 @@
 | R-010 | B01 去除固定验证成功、合成 Project Baseline／证据计数通过；完整 GT／GP-E01～18／真实前后端构建、浏览器和增量待 B12 | MITIGATED 止血，不等于 M8 |
 | R-12～R-15 | 继续升级／新增内容触发金标、引擎及往返／错误分类正反回归；不得一次测试后永久关闭 | 持续纪律 |
 
-无 git remote／外部 CI、当前 Node 24 非 Node 22、未配置 PG 17 只读预检 DSN、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。原生窗口及 Remote MCP 生命周期尚未实现，标 NOT_EXECUTED，不称环境已验证。
+> **2026-12-21 追加更正（B12-0 治理对齐，计划 r2 §十一 A1）**：上方 §现行实施事实尾句「B10～B12 未完成」需按 r2 口径重读——
+> **B10 整批 SUPERSEDED**（存储收敛 SQLite-only，PostgreSQL 方案作废，不计入完成定义；残余转为三条可执行缺口：
+> 单库跨租户逐路径越权负例门禁、业务饱和下的控制路径可用性、SQLite `VACUUM INTO` 备份恢复取证）；
+> **B11 三切片已交付但整批未完成**（Local 宿主端点接线、统一 `ErrorResponse`、生成工程前端接 `LocalWorker`、
+> Prototype Registry 侧检索获取、`--reuse` 摘要接 GP-E13 Journal）；**B12 未开始**。
+> 另 `modlattice/docs/implementation/B01-evidence.md`／`B03-evidence.md` 已于 2026-12-21 补建为**汇总索引**
+> （结论原本散在 F1～F7／CI-evidence 与本节，不新造证据）；预检侧 `remote_mcp_lifecycle` 已改指 B08 真实用例。
+>
+> **2026-12-21 再追加（计划 §十一 A2）**：B11 剩余中的「Local 宿主端点接线」与「统一 `ErrorResponse`」两项
+> 已闭合（八个读侧端点接 `modlattice-runtime/src/queries.rs` 的真实端口、非法查询参数回契约体，
+> 取证见 `B11-evidence.md` §1），但**出口判据里的浏览器端到端回读仍未做**，故 B11 仍记为整批未完成；
+> 本批不涉及风险关闭：上方列举的三项 B10 残余缺口（尤其**单库跨租户逐路径越权负例门禁**，属 R-2／R-9
+> 存储收敛后的唯一隔离防线）**仍全部未闭合**，继续由计划 §十一 A3 跟踪；盘点结果还需更正一处口径：
+> **除 `tenants` 与 `dispatch_queue` 外，单库业务表均无 `tenant_id` 列**，仓储端口也不带 `TenantId`，
+> 故 §一 所述「显式 `tenant_id` ＋ 应用层强制作用域」在仓储层尚未成立（仅内容目录根作隔离）；
+> A2 的用例只证到**主体级**可见性（审批按 approver 过滤），不构成本节所指的租户隔离证据。
+>
+> **2026-12-21 再追加（计划 §十一 A3）**：上方「三项 B10 残余缺口……仍全部未闭合」需按分项重读——
+> ① **单库跨租户逐路径越权负例门禁**、② **业务饱和下的控制路径可用性** 两项**已闭合**
+> （取证见 `modlattice/docs/implementation/B10-evidence.md` 追加节：`tenant_scope_gate` 7 例 +
+> `control_path_under_saturation` 5 例 + `rest_read_side_flow::execution_reads_stop_at_the_tenant_boundary`
+> 真实 HTTP + 禁令 13 源码门禁 + **4 次反向变异**证明门禁会咬人）；
+> ③ `VACUUM INTO` 备份恢复取证**仍未闭合**，改由计划 §十一 A6 跟踪。
+> 落库事实同步更正：自 `0015_tenant_scope` 起 **`executions` 表带 `tenant_id` 列**（配
+> `ix_executions_tenant`／`ix_dispatch_tenant` 两条下推索引），协议读侧只经 `get_scoped`／`list_scoped`，
+> REST 租户权威只来自已验证会话或宿主配置（客户端自报 `x-tenant` 不再参与判定）——
+> 故上方「仓储端口也不带 `TenantId`」对**执行读路径已不再成立**，但对
+> `projects`／`models`／`approvals` 等根表**仍然成立**（本批刻意不给无权威来源的表挂空列，属装饰性隔离）。
+> 新增四条残余（均 OPEN，共同构成 R-2／R-9 存储收敛后的应用层单层防线）：
+> **① 幂等键全局唯一且 `Reuse/Conflict` 只过主体级授权** → 跨租户同键存在可观察信道（已由
+> `idempotency_key_namespace_currently_spans_tenants` 钉住现状而非宣称合规，真正的键命名空间隔离待 B13）；
+> **② 根表无租户列亦无租户来源**（kernel `ExecutionContext` 不携带 `TenantId`），当前唯一隔离是
+> 内容目录根 tenant／project；**③ MCP 的 `tenant` 来自工具参数（缺省 `local`）而非会话绑定**
+> → 多租户 Server 上不构成隔离，契约描述已如实标注；**④ `ServerAssembly` 未声明 `tenant_authority`**
+> → Server 同步执行记账落 NULL（无主行，作用域读一律不可见）且 REST 逐端点仍为骨架，
+> 故 A3 的读作用域闭环目前**只在 Local 宿主 + REST 会话上成立**。
+>
+> **2026-12-21 再追加（计划 §十一 A4）**：B12 实施项 3「GT 真实化」**已闭合**——
+> `examples/taskflow/tests/functional_tests_gt.rs` 不再断言模板字符串是否 `contains`，而是经
+> `modlattice-runtime` Worker 的受控执行真跑生成工程，消费其落盘的运行事实（生成工程自己按 GT 逐条写
+> JSONL 观测报告 ＋ Playwright JSON 报告），由平台侧 `examples/taskflow/src/e2e/gt_report.rs` 的矩阵
+> （期望值逐条取自计划 §六，不从报告反推）判定；13 条 GT 的 API／DB 维度与其中 11 条的浏览器回读维度
+> 取得逐条运行证据，平台生成链与生成工程业务测试**分开记录**（见 `B12-evidence.md` 追加节）。
+> 上方 A2 所述「出口判据里的浏览器端到端回读仍未做」现由本批闭合（GT-002／005／006／007 的 UI 口径
+> 已补齐生成侧用例）。
+> **但 B12 整批仍为部分完成**：实施项 1（全链路＋REST/CLI/MCP 端到端＋OpenAPI）、2（用户文档六类）、
+> 4（多租户强制＋审批门＋审计回读）、5（恢复用例）、6（P0 验收结论）均未完成，故**不推进 B12 VERIFIED、
+> 不宣告 P0 阶段验收成立**。
+> 本批新增三条残余（均 OPEN，不改变 R-3／R-4／R-5／R-003／R-006 现状）：
+> **① GT 真跑是环境开关驱动而非常驻门禁**——默认 `scripts/check.sh` 只跑结构对口与「未执行＝NOT_EXECUTED」
+> 口径，13 条通过结论只在 `MODLATTICE_TASKFLOW_REAL_BUILD`／`_REAL_UI` 打开且取证目录存在时成立，
+> 该目录（`.verify-taskflow/`）已 gitignore，属本机证据而非可交接产物；
+> **② 浏览器真跑依赖预装 `node_modules` ＋ Chromium ＋ `reuseExistingServer`**，且 `environment-check.py`
+> 的 Node 版本项仍因本机 Node 24 非 22 判 BLOCKED，故此维度**不是零配置可复现**；
+> **③ Playwright 虽经 Worker 受控执行，但仍未接入 GP-E14～E16 的 Build/Test 证据链与 GT 事件链**
+> （执行事实落 JSON 取证件，不落平台事件表）。另记一次复跑自证：A4-6 期间真跑连续 RED，分别由
+> 「`GEN_DIR` 指向非本轮渲染输出目录」被漂移门禁拦下、以及生成用例 `toHaveCount(await rows.count())`
+> 自比竞态被浏览器真跑抓出——两者都说明**旧的字面量断言此前无法发现这类缺陷**；模板已修，修后的全绿复跑
+> 一度因**本机磁盘写满**（`df` 可用 238 MiB、panic `Os { code: 28, StorageFull }`）而 RED（属环境阻塞，
+> 不是假通过：平台将空报告判为 13 条 NOT_EXECUTED），经授权清理可再生 `target` 后已取到
+> **7 passed／EXIT=0 ＋ 双维度 13/13 PASSED**（见 `B12-evidence.md` §A4-7）。
+
+无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
+Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；
+**2026-12-21 更正**：原句把「原生窗口与 Remote MCP 生命周期」并列为尚未实现已失真——
+Remote MCP 生命周期由 B08 的 `modlattice-mcp/tests/remote_mcp_flow` 真实覆盖，预检已改为直接跑该用例并实测
+**PASSED（2 passed／0 failed）**；「未配置 PG 17 只读预检 DSN」一项随存储收敛作废，不再列为未取得证据。
 
 ## 状态说明
 

@@ -12,7 +12,9 @@ use tower_http::trace::TraceLayer;
 
 use modlattice_adapter_common::execution_bridge::ExecutionAdmission;
 use modlattice_adapter_common::ports::{ApprovalPort, AuthPort, TracePort};
+use modlattice_adapter_common::query_ports::{AssetQueryPort, ExecutionQueryPort};
 use modlattice_application::{CapabilityExecutionService, RequirementStore};
+use modlattice_kernel::TenantId;
 
 use crate::controllers::{
     approvals, auth, baselines, executions, generations, models, projects, prototypes,
@@ -27,6 +29,13 @@ use crate::controllers::{
 /// - [`CapabilityExecutionService`]：同步能力执行（requirement/baseline 等资源写入）。
 /// - [`TracePort`]／[`ApprovalPort`]／[`AuthPort`]：由宿主注入、转调真实
 ///   traceability／security 服务的中立查询端口。
+/// - [`ExecutionQueryPort`]／[`AssetQueryPort`]：B11 剩余 §1 的列表／详情／日志读侧，
+///   实现同样只转调真实仓储（REST 受依赖门禁约束不得直接持仓储）。
+///
+/// §十一 A3：`tenant` 是**宿主租户权威**，与请求头无关。存储收敛为 SQLite 单库后
+/// 数据库层无 RLS 兜底，租户作用域是跨租户隔离的唯一防线，因此协议层只接受
+/// 「已验证会话携带的租户」或「宿主声明的租户」，不得拿客户端自报的 `x-tenant`
+/// 当信任输入（那既能把执行行归到任意租户，也能轮换租户绕过按租户预算）。
 ///
 /// 骨架（未注入）时对应端点一律回 503 而非伪成功。
 #[derive(Clone, Default)]
@@ -43,6 +52,12 @@ pub struct AppState {
     approvals: Option<Arc<dyn ApprovalPort>>,
     /// 认证端口（None 表示尚未装配）。
     auth: Option<Arc<dyn AuthPort>>,
+    /// 执行读侧端口（None 表示尚未装配）。
+    executions: Option<Arc<dyn ExecutionQueryPort>>,
+    /// 资产读侧端口（None 表示尚未装配）。
+    assets: Option<Arc<dyn AssetQueryPort>>,
+    /// 宿主租户权威（None 表示宿主未声明；带租户作用域的端点据此回 503）。
+    tenant: Option<TenantId>,
 }
 
 impl AppState {
@@ -73,14 +88,40 @@ impl AppState {
         self
     }
 
-    /// 注入中立查询／认证端口（宿主转调真实服务）。
-    ///
-    /// 审批端口 [`ApprovalPort`] 暂不注入（Local 无跨进程审批来源），
-    /// 对应端点诚实回 503（§291／§304）。
+    /// 注入治理类中立查询／认证端口（宿主转调真实服务）。
     #[must_use]
     pub fn with_governance(mut self, traces: Arc<dyn TracePort>, auth: Arc<dyn AuthPort>) -> Self {
         self.traces = Some(traces);
         self.auth = Some(auth);
+        self
+    }
+
+    /// 注入读侧列表／详情／日志端口（B11 剩余 §1）。
+    #[must_use]
+    pub fn with_queries(
+        mut self,
+        executions: Arc<dyn ExecutionQueryPort>,
+        assets: Arc<dyn AssetQueryPort>,
+    ) -> Self {
+        self.executions = Some(executions);
+        self.assets = Some(assets);
+        self
+    }
+
+    /// 注入审批端口（B10 作废后由单库 `approvals` 表承接，不再回 503）。
+    #[must_use]
+    pub fn with_approvals(mut self, approvals: Arc<dyn ApprovalPort>) -> Self {
+        self.approvals = Some(approvals);
+        self
+    }
+
+    /// 注入宿主租户权威（§十一 A3：单租户宿主如 Local Edition 声明自身租户）。
+    ///
+    /// 未调本方法的宿主，其作用域读端点一律回 503（宁可服务不可用，不开一个
+    /// 「无租户就能读全库」的旁路）；多租户宿主不得声明单一权威，只能依赖会话租户。
+    #[must_use]
+    pub fn with_tenant_authority(mut self, tenant: TenantId) -> Self {
+        self.tenant = Some(tenant);
         self
     }
 
@@ -118,6 +159,24 @@ impl AppState {
     #[must_use]
     pub fn auth(&self) -> Option<&Arc<dyn AuthPort>> {
         self.auth.as_ref()
+    }
+
+    /// 取执行读侧端口。
+    #[must_use]
+    pub fn executions(&self) -> Option<&Arc<dyn ExecutionQueryPort>> {
+        self.executions.as_ref()
+    }
+
+    /// 取资产读侧端口。
+    #[must_use]
+    pub fn assets(&self) -> Option<&Arc<dyn AssetQueryPort>> {
+        self.assets.as_ref()
+    }
+
+    /// 取宿主租户权威（未声明为 `None`）。
+    #[must_use]
+    pub fn tenant_authority(&self) -> Option<&TenantId> {
+        self.tenant.as_ref()
     }
 }
 
@@ -170,6 +229,7 @@ pub fn build_router_with_state_and_origins(state: AppState, allowed_origins: &[S
         .route("/generations", get(generations::list_generations))
         .route("/generations/plan", post(generations::plan_generation))
         .route("/generations/run", post(generations::run_generation))
+        .route("/generations/{id}", get(generations::get_generation))
         .route(
             "/generations/{id}/diff",
             get(generations::get_generation_diff),
@@ -243,6 +303,8 @@ fn cors_layer(allowed_origins: &[String]) -> CorsLayer {
             HeaderName::from_static("authorization"),
             HeaderName::from_static("content-type"),
             HeaderName::from_static("idempotency-key"),
+            // 仍列入白名单以不破坏已有工作台预检，但服务端**不再据它作信任判定**
+            // （§十一 A3：租户权威只来自已验证会话或宿主配置）。
             HeaderName::from_static("x-tenant"),
             HeaderName::from_static("x-actor-id"),
             HeaderName::from_static("x-workspace-id"),
@@ -352,6 +414,7 @@ mod tests {
             "prototypes",
             "prototypes/id",
             "generations",
+            "generations/id",
             "generations/id/diff",
             "projects",
             "projects/id",
@@ -547,7 +610,7 @@ mod tests {
 
     /// 分页查询参数是数字（ARCH-014 §4.6），而 query string 恒为字符串：
     /// 必须能解析并走到 handler（此处未装配回 503），不得退化成 400；
-    /// 非法数字仍须被拒。
+    /// 非法数字仍须被拒，且**必须走统一 `ErrorResponse` 契约体**（B11 剩余 §2）。
     #[tokio::test]
     async fn numeric_pagination_query_params_are_parsed() {
         let router = build_router();
@@ -575,11 +638,61 @@ mod tests {
             assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE", "{query}");
         }
 
-        let invalid = client
-            .get(format!("http://{addr}/api/v1/projects?page=abc"))
+        for query in [
+            "page=abc",
+            "page_size=-1",
+            "page=1.5",
+            "page=99999999999999",
+        ] {
+            let invalid = client
+                .get(format!("http://{addr}/api/v1/projects?{query}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(invalid.status(), 400, "非法数字必须被拒：{query}");
+            // 关键契约点：不再是纯文本，而是带稳定码的 JSON 体。
+            assert_eq!(
+                invalid
+                    .headers()
+                    .get("content-type")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                "application/json",
+                "{query}"
+            );
+            let body: serde_json::Value = invalid.json().await.unwrap();
+            assert_eq!(body["error_code"], "INVALID_ARGUMENT", "{query}");
+            assert!(
+                body["message"].as_str().unwrap().contains("分页参数"),
+                "应保留可诊断原因：{body}"
+            );
+            assert!(body["execution_id"].is_null(), "{query}");
+        }
+    }
+
+    /// 缺必填查询参数也走契约体（不再是 axum 默认的裸文本 400）。
+    #[tokio::test]
+    async fn missing_required_query_param_returns_contract_error_body() {
+        let router = build_router();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("http://{addr}/api/v1/approvals"))
             .send()
             .await
             .unwrap();
-        assert_eq!(invalid.status(), 400, "非法数字必须被拒");
+        assert_eq!(response.status(), 400, "缺 principal 不得当作空主体继续跑");
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(body["error_code"], "INVALID_ARGUMENT");
+        assert!(
+            body["message"].as_str().unwrap().contains("principal"),
+            "应指出缺哪个字段：{body}"
+        );
     }
 }

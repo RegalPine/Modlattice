@@ -22,6 +22,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use modlattice_kernel::TenantId;
+
 /// 四类预算中的一种（B08 §3：业务／租户／载荷／排队均有界）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BudgetKind {
@@ -326,15 +328,28 @@ pub struct AdmissionStatus {
 ///   过载／非法即拒，绝不创建虚假 ACCEPTED。
 /// - [`status`](ExecutionAdmission::status) 回读真实执行状态投影。
 /// - [`cancel`](ExecutionAdmission::cancel) 按合法迁移取消并回读新状态。
+///
+/// §十一 A3：`status`／`cancel` 的租户参数是**签名强制**而非可选过滤。存储收敛为
+/// SQLite 单库后数据库层无 RLS 兜底（计划 §一 明确接受的缺口），不按租户筛就是
+/// 全库可读；调用侧的 `tenant` 只能来自已验证会话或宿主自身配置。归属不符与
+/// 「不存在」同为 `NotFound`，不得以 403 类结论泄露其它租户的执行存在性。
 pub trait ExecutionAdmission: Send + Sync {
     /// 有界受理一条异步执行。
     fn accept(&self, command: &AdmissionCommand) -> Result<Receipt, AdmissionError>;
 
-    /// 回读一条执行的真实状态投影（§5）。
-    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError>;
+    /// 按租户作用域回读一条执行的真实状态投影（§5／§十一 A3）。
+    fn status(
+        &self,
+        tenant: &TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError>;
 
-    /// 取消一条执行并回读取消后的状态（§4）。
-    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError>;
+    /// 按租户作用域取消一条执行并回读新状态（§4／§十一 A3）。
+    fn cancel(
+        &self,
+        tenant: &TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError>;
 }
 
 #[cfg(test)]
@@ -492,10 +507,18 @@ mod tests {
                     "saturated",
                 ))
             }
-            fn status(&self, _execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+            fn status(
+                &self,
+                _tenant: &TenantId,
+                _execution_id: &str,
+            ) -> Result<AdmissionStatus, AdmissionError> {
                 Err(AdmissionError::new(AdmissionErrorKind::NotFound, "absent"))
             }
-            fn cancel(&self, _execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+            fn cancel(
+                &self,
+                _tenant: &TenantId,
+                _execution_id: &str,
+            ) -> Result<AdmissionStatus, AdmissionError> {
                 Err(AdmissionError::new(
                     AdmissionErrorKind::RejectedState,
                     "settled",
@@ -515,12 +538,14 @@ mod tests {
         };
         let err = port.accept(&command).expect_err("Probe 恒拒");
         assert_eq!(err.kind, AdmissionErrorKind::Overloaded);
+        // §十一 A3：回读／取消都要带租户作用域（契约层不留无作用域入口）。
+        let scope = TenantId::parse("acme").expect("夹具租户合法");
         assert_eq!(
-            port.status("missing").unwrap_err().kind,
+            port.status(&scope, "missing").unwrap_err().kind,
             AdmissionErrorKind::NotFound
         );
         assert_eq!(
-            port.cancel("settled").unwrap_err().kind,
+            port.cancel(&scope, "settled").unwrap_err().kind,
             AdmissionErrorKind::RejectedState
         );
     }

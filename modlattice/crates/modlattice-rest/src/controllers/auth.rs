@@ -1,11 +1,11 @@
 //! `/api/v1/auth` 端点（B08 §291／§6）。
 //!
-//! 认证工作流经 [`AuthPort`] 中立端口，宿主内部转调 `modlattice-security::Authenticator`
+//! 认证工作流经 [`modlattice_adapter_common::ports::AuthPort`] 中立端口，宿主内部转调 `modlattice-security::Authenticator`
 //! （B03：短期可撤销会话，服务端只存令牌摘要）。REST 受依赖门禁约束不得直接引用
 //! security，故经端口暴露真实签发／校验／撤销（§6）。未注入端口一律回 503。
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,7 @@ use modlattice_adapter_common::ports::{IdentityView, SessionRequest, SessionView
 
 use crate::error_handler::{ApiResponse, RestError};
 use crate::routes::AppState;
+use crate::typed_query::TypedQuery;
 
 /// 令牌校验查询参数。
 #[derive(Debug, Deserialize)]
@@ -31,7 +32,10 @@ pub struct RevokeResult {
 }
 
 /// 从 Authorization 头解析 Bearer 令牌。
-fn bearer(headers: &HeaderMap) -> Option<String> {
+///
+/// §十一 A3：执行域端点也需要它——读作用域的租户只能来自**已验证会话**，
+/// 因此提取为 crate 内共用而不是只在 `/auth/verify` 里用一份。
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<String> {
     headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -57,7 +61,7 @@ pub async fn create_session(
 pub async fn verify(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(params): Query<VerifyParams>,
+    TypedQuery(params): TypedQuery<VerifyParams>,
 ) -> Result<Json<ApiResponse<IdentityView>>, RestError> {
     let auth = state.auth().cloned().ok_or_else(RestError::unavailable)?;
     let token = bearer(&headers).or(params.token).ok_or_else(|| {

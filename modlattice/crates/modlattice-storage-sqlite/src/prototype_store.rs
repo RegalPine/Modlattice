@@ -16,7 +16,8 @@ use modlattice_repository::{
 use rusqlite::params;
 
 use crate::store::{
-    SqliteStore, detached_model_id, map_sql, read_timestamp, stamp, window, window_bounds,
+    SqliteStore, count_rows, detached_model_id, map_sql, read_timestamp, stamp, window,
+    window_bounds,
 };
 
 /// 定义行的列序（与 `map_definition` 严格对应）。
@@ -195,11 +196,13 @@ impl PrototypeRegistryRepository for SqliteStore {
             ),
             &[&limit, &offset],
         )?;
+        // 定义表无额外过滤条件，总数就是表内行数（真实 COUNT，不用 offset + len 推算）。
+        let total = count_rows(&guard, "SELECT COUNT(*) FROM prototype_definitions", &[])?;
         let mut items = Vec::with_capacity(rows.len());
         for cells in &rows {
             items.push(read_definition(cells)?);
         }
-        Ok(PageOf::from_window(items, page))
+        Ok(PageOf::from_window(items, page).with_total(total))
     }
 
     fn save_version(&self, record: &PrototypeVersionRecord) -> RepositoryResult<()> {

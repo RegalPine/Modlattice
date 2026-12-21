@@ -59,8 +59,12 @@ const LIST_SPECS: Record<string, ListSpec> = {
     columns: [
       { header: 'ID', field: 'id' },
       { header: '名称', field: 'name' },
+      { header: '类型', field: 'model_type' },
       { header: 'Schema', field: 'schema_id' },
-      { header: '版本', field: 'version' },
+      { header: '状态', field: 'status' },
+      // 修订不是版本号：两个真实字段分开展示（后端无 `version` 列）。
+      { header: '当前修订', field: 'current_revision_id' },
+      { header: '修订数', field: 'revision_count' },
       { header: '更新时间', field: 'updated_at' },
     ],
     load: (client, params) => asRows(client.listModels(params)),
@@ -70,10 +74,11 @@ const LIST_SPECS: Record<string, ListSpec> = {
     endpoint: 'GET /api/v1/schemas',
     columns: [
       { header: 'ID', field: 'id' },
-      { header: '名称', field: 'name' },
+      // 列表投影无显示名列（名称在 SchemaMetadata 里，详情才给），故不排该列。
       { header: '版本', field: 'version' },
       { header: '类别', field: 'category' },
       { header: '状态', field: 'status' },
+      { header: '内容摘要', field: 'content_digest' },
     ],
     load: (client, params) => asRows(client.listSchemas(params)),
   },
@@ -84,7 +89,8 @@ const LIST_SPECS: Record<string, ListSpec> = {
       { header: 'ID', field: 'id' },
       { header: '名称', field: 'name' },
       { header: '版本', field: 'version' },
-      { header: '平台', field: 'platform' },
+      // 定义聚合无平台列（平台属版本记录的 Package 属性），只展真实分类。
+      { header: '分类', field: 'category' },
       { header: '状态', field: 'status' },
     ],
     load: (client, params) => asRows(client.listPrototypes(params)),
@@ -105,6 +111,18 @@ function listKind(path: string): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * 总数文案：`null` 如实读作「总数未知」。
+ *
+ * 后端只在数据源真实 COUNT 过时给总数；把 `null` 渲染成 0 会伪造计数，
+ * 拿本页条数推算总页码会把页码编出来（契约注释同义）。
+ */
+function totalLabel(pagination: PaginatedResponse<unknown>['pagination']): string {
+  const { total_count: count, total_pages: pages } = pagination;
+  if (count === null || pages === null) return '总数未知（后端未计数）';
+  return `共 ${count} 条 / ${pages} 页`;
 }
 
 function positiveInt(raw: string | null, fallback: number): number {
@@ -177,11 +195,7 @@ function ResourceList({ spec, query }: { spec: ListSpec; query: URLSearchParams 
         <button className="button" type="button" onClick={resource.reload}>
           重新加载
         </button>
-        {pagination ? (
-          <span className="muted">
-            共 {pagination.total_count} 条 / {pagination.total_pages} 页
-          </span>
-        ) : null}
+        {pagination ? <span className="muted">{totalLabel(pagination)}</span> : null}
       </div>
     </section>
   );

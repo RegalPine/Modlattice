@@ -76,7 +76,7 @@ pub use delegation_repository::{DelegationRecord, DelegationRepository};
 pub use dispatch_repository::{DispatchRepository, DispatchState, DispatchTask};
 pub use error::{AssetKind, ConflictKind, RepositoryError, RepositoryResult};
 pub use execution_repository::{
-    EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository,
+    EvidenceRecord, EvidenceRepository, ExecutionFilter, ExecutionRecord, ExecutionRepository,
 };
 pub use generation_repository::{
     GenerationArtifactRecord, GenerationPlanRecord, GenerationRecord, GenerationRepository,

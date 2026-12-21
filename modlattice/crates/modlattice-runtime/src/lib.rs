@@ -23,6 +23,8 @@ pub mod assembly;
 pub mod capability;
 pub mod config;
 pub mod dispatch;
+// B11 剩余 §1：读侧中立端口（执行列表／日志 + 资产列表详情 + 审批）的 SQLite 实现。
+pub mod queries;
 pub mod security_integration;
 // B09：受控进程执行与整棵进程树回收（command policy + command-group 进程组 + Local/Linux 隔离）。
 pub mod worker;

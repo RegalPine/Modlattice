@@ -18,6 +18,8 @@ import type {
   ExecutionDetail,
   ExecutionOutcome,
   ExecutionSummary,
+  GenerationDetail,
+  GenerationDiff,
   GenerationPlan,
   GenerationPlanRequest,
   GenerationRunRequest,
@@ -210,8 +212,18 @@ export class ApiClient {
     });
   }
 
-  getExecutionLogs(id: string): Promise<LogEntry[]> {
-    return this.data<LogEntry[]>('GET', `/executions/${encodeURIComponent(id)}/logs`);
+  /**
+   * 读取一次执行的日志事实（分页）。
+   *
+   * 后端只投影真实落库的执行记录列与证据条目，不合成时间戳或消息文本；
+   * 执行不存在回 404，不当成「无日志」返回空数组。
+   */
+  getExecutionLogs(id: string, params: PaginationParams = {}): Promise<PaginatedResponse<LogEntry>> {
+    return this.request<PaginatedResponse<LogEntry>>(
+      'GET',
+      `/executions/${encodeURIComponent(id)}/logs`,
+      { query: paginationQuery(params) },
+    );
   }
 
   // ── 需求域 ──
@@ -287,9 +299,15 @@ export class ApiClient {
   }
 
   // ── Schema 域 ──
-  listSchemas(params: PaginationParams & { category?: string } = {}): Promise<
-    PaginatedResponse<SchemaSummary>
-  > {
+  /**
+   * 列出 Schema。
+   *
+   * `category`（即模型类型键）必填：注册表只有 `find_by_model_type` 一种分页
+   * 查询形状，不给条件就等于读整个目录，后端因此回 400。
+   */
+  listSchemas(
+    params: PaginationParams & { category?: string } = {},
+  ): Promise<PaginatedResponse<SchemaSummary>> {
     return this.request<PaginatedResponse<SchemaSummary>>('GET', '/schemas', {
       query: { ...paginationQuery(params), category: params.category },
     });
@@ -306,11 +324,17 @@ export class ApiClient {
   }
 
   // ── Prototype 域 ──
-  listPrototypes(params: PaginationParams & { platform?: string } = {}): Promise<
+  /**
+   * 列出 Prototype。
+   *
+   * 不开放 `platform` 过滤参数：定义聚合无平台列，后端对 `?platform=` 显式回 400，
+   * 客户端因此不构造该参数（静默丢弃会让调用方以为已经筛过）。
+   */
+  listPrototypes(params: PaginationParams = {}): Promise<
     PaginatedResponse<PrototypeSummary>
   > {
     return this.request<PaginatedResponse<PrototypeSummary>>('GET', '/prototypes', {
-      query: { ...paginationQuery(params), platform: params.platform },
+      query: paginationQuery(params),
     });
   }
 
@@ -323,9 +347,15 @@ export class ApiClient {
   }
 
   // ── 生成域 ──
-  listGenerations(params: PaginationParams & { project_id?: string } = {}): Promise<
-    PaginatedResponse<GenerationSummary>
-  > {
+  /**
+   * 列出生成记录。
+   *
+   * `project_id` 必填：生成记录不按项目检索就会跨过项目边界读整表（单库无
+   * 数据库层作用域兜底），后端因此回 400。
+   */
+  listGenerations(
+    params: PaginationParams & { project_id?: string } = {},
+  ): Promise<PaginatedResponse<GenerationSummary>> {
     return this.request<PaginatedResponse<GenerationSummary>>('GET', '/generations', {
       query: { ...paginationQuery(params), project_id: params.project_id },
     });
@@ -339,8 +369,12 @@ export class ApiClient {
     return this.data<unknown>('POST', '/generations/run', { body: request });
   }
 
-  getGenerationDiff(id: string): Promise<unknown> {
-    return this.data<unknown>('GET', `/generations/${encodeURIComponent(id)}/diff`);
+  getGeneration(id: string): Promise<GenerationDetail> {
+    return this.data<GenerationDetail>('GET', `/generations/${encodeURIComponent(id)}`);
+  }
+
+  getGenerationDiff(id: string): Promise<GenerationDiff> {
+    return this.data<GenerationDiff>('GET', `/generations/${encodeURIComponent(id)}/diff`);
   }
 
   // ── 追溯域 ──

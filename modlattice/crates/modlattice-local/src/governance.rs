@@ -229,6 +229,7 @@ impl AuthPort for RuntimeAuthPort {
     }
 }
 
-// 说明：审批端口 `modlattice_adapter_common::ports::ApprovalPort` 在 Local Edition
-// 暂无跨进程审批来源（审批记录由 B09 受控执行与 B10 Server 侧持久化产生），宿主不注入
-// 实现，REST 端点诚实回 503 而非伪造审批工作流（§291「不另造业务实现」／§304）。
+// 说明：审批端口 `modlattice_adapter_common::ports::ApprovalPort` 由
+// `modlattice_runtime::queries::RuntimeApprovalPort` 实现（数据源是单库 `approvals`
+// 表，B10 作废后不再依赖其它进程的审批来源），故本模块只留 TracePort／AuthPort 两个
+// 持有宿主生命周期对象的端口。曾经“不注入、回 503”的写法已随 B11 剩余 §1 接线作废。

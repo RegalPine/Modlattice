@@ -71,7 +71,13 @@ impl ExecutionAdmission for StubAdmission {
         })
     }
 
-    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+    fn status(
+        &self,
+        // 本替身只证 stdio 进程链路（受理→回读→取消同一内存表），
+        // 作用域语义由 storage／local 侧用例证明，故这里不参与判定。
+        _tenant: &modlattice_kernel::TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError> {
         let store = self.store.lock().unwrap();
         let status = store
             .get(execution_id)
@@ -79,7 +85,11 @@ impl ExecutionAdmission for StubAdmission {
         Ok(Self::snapshot(execution_id, status, None))
     }
 
-    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+    fn cancel(
+        &self,
+        _tenant: &modlattice_kernel::TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError> {
         let mut store = self.store.lock().unwrap();
         let entry = store
             .get_mut(execution_id)

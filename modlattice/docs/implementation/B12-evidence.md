@@ -1,0 +1,252 @@
+# B12 证据（当前仅覆盖 B12-0 治理对齐）
+
+> **状态横幅（必读）**：B12 整批**未开始**，M8 **未达成**。本文件目前只登记计划 §五 B12 第 0 项
+> 「治理文档与门禁预检对齐」（= 计划 §十一 **A1**）的完成情况与取证。
+> B12 主体（全 GT／GP-E01～18 逐项内容验证／真实前后端构建／浏览器／增量／跨重启／跨平台 CI／
+> `M8-evidence.md`）**均无证据**，不得由本文件推断。
+
+## B12-0 范围与结论
+
+- 目标：消除「治理文档与门禁预检」与真实交付状态的漂移——这类漂移会**同时掩盖已完成项与虚增缺口**。
+- 基础 HEAD：`d905637`；取证时间 `2026-12-21T08:46:19Z`（macOS-26.7.3-arm64）。
+- **结论**：四条漂移全部对齐，且对齐方式是**把预检指向既有的真实用例**，不是删校验让门禁变绿。
+  `bash scripts/check.sh` 在对齐后仍六步全绿（见「门禁复跑」）。
+
+## 四条漂移的逐处处置
+
+| # | 计划 §五 B12 第 0 项登记的漂移 | 处置 | 落点 |
+|---|---|---|---|
+| 1 | `scripts/environment-check.py` 的 `remote_mcp_lifecycle` 写死 `NOT_EXECUTED`，而 B08 已有真实用例 `crates/modlattice-mcp/tests/remote_mcp_flow.rs` | 改为**真实执行**该测试二进制并按退出码报告：`cargo test --locked -p modlattice-mcp --test remote_mcp_flow`（`environment-check.py:58–65`）；cargo 类探测超时由 120s 提到 `CARGO_TIMEOUT = 900`，**超时仍判 FAILED**，不因慢而降级为跳过 | `modlattice/scripts/environment-check.py`；夹具 `scripts/tests/test_environment_check.py` 新增 `test_remote_mcp_lifecycle_runs_real_test_binary`（断言确实跑该二进制、命令前缀为 `["cargo","test","--locked","-p"]`）与 `test_remote_mcp_lifecycle_failure_is_not_downgraded`（用例失败必须拖总结果为 `FAILED`，不得当环境缺项 `BLOCKED` 忽略） |
+| 2 | 同脚本 `tauri_native_window` 的原因写「B11 原生宿主尚未接入」，与 B11 已交付装配不符 | 状态**保持诚实 `NOT_EXECUTED`**，仅更正原因文本为「CLI 存在与 desktop feature 编译（见 `desktop-gate.py`）均不能证明真实窗口已启动／连接／操作／退出；需图形会话环境，本机未执行」。**没有**因为装配已交付就改判通过 | `environment-check.py:82–87` |
+| 3 | `docs/implementation/B02-evidence.md` 的 PG 连库／TLS／池预检行仍参与环境总结果 BLOCKED 的构成 | 加「r2 现行更新（2026-12-21）」五条：PG 全栈整节、三条命令行与预检 PG 行**标为历史归档**，明确 **PG 不再参与环境总判定**；双锁计数改为现行 22／21／9；预检对账表三行改「（历史）→ 现行」写法。**正文历史事实未回写** | `modlattice/docs/implementation/B02-evidence.md` |
+| 4 | `docs/reviews/Modlattice 质量整改进度.md` 写「B03～B12 仍待实施」并保留 PG 验收项，与 RISK-LEDGER §现行实施事实矛盾 | 在该节顶部插入「现行状态（2026-12-21 对齐）」小节（批次完成度／预检新构成／A 组未闭合缺口／证据文件状态），并把原两段显式降级为「历史段落（B02 期间事实，保留不回写）」；证据索引由单指 B02 改为指向批次证据全集 | `docs/reviews/Modlattice 质量整改进度.md` |
+
+### 同批顺带对齐的两处同源漂移
+
+- `docs/plans/Modlattice 分阶段实现计划.md` §现行完整 P0 收口进度：原句「各批必须有正反测试和回读，
+  **当前均未完成**」已被后续交付推翻 → 改为批次现行状态表（B01～B09 已交付／B10 SUPERSEDED／
+  B11 三切片已交付但整批未完成／B12 未开始），并把证据指向补建的索引文件。
+- `docs/adr/RISK-LEDGER.md` §六：追加「2026-12-21 追加更正（B12-0）」引用块，说明
+  「B10～B12 未完成」需按 r2 口径重读（B10 作废且不计入完成定义、残余转三条可执行缺口），
+  并把该节末段「原生窗口及 Remote MCP 生命周期尚未实现，标 NOT_EXECUTED」更正为
+  「Remote MCP 生命周期已由 B08 用例真实覆盖并 PASSED；PG 17 DSN 一项随存储收敛作废」；
+  `B01-evidence.md`／`B03-evidence.md` 的补建事实同步登记。
+
+## B01／B03 证据缺口的处置方式
+
+计划 §四 批次表与 §五 B12 第 0 项都记了「B01／B03 无独立 `B{n}-evidence.md`」。本批**不新造证据**，
+只补建可追溯索引，并在文件顶部把性质写清：
+
+- `modlattice/docs/implementation/B01-evidence.md`：把止血五个面映射到现行落点与守它的用例，
+  并附本索引写入时的真实复跑（`writer_fail_closed` **8 passed**、`test_evidence.py` **13** 个夹具用例、
+  CI 无吞错项、REST 无 `NOT_IMPLEMENTED` 占位残留）。
+- `modlattice/docs/implementation/B03-evidence.md`：把十项实施逐条映射（assembly／VerifiedIdentity／
+  PermissionCheckPort 双闸／审批绑定／幂等九项比对／原子提交／内容先行／TenantId 归属），
+  附今日复跑（runtime 三套件 **10 passed**、SQLite `execution_atomicity` **5 passed**、
+  `modlattice-security` **47 passed**、`architecture` **34 passed**）。
+  其中**跨租户幂等碰撞**一条按事实记为「部分」——逐路径越权负例门禁随 RLS 移除而缺失，转计划 §十一 A3 跟踪，
+  不因其余条目全绿而宣称多租户隔离已达成。
+
+## 门禁复跑（对齐后真实执行）
+
+工作目录 `modlattice/`：
+
+| 命令 | 实际结果 |
+|---|---|
+| `bash scripts/check.sh` | **退出 0**；fixtures（`scripts/tests` **Ran 40 tests / OK** ＋ `poc/scripts/tests` **Ran 14 tests / OK**）→ xref → fmt → Clippy `-D warnings`（desktop feature 门禁 **EXECUTED**）→ test → check → doc → deps 全绿 |
+| 同次 `cargo test --workspace` 日志经 `scripts/evidence.py --f CI` | **2080 条用例，2079 passed / 0 failed**（1 ignored），`execution_id=EXEC-d905637-32889-084555`，写入 `CI-evidence.md` |
+| `python3 scripts/environment-check.py` | 退出 **1**（总状态 **BLOCKED**）；`remote_mcp_lifecycle` = **PASSED**（真实执行 B08 用例，不再是 stub）；BLOCKED 构成仅 `node22`（本机 v24.13.0）＋ `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话），**不含 PG**；`recorded_at=2026-12-21T08:46:19Z`，`schema_version=1`，`scope=B02_environment_not_P0_acceptance` |
+| `python3 -m unittest scripts.tests.test_environment_check` | **7 个夹具用例全过**（含本批新增 2 例） |
+
+## 诚实边界
+
+- 预检总结果**仍为 BLOCKED 且必须继续为 BLOCKED**：Linux bwrap 真隔离、Tauri 原生窗口、Node 22 属计划 §十一
+  B 组环境阻塞，本机不具备条件时**不得降级为通过，也不得反复重跑冒充进度**。
+- 环境预检的 scope 仍是 `B02_environment_not_P0_acceptance`：它证明环境可实施性，**不是** P0 验收。
+- 本批未修改任何生产业务代码；改动面是 1 个门禁脚本 ＋ 1 个脚本夹具 ＋ 4 份治理文档 ＋ 2 份补建索引。
+- 未提交、未推送、未设置 git remote、未部署外部服务，因此**不声称 GitHub Actions 运行过**；
+  CI 证据仅为本地 `check.sh` 同次日志。
+- B12 出口判据（计划 §五 B12 验收／§六 最终验收矩阵）未评估：本文件只对第 0 项负责。
+
+## 追加（2026-12-21，计划 §十一 A4）：B12-3 GT 真实化——平台侧改消费生成工程运行事实
+
+### 本批结论
+
+计划 §五 B12 实施项 3 与 §六「GT 现状（r2）」要求的对象**已改造完成**：
+`examples/taskflow/tests/functional_tests_gt.rs` 不再对渲染产物做 `contains("400") || contains("empty")`
+之类的恒真字符串检查，而是消费生成工程**真实跑出来的观测事实**（HTTP 响应码 ＋ 库内状态 ＋ 浏览器回读），
+由平台侧独立判定 13 条 GT。本批只闭合 B12-3 一项，**不宣告 B12 整体完成**（剩余项见「诚实边界」）。
+
+### 环境
+
+- 工作目录 `modlattice/`；HEAD `d905637`；工具链 cargo/rustc 1.99.1；host `aarch64-apple-darwin`。
+- Node v24.13.0 ＋ `@playwright/test` 1.49.1 ＋ 完整 Chromium（`~/Library/Caches/ms-playwright/chromium-1255`），
+  因此浏览器维度本机**可真跑**，不属环境阻塞项。
+- 取证目录 `.verify-taskflow/`（已 gitignore）：渲染产物 `gt-a4d/`（首轮）与 `gt-a4e/`（模板修正后的干净复跑）、
+  判定落盘 `gt-a4-evidence/`、变异反证 `gt-a4-mutated/`、日志 `gt-a4-real{,2,3,4,5,6,7,8}.log`／
+  `gt-a4-mutationA-C.log`（real4～real7 是 RED，成因见 §A4-7）。
+
+### A4-1 为什么必须是「生成工程写事实、平台读文件」这个形状
+
+两条硬约束决定了形状，不是随意设计：
+
+1. **Worker 证据不含正文**：`modlattice_runtime::worker::BuildTestEvidence.stdout` 是
+   `OutputSlice{digest, captured_bytes, total_bytes, truncated}`，只有摘要与截断标记。
+   逐条 libtest／Playwright 用例名无法从受控执行证据里解析出来，所以运行事实必须由**被测工程自己落盘**。
+2. **示例工程依赖白名单**：`scripts/deps-check.py` 把 taskflow 的第三方依赖限为
+   `serde/serde_json/thiserror/tempfile`，而 `rusqlite/reqwest/axum/tokio` 属 `infrastructure_sdks`。
+   故平台侧**不得**直连生成工程 SQLite、也**不得**自己发 HTTP 复刻一遍业务断言
+   （计划 §五 B12 实施项 3 同时要求「平台生成链与生成工程业务测试分开记录」）。
+
+落法：生成工程把**观测值**（不是期望值）以 JSONL 写到 `TASKFLOW_GT_REPORT`；平台把**期望值**
+手抄计划 §六 的 GT 表独立比对。断言失败 ⇒ `panic` ⇒ 该行不写出 ⇒ 平台看到 `NOT_EXECUTED`
+而非假通过。
+
+### A4-2 落点（逐文件）
+
+| 文件 | 改动 | 事实来源 |
+|---|---|---|
+| `examples/taskflow/prototype/templates/tests/functional_test.rs.j2` | 全量重写：新增 `record(gt, test, observed)` 与 `create_project/new_project/create_task/new_task/get_json/patch_json` 原语（返回**真实状态码**），13 例改为「捕获观测 → 断言 → 写出观测」 | 渲染后 `tests/functional.rs` 真跑 |
+| `examples/taskflow/src/e2e/gt_report.rs`（新，1170 行含测试） | 平台侧判定：`parse_report`／`adjudicate`／`summary`／`render_table` ＋ UI 侧 `parse_ui_report`／`ui_matrix`／`adjudicate_ui`／`combine`／`render_combined_table` ＋ 13 条判定矩阵 ＋ 21 个 hermetic 单测 | 期望值逐条手抄计划 §六 |
+| `examples/taskflow/src/e2e/phase5_verification.rs` | 真跑入口 `run_functional_suite`／`run_browser_suite`／`browser_suite_available` ＋ `RealRunEvidence`（Worker 持久化事实 ＋ 报告原文）；`EnvPolicy` **只**额外放开 `TASKFLOW_GT_REPORT`／`PLAYWRIGHT_JSON_OUTPUT_NAME`（＋ `TMPDIR/SHELL/NODE_OPTIONS`），`run_program` 抽取复用 | 受控 Worker 真实退出码 |
+| `examples/taskflow/tests/functional_tests_gt.rs` | 旧 13 例 `contains` 全删 → 7 例：4 例结构/漂移门禁 ＋ 1 例 NOT_EXECUTED 口径 ＋ 2 例环境门控真跑 | 见下「判定口径」 |
+| `prototype/templates/tests/taskflow.spec.ts.j2` | 浏览器套件 5 例 → **9 例**：补 `空项目名称不会新增项目`（GT-002）、`切换项目只显示该项目的任务`（GT-005）、`状态筛选只显示匹配的任务`（GT-006）、`编辑任务的标题、负责人、优先级与截止日期后列表一致回读`（GT-007）；新增 `clearFilters()` 防共用库残留筛选带偏 | 真实 Chromium 运行 |
+| `prototype/templates/frontend/TaskList.tsx.j2` | 编辑按钮补 `data-testid="edit-task"`（原按钮无可稳定定位的标识，GT-007 的 UI 口径此前**不可测**） | 同上 |
+
+### A4-3 判定口径（矩阵 ＋ 双向漂移门禁）
+
+- 期望键与观测键**一一对应**且来源独立：如 GT-011 要求
+  `http_delete_status=204 / http_get_after_delete_status=404 / list_count_after_delete=0 /
+  db_row_still_present=true / db_deleted_at_set=true`（规范要点是「原数据保留」，只报 HTTP 204 不算过）。
+- `parse_report` fail-closed：坏行报错并带行号，同一 GT 重复出现判 `Duplicate`，空文本合法（交 `adjudicate` 判 MISSING）。
+- `adjudicate` 同时核对**测试函数名**：矩阵与生成工程改名即 `测试名漂移`；报告出现矩阵外编号单独挂一条 FAILED
+  「不得计入 GT 统计」，防新用例静默混进总数。
+- UI 侧 `skipped`／`flaky` 一律**不算**「UI 可回读」证据；标题被改名 ⇒ 该 GT 的 UI 行 `NOT_EXECUTED`。
+- `combine` 两维都要过：业务事实缺失时浏览器再绿也补不成通过，反之亦然。
+- 三条双向门禁（每次渲染产物都跑）：`record("GT-0NN")` 集合 == 矩阵编号集合（且无重复写出）、
+  渲染出的 `fn gt_*` 名集合 == 矩阵 `test` 集合、渲染出的 `test('…')` 标题集合 == `ui_matrix()` 标题集合；
+  另加一条「矩阵每个期望键都能在渲染产物里找到」，防「只报 HTTP 不报库内状态」蒙过去。
+
+### A4-4 逐条运行证据（真跑，非台账推断）
+
+受控 Worker 事实（`gt-a4-evidence/gt-verdict-*.json`）：
+
+| 步骤 | execution_id | 退出码 | 耗时 | stdout digest |
+|---|---|---|---|---|
+| 业务套件（临时目录从零渲染＋构建） | `EXEC-GT-REAL:gt-functional` | **0** | 21812 ms | `9f7492cf5a168a73` |
+| 业务套件（与 UI 同批） | `EXEC-GT-UI:gt-functional` | **0** | 318 ms | — |
+| 浏览器套件（真实 Chromium） | `EXEC-GT-UI:gt-browser` | **0** | 7184 ms | `a0ae0b517e03cbbe` |
+
+生成工程写出的 13 行观测事实（`TASKFLOW_GT_REPORT` 原文，平台逐键比对后判 13/13 PASSED）：
+
+> 下表是首轮取证（real3）的值；模板修好后的复跑（real8）重新写出了同一结论（13 行观测、
+> 业务退出码 0／24285 ms、浏览器退出码 0／14107 ms、`stats.expected=9`），具体摘要与时间见 §A4-7。
+
+| GT | 用例 | 真实观测值 |
+|---|---|---|
+| GT-001 | `gt_001_create_project` | `http_create_status=201`、`http_readback_status=200`、`readback_name=测试项目`、**`db_project_count=1`** |
+| GT-002 | `gt_002_empty_project_name_rejected` | `http_create_status=400`、`error_body_present=true`、**`db_project_count=0`** |
+| GT-003 | `gt_003_create_task` | `201`、`task_project_matches=true`、`task_status=TODO`、`task_priority=MEDIUM`、**`db_task_count=1`** |
+| GT-004 | `gt_004_empty_task_title_rejected` | `400`、**`db_task_count=0`** |
+| GT-005 | `gt_005_list_project_tasks_scoped_by_project` | `200`、`list_count=2`、`all_belong_to_project=true` |
+| GT-006 | `gt_006_filter_by_status` | `filter_todo_http_status=200`、`filter_todo_count=1`、`filter_todo_first_title=待办`、`http_invalid_filter_status=400` |
+| GT-006b | `gt_006b_filter_by_tag` | `200`、**`normalized_tags=["ui","urgent"]`**、`tag_filter_count=1`、`tag_filter_first_task_is_tagged=true` |
+| GT-007 | `gt_007_update_task` | `200`、`title_after=新标题`、`assignee_after=张三`、`priority_after=HIGH`、`due_date_after=2020-01-05`、`http_invalid_due_status=400` |
+| GT-008 | `gt_008_change_task_status` | 合法迁移 `200`→`status_after_legal=IN_PROGRESS`；非法输入 `400` 且 `status_after_illegal=IN_PROGRESS`（状态未被改写） |
+| GT-009 | `gt_009_complete_and_reopen_task` | `completed_at_null_before=true`、`status_after_done=DONE`、`completed_at_present=true`、`completed_at_null_after_reopen=true` |
+| GT-010 | `gt_010_get_nonexistent_task` | `http_status=404`、`error_message_present=true`（未退化为成功空对象） |
+| GT-011 | `gt_011_delete_task_is_logical` | `204`、删后读 `404`、`list_count_after_delete=0`、**`db_row_still_present=true`**、**`db_deleted_at_set=true`** |
+| GT-012 | `gt_012_delete_nonempty_project_rejected` | 有有效任务 `409`，任务清完 `204` |
+
+双维度综合台账（`render_combined_table` 原文，13/13 综合 PASSED）：
+
+| GT | API/DB | UI 回读 | 综合 | 不符项 |
+|---|---|---|---|---|
+| GT-001 | PASSED | PASSED | PASSED | — |
+| GT-002 | PASSED | PASSED | PASSED | — |
+| GT-003 | PASSED | PASSED | PASSED | — |
+| GT-004 | PASSED | PASSED | PASSED | — |
+| GT-005 | PASSED | PASSED | PASSED | — |
+| GT-006 | PASSED | PASSED | PASSED | — |
+| GT-006b | PASSED | PASSED | PASSED | — |
+| GT-007 | PASSED | PASSED | PASSED | — |
+| GT-008 | PASSED | 无 UI 口径 | PASSED | — |
+| GT-009 | PASSED | PASSED | PASSED | — |
+| GT-010 | PASSED | 无 UI 口径 | PASSED | — |
+| GT-011 | PASSED | PASSED | PASSED | — |
+| GT-012 | PASSED | PASSED | PASSED | — |
+
+浏览器侧独立交叉核对（不经平台、同工程同配置直跑）：
+`PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/pw-direct.json npx playwright test --reporter=json` →
+**9 passed（25.8 s）**，`stats={expected:9, skipped:0, unexpected:0, flaky:0}`，`PW_EXIT=0`。
+
+### A4-5 变异反证（证明门禁会咬人，共 4 次）
+
+| 变异 | 手法 | 期望的红灯 | 实际结果 |
+|---|---|---|---|
+| A | 渲染模板里 `record("GT-007"` → `record("GT-7"`（断言不动，事实落到矩阵外） | 结构门禁 ＋ 判定都应红 | `generated_suite_declares_an_observation_for_every_matrix_case` **FAILED**（left 含 `GT-7`、缺 `GT-007`）；真跑判定 `total=14, passed=11, failed=2, not_executed=1`：`GT-007 NOT_EXECUTED「报告无该 GT 的运行记录」` ＋ `GT-7 FAILED「矩阵外 GT 编号…不得计入 GT 统计」` |
+| B | 浏览器用例标题 `状态筛选只显示匹配的任务` → 加 ` v2` | UI 对口三条全红 | `generated_ui_suite_titles_match_the_ui_matrix_both_directions` **FAILED**、lib `every_spec_template_title_is_mapped_or_dropped_deliberately` **FAILED**、`ui_matrix_titles_exist_in_the_generated_spec_template` **FAILED**（needle 带右引号，前缀匹配蒙不过去） |
+| C | 平台矩阵把 GT-002 期望 `400` 改成 `422`（期望值不再等于规范） | 真跑必须判该条失败 | 真跑输出 `GT-002 FAILED｜观测值不符：http_create_status = 400，规范要求 422`——**只错那一条**，其余 12 条不受影响，证明期望值不是从报告反推的 |
+| D | 判定逻辑自身的反向夹具（`gt_report` 单测） | 矩阵不得是恒真 | 空报告 ⇒ 13 条 NOT_EXECUTED；GT-010 观测成 `200` ⇒ 只失败该条且 `problems.len()==2`；GT-011 `db_row_still_present=false`（物理删除）⇒ 被抓；缺观测键 ⇒ 判 MISMATCH 而非通过；改函数名 ⇒ 测试名漂移；坏行 ⇒ `MalformedLine{line:14}` 不静默跳过；重复行 ⇒ `Duplicate{GT-001}`；矩阵外编号 ⇒ 标 FAILED 且 `all_passed=false` |
+
+变异 A/C 恢复后重跑真跑用例：`7 passed / 0 failed`；变异 B 恢复后：lib `21 passed`、集成 `7 passed`。
+
+### A4-6 门禁复跑
+
+工作目录 `modlattice/`：
+
+| 命令 | 实际结果 |
+|---|---|
+| `bash scripts/check.sh` | **退出 0**，六步全走完（日志行 30 `1/6 fmt` → 34 `2/6 clippy` → 61 `3/6 test` → 3184 `4/6 check` → 3190 `5/6 doc` → 3387 `6/6 deps`）；开头痛跑 fixtures：`scripts/tests` **Ran 40 tests / OK** ＋ `poc/scripts/tests` **Ran 14 tests / OK**。**模板修好后又重跑了一次**（`/tmp/a4-check2.log`）：同样 **CHECK_EXIT=0**，158 行 `test result: ok`、无 FAILED |
+| 同次 `scripts/evidence.py --f CI` | 末轮（即模板修正后那次）`CI-evidence.md`：`execution_id=EXEC-d905637-56608-124717`、`worktree_digest=5d8cfe9e0890a0c9…`、全 workspace **2125 passed / 0 failed**、`taskflow` **196 / 196 PASSED**，时间戳 `2026-12-21T12:47:17Z`；上一轮（修复前）为 `EXEC-d905637-26172-123304`（2080 → 2125，本批 ＋45），`functional_tests_gt` 套件的 **7 例逐条登记 OK** |
+| `cargo test -p taskflow --lib gt_report` | **21 passed / 0 failed**（0.03 s） |
+| `cargo test -p taskflow --test functional_tests_gt`（**不开**环境开关） | **7 passed / 0 failed**（0.59 s）：只跑结构对口与 NOT_EXECUTED 口径，**不产出任何 GT 通过结论** |
+| `MODLATTICE_TASKFLOW_REAL_BUILD=1 MODLATTICE_TASKFLOW_REAL_UI=1 … cargo test -p taskflow --test functional_tests_gt` | 本轮真跑成功的一次（日志 `.verify-taskflow/gt-a4-real3.log`）：**7 passed / 31.78 s / EXIT=0**，两份取证件落 `gt-a4-evidence/` |
+
+### A4-7 修复后的全绿复跑（四次 RED 后才取到，过程全录）
+
+模板修好（去掉自比竞态）后我连跑了五次复跑：前四次 **均为 RED**，成因各不相同且都已查明：
+
+| 复跑 | 结果 | 根因 | 定性 |
+|---|---|---|---|
+| real4 | `gt_browser_readback` **FAILED** | 我把 `MODLATTICE_TASKFLOW_GT_GEN_DIR` 传成了父目录 `gt-a4d`，而 `phase4_generation::execute()` 只会渲染到 `<数据目录>/generated-taskflow` | **门禁按设计咬人**：断言 `渲染结果与 {GEN_DIR} 指向不一致：生成链不可信，不得拿该目录交差` 当场 RED，没拿旧目录交差 |
+| real5 | `gt_browser_readback` **FAILED**（`stats={expected:8, unexpected:1}`） | 生成用例 `空项目名称不会新增项目` 写了 `await expect(rows).toHaveCount(await rows.count())`：拿瞬时计数自比，基准行未渲染完就取数 ⇒ 竞态 | **真实缺陷**（旧的模板字面量断言发现不了），已改为先等基准行可见再取行数 |
+| real6 | 两个真跑用例均 **FAILED** | `phase4_generation::execute()` 传空 `trusted_digests`，新渲染内容与磁盘旧产物不同时，`ArtifactWriter` 的 Generated 分支按 fail-closed 拒覆盖（`旧摘要与磁盘现状不符，疑似被外部编辑，保留现场`） | **设计如此**（B11 定的“旧摘要绝不能取自磁盘”）：取证必须用干净目录，不能复用已有产物的目录 |
+| real7 ＋ 单例复跑 | `gt_real_run` 与 `gt_browser_readback` **FAILED** | **本机磁盘写满**：`df` 显示 `/System/Volumes/Data` 可用 **238 MiB（100% 已用）**；panic 为 `Os { code: 28, kind: StorageFull }`，内层 `cargo test` 因此退 101、观测报告为空 ⇒ 13 条 `NOT_EXECUTED` | **环境阻塞而非代码失败**：当时不得引用 real3 的绿冒充修复后的绿 |
+| **real8（释放磁盘后）** | **7 passed / 24.96 s / EXIT=0**（日志 `.verify-taskflow/gt-a4-real8.log`） | 经用户授权对 `.verify-taskflow/` 下历史生成工程跑 `cargo clean --manifest-path`（**只删 cargo 可再生 target**，保留 `gen9` 的 `node_modules` 与 `gt-a4e` 热缓存），可用空间从 232 MiB → **8030 MiB** | **修复后的双维度全绿已立住**，取证目录 `gt-a4-evidence/`（20:44 重写） |
+
+real8 本轮事实（均从取证件直读，非引用旧值）：
+
+- 业务维度 `gt-verdict-functional.json`：`execution_id=EXEC-GT-REAL:gt-functional`，`cargo test --offline --test functional -- --test-threads=1`
+  真实退出码 **0**／24285 ms，stdout 摘要 `182853a2f82db353…`、stderr `d8a051797a4d9d94…`，观测报告 **13 行**，
+  `summary={total:13, passed:13, failed:0, not_executed:0, all_passed:true}`。
+- 双维度 `gt-verdict-combined.json`：业务 `EXEC-GT-UI` 退出 0；浏览器 `EXEC-GT-UI:gt-browser`（`npx playwright test
+  --reporter=json`）退出 **0**／14107 ms，stdout 摘要 `4ab8ea79ef6f42a3…`；Playwright `stats={expected:9, skipped:0,
+  unexpected:0, flaky:0}`（12.4 s）；综合台账 **13/13 PASSED**（GT-008／GT-010 的 UI 列仍标「无 UI 口径」）。
+- 两次取证之间未改平台侧代码：只改了生成模板 `tests/taskflow.spec.ts.j2` 的一处断言写法（先等基准行可见再取行数）。
+
+处置：本轮已把「待补取证」补成实跑事实，而不是删掉开关或降级为 `ignored` 后判过。本批结论构成：
+结构/口径双向门禁全绿 ＋ 平台侧判定 21 例单测全绿 ＋ real3／real8 两次逐条运行证据（含双维度 13/13）
+＋ 上述四次 RED 的成因与回归行为（它们本身就是“门禁会咬人”的额外证据）。
+
+## A4 诚实边界
+
+- **默认核心门禁不做真跑**：不开 `MODLATTICE_TASKFLOW_REAL_BUILD`／`_REAL_UI` 时只跑 4 例结构/双向漂移门禁
+  ＋ 1 例 NOT_EXECUTED 口径；“13/13 PASSED”只在带环境开关的真跑日志与取证件里成立。
+- **真跑依赖本机磁盘余量**：本批 real7 因 ENOSPC（可用 238 MiB）假红——表现为内层 `cargo test` 退 101
+  ＋ 报告空⇒平台判 13 条 NOT_EXECUTED（fail-closed 而非假通过）；清理可再生 target 后的 real8 才取到全绿，
+  阐明该维度对环境的依赖强度远高于 Rust 侧门禁。
+- **取证产物不入库**：`.verify-taskflow/` 已被根 `.gitignore` 排除，判定 JSON（`gt-verdict-functional.json` /
+  `gt-verdict-combined.json`）与渲染工程都是本机现场，不是可交接制品；他人拉仓后无法直接复现该结果。
+- **UI 口径只覆盖 11/13**：GT-008（非法状态输入）与 GT-010（NotFound）是纯 API 语义，在
+  `gt_without_ui_criterion()` 里**显式列出**而非默默免测；既不在 UI 矩阵又不在该清单的 GT 会被
+  `combine()` 判为“判定不完整”，因此本批不存在“靠缺口径抬高通过率”的通道。
+- **浏览器环境不是零配置可复现**：靠符号链接复用 `gen9` 的 `node_modules` ＋本机 `chromium-1255`，
+  且 `playwright.config.ts` 的 `reuseExistingServer: true` 意味着服务复用可影响结果；预检的 Node 项仍因
+  本机 v24.13.0 非 22 判 BLOCKED，因此 UI 维度不得读作“CI 可复现的端到端验收”。
+- **执行链仍未合流**：Playwright 与 `cargo test` 虽经 `LocalWorker` 受控执行（命令白名单、禁 shell 拼接、
+  env 剔离密钥、超时/取消整进程组回收），但只落取证件，**未接入 GP-E14～E16 的 Build/Test 证据链与 GT
+  事件链**，平台侧仍看不到逐条 GT 事件。
+- **本批只闭合 B12 实施项 3**：不推进 B12 VERIFIED，不对 §六 最终验收矩阵下结论；无 git remote／未部署
+  外部服务，因此不声称 GitHub Actions 运行过，CI 证据仅为同次 `check.sh` 本地日志。
+

@@ -38,7 +38,7 @@ impl LocalWorker {
     /// 校验并执行一次调用，产出可持久化的 [`BuildTestEvidence`]。
     ///
     /// 纪律：先过 [`CommandPolicy`]（不过即 [`WorkerError::Policy`]，绝不 spawn），再进
-    /// [`process::run_approved`] 真实跑并回收进程组。成功与否以真实退出码为准
+    /// [`crate::worker::process::run_approved`] 真实跑并回收进程组。成功与否以真实退出码为准
     /// （[`BuildTestEvidence::succeeded`]），**不以产物文件是否存在替代构建成功**。
     pub fn execute(
         &self,

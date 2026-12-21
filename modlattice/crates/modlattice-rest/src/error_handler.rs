@@ -58,6 +58,18 @@ impl RestError {
         Self::BadRequest(msg.into())
     }
 
+    /// 404 Not Found（沿用 17 码表：`CAPABILITY_NOT_FOUND` → `RESOURCE_NOT_FOUND` → 404）。
+    ///
+    /// 读侧端口用 `Ok(None)` 表达「库里没有」，协议层必须转成 404，
+    /// 不得回 `data: null` 冒充一次成功读取（GT-010 同类纪律）。
+    #[must_use]
+    pub fn not_found(msg: impl Into<String>) -> Self {
+        Self::Capability(CapabilityError::new(
+            modlattice_capability::CapabilityErrorKind::CapabilityNotFound,
+            msg,
+        ))
+    }
+
     /// 500 Internal Server Error。
     #[must_use]
     pub fn internal(msg: impl Into<String>) -> Self {
@@ -147,6 +159,21 @@ impl From<axum::extract::rejection::JsonRejection> for RestError {
     }
 }
 
+impl From<axum::extract::rejection::QueryRejection> for RestError {
+    /// 非法查询参数（如非数值 `page`）走统一 `ErrorResponse` 体（B11 剩余 §2）。
+    ///
+    /// axum 默认把 `Query` 拒绝直接渲染成 400 纯文本，绕过 §8 的错误契约；这里
+    /// 保留拒绝原因文本（诊断价值）但换成带稳定码的 JSON 体，不放宽解析规则。
+    fn from(rejection: axum::extract::rejection::QueryRejection) -> Self {
+        Self::BadRequest(rejection.body_text())
+    }
+}
+
+/// 把读侧端口的 `Ok(None)` 如实转成 404（带主体描述便于定位）。
+pub fn require_found<T>(value: Option<T>, subject: &str) -> Result<T, RestError> {
+    value.ok_or_else(|| RestError::not_found(format!("{subject} 不存在")))
+}
+
 /// 构造简单错误响应（无上下文/执行 ID）。
 fn make_error_response(code: &str, message: String) -> ErrorResponse {
     ErrorResponse {
@@ -211,6 +238,17 @@ mod tests {
             body.error_code,
             modlattice_kernel::error::code::INVALID_ARGUMENT
         );
+    }
+
+    /// 查询参数拒绝的契约体形状在 `routes` 的真实 HTTP 测试里验证（那里能构造
+    /// `QueryRejection`）；本层只需保证 `BadRequest` 分支产稳定码。
+    #[test]
+    fn bad_request_keeps_reason_and_stable_code() {
+        let err = RestError::bad_request("Failed to deserialize query string: page");
+        let (status, body) = err.to_response_parts();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body.message, "Failed to deserialize query string: page");
+        assert!(body.execution_id.is_none(), "参数错误无执行身份可绑");
     }
 
     #[test]

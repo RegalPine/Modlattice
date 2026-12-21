@@ -8,6 +8,9 @@ import { expect, test } from '@playwright/test';
  *
  * 定位约定：项目列表与任务行的删除按钮文案都是「删除」，getByRole 默认
  * 子串匹配会误命中侧栏按钮，因此所有动作都按 data-testid 精确限定到目标行。
+ *
+ * GT 对口：平台侧 `e2e/gt_report.rs::ui_matrix()` 按下面的**用例标题原文**逐条映射 GT，
+ * 标题改名会使平台判定为「UI 证据缺失」而不是静默跳过（Playwright JSON 报告为唯一事实来源）。
  */
 
 test('创建项目与任务后可见，并可按标签筛选', async ({ page }) => {
@@ -107,6 +110,103 @@ test('空标题不会发出请求，表单给出可读原因', async ({ page }) 
   await page.getByTestId('task-submit').click();
   await expect(page.getByTestId('form-error')).toContainText('任务标题不能为空');
 });
+
+test('空项目名称不会新增项目', async ({ page }) => {
+  await page.goto('/');
+
+  // 先建一个真项目作为基准行，再提交全空格名称：前端口径是「不发出请求、不新增行」。
+  const projectName = `E2E 空名 ${Date.now()}`;
+  const rows = page.locator('[data-testid^="project-row-"]');
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  // 必须等基准行真正渲染出来再取行数：拿瞬时计数自比（toHaveCount(await count())）会竞态。
+  await expect(projectEntry(page, projectName)).toBeVisible();
+  const before = await rows.count();
+
+  await page.getByLabel('新项目名称').fill('   ');
+  await page.getByTestId('create-project').click();
+  await expect(rows).toHaveCount(before);
+  await expect(projectEntry(page, projectName)).toBeVisible();
+  await expect(page.getByTestId('page-error')).toHaveCount(0);
+});
+
+test('切换项目只显示该项目的任务', async ({ page }) => {
+  await page.goto('/');
+  await clearFilters(page);
+
+  const projectA = `E2E 甲 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectA);
+  await page.getByTestId('create-project').click();
+  await page.getByTestId('task-title').fill('甲项目任务');
+  await page.getByTestId('task-submit').click();
+  await expect(page.getByTestId('task-items')).toContainText('甲项目任务');
+
+  const projectB = `E2E 乙 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectB);
+  await page.getByTestId('create-project').click();
+  await expect(page.getByTestId('task-empty')).toBeVisible();
+  await expect(page.getByTestId('task-items')).toHaveCount(0);
+
+  await projectEntry(page, projectA).click();
+  await expect(page.getByTestId('task-items')).toContainText('甲项目任务');
+  await expect(page.locator('[data-testid^="task-row-"]')).toHaveCount(1);
+});
+
+test('状态筛选只显示匹配的任务', async ({ page }) => {
+  await page.goto('/');
+  await clearFilters(page);
+
+  const projectName = `E2E 状态筛 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  await page.getByTestId('task-title').fill('将被完成的任务');
+  await page.getByTestId('task-submit').click();
+  await page.getByTestId('complete-task').click();
+  await expect(page.getByTestId('task-items')).toContainText('已完成');
+
+  await page.getByTestId('filter-status').selectOption('DONE');
+  await expect(page.getByTestId('task-items')).toContainText('将被完成的任务');
+
+  await page.getByTestId('filter-status').selectOption('TODO');
+  await expect(page.getByTestId('task-empty')).toBeVisible();
+
+  await page.getByTestId('filter-status').selectOption('');
+  await expect(page.getByTestId('task-items')).toContainText('将被完成的任务');
+});
+
+test('编辑任务的标题、负责人、优先级与截止日期后列表一致回读', async ({ page }) => {
+  await page.goto('/');
+  await clearFilters(page);
+
+  const projectName = `E2E 编辑 ${Date.now()}`;
+  await page.getByLabel('新项目名称').fill(projectName);
+  await page.getByTestId('create-project').click();
+  await page.getByTestId('task-title').fill('待编辑任务');
+  await page.getByTestId('task-submit').click();
+
+  const row = page.locator('[data-testid^="task-row-"]').first();
+  await row.getByTestId('edit-task').click();
+  await expect(page.getByTestId('task-title')).toHaveValue('待编辑任务');
+
+  await page.getByTestId('task-title').fill('已编辑任务');
+  await page.getByTestId('task-assignee').fill('李四');
+  await page.getByTestId('task-priority').selectOption('HIGH');
+  await page.getByTestId('task-due-date').fill('2020-02-09');
+  await page.getByTestId('task-submit').click();
+
+  const items = page.getByTestId('task-items');
+  await expect(items).toContainText('已编辑任务');
+  await expect(items).toContainText('负责人：李四');
+  await expect(items).toContainText('优先级：高');
+  await expect(items).toContainText('截止：2020-02-09');
+  await expect(items).not.toContainText('待编辑任务');
+});
+
+/** 清空筛选：用例之间共用同一个后端数据库，残留筛选会把后续用例带偏。 */
+async function clearFilters(page: import('@playwright/test').Page) {
+  await page.getByTestId('filter-status').selectOption('');
+  await page.getByTestId('filter-tag').fill('');
+}
 
 /** 项目侧栏入口按钮（exact 避免命中「删除项目 …」的 aria-label）。 */
 function projectEntry(page: import('@playwright/test').Page, name: string) {

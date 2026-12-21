@@ -27,6 +27,11 @@ pub struct ApprovalRecord {
     pub created_at: String,
     /// 决策时间。
     pub decided_at: Option<String>,
+    /// 实际作出决定的主体（B11 剩余 §1：审批页要能回答「谁批准的」）。
+    ///
+    /// 与 `approver_id`（**指定**审批人）不同：只有真正调过 `decide` 的主体才写入。
+    /// 0014 迁移前的历史行为 `None`，读作「决定主体未留痕」，不得拿 `approver_id` 回填。
+    pub decided_by: Option<String>,
     /// 被批准主体（actor 文本形态）；未绑定为空。
     pub subject: Option<String>,
     /// 被批准操作（能力权限名）；未绑定为空。
@@ -65,11 +70,15 @@ pub trait ApprovalRepository: Send + Sync {
         approver_id: &str,
         page: Page,
     ) -> RepositoryResult<PageOf<ApprovalRecord>>;
-    /// 更新决策。
+    /// 更新决策，并在同一条语句内留下决定主体。
+    ///
+    /// 返回受影响行数：`0` 表示该记录已不再是待决态（决定不可重改）或不存在，
+    /// 调用方据此判定是否真正生效，不得把 `0` 当成功。
     fn decide(
         &self,
         approval_id: &str,
         decision: &str,
         decided_at: &str,
+        decided_by: &str,
     ) -> RepositoryResult<usize>;
 }

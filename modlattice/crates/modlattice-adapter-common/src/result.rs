@@ -1,6 +1,6 @@
 //! 统一能力结果模型（ARCH-014 §8.2）。
 //!
-//! `CapabilityExecutor` 返回的 [`CapabilityExecutionResult`] 经本模块转换为各协议的
+//! `CapabilityExecutor` 返回的 [`modlattice_capability::CapabilityExecutionResult`] 经本模块转换为各协议的
 //! 外层格式。各协议可以使用不同响应格式，但核心结果结构保持一致。
 
 use serde::{Deserialize, Serialize};

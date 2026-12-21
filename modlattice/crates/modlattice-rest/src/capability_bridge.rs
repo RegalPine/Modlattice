@@ -1,6 +1,6 @@
 //! 同步能力执行桥（B08 §6：REST controller 只做 HTTP↔能力映射，业务在核心）。
 //!
-//! 需求／基线等 P0 工作流的真实落库都发生在 [`CapabilityExecutionService`] → 执行器
+//! 需求／基线等 P0 工作流的真实落库都发生在 [`modlattice_application::CapabilityExecutionService`] → 执行器
 //! → Handler → 仓储这条**三协议共享**的链路上。本模块提供统一的边界工具：
 //! 从请求头构造可信 [`ExecutionContext`]（身份不来自请求体），把
 //! [`CapabilityExecutionResult`] 投影成协议中立的 [`ExecutionOutcome`]，

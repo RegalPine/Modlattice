@@ -17,11 +17,20 @@ use modlattice_adapter_common::execution_bridge::{
     AdmissionCommand, AdmissionError, AdmissionErrorKind, AdmissionStatus, ExecutionAdmission,
     Receipt,
 };
+use modlattice_kernel::TenantId;
 use modlattice_rest::routes::{AppState, build_router_with_state};
+
+/// 把替身装成一个已声明宿主租户的 REST 状态（§十一 A3：无权威则作用域端点回 503）。
+fn assembled_state(admission: Arc<StubAdmission>) -> AppState {
+    AppState::with_admission(admission)
+        .with_tenant_authority(TenantId::parse("local").expect("夹具租户合法"))
+}
 
 /// 记录受理事实的确定性测试替身（与真实入口同契约，不含持久层）。
 struct StubAdmission {
     entries: Mutex<HashMap<String, AdmissionStatus>>,
+    /// 受理时记录的归属租户（§十一 A3：替身同样不留无作用域入口）。
+    owners: Mutex<HashMap<String, String>>,
     next_id: Mutex<u64>,
 }
 
@@ -29,12 +38,22 @@ impl StubAdmission {
     fn new() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
+            owners: Mutex::new(HashMap::new()),
             next_id: Mutex::new(0),
         }
     }
 
     fn snapshot(&self, execution_id: &str) -> Option<AdmissionStatus> {
         self.entries.lock().unwrap().get(execution_id).cloned()
+    }
+
+    /// 受理时记录的归属租户是否与请求租户一致（§十一 A3 作用域语义）。
+    fn owns(&self, tenant: &modlattice_kernel::TenantId, execution_id: &str) -> bool {
+        self.owners
+            .lock()
+            .unwrap()
+            .get(execution_id)
+            .is_some_and(|owner| owner == tenant.as_str())
     }
 }
 
@@ -66,6 +85,10 @@ impl ExecutionAdmission for StubAdmission {
             .lock()
             .unwrap()
             .insert(execution_id.clone(), status);
+        self.owners
+            .lock()
+            .unwrap()
+            .insert(execution_id.clone(), command.tenant.clone());
         Ok(Receipt {
             execution_id,
             status: "ACCEPTED".into(),
@@ -76,12 +99,33 @@ impl ExecutionAdmission for StubAdmission {
         })
     }
 
-    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+    fn status(
+        &self,
+        tenant: &modlattice_kernel::TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError> {
+        // §十一 A3：替身也必须按作用域筛——否则「契约形状」测试会比真实实现宽。
+        if !self.owns(tenant, execution_id) {
+            return Err(AdmissionError::new(
+                AdmissionErrorKind::NotFound,
+                "本租户作用域内没有该执行",
+            ));
+        }
         self.snapshot(execution_id)
             .ok_or_else(|| AdmissionError::new(AdmissionErrorKind::NotFound, "执行不存在"))
     }
 
-    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+    fn cancel(
+        &self,
+        tenant: &modlattice_kernel::TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError> {
+        if !self.owns(tenant, execution_id) {
+            return Err(AdmissionError::new(
+                AdmissionErrorKind::NotFound,
+                "本租户作用域内没有该执行",
+            ));
+        }
         let mut entries = self.entries.lock().unwrap();
         let entry = entries
             .get_mut(execution_id)
@@ -107,7 +151,7 @@ async fn serve(state: AppState) -> SocketAddr {
 #[tokio::test]
 async fn accept_then_poll_then_cancel_reads_back_same_fact() {
     let admission = Arc::new(StubAdmission::new());
-    let addr = serve(AppState::with_admission(admission.clone())).await;
+    let addr = serve(assembled_state(admission.clone())).await;
     let client = reqwest::Client::new();
 
     // 1. POST → 202 + execution_id + Location。
@@ -177,7 +221,7 @@ async fn accept_then_poll_then_cancel_reads_back_same_fact() {
 
 #[tokio::test]
 async fn unknown_execution_returns_404() {
-    let addr = serve(AppState::with_admission(Arc::new(StubAdmission::new()))).await;
+    let addr = serve(assembled_state(Arc::new(StubAdmission::new()))).await;
     let resp = reqwest::Client::new()
         .get(format!("http://{addr}/api/v1/executions/does-not-exist"))
         .send()
@@ -191,7 +235,7 @@ async fn unknown_execution_returns_404() {
 #[tokio::test]
 async fn overload_maps_to_503_without_fake_accepted() {
     let admission = Arc::new(StubAdmission::new());
-    let addr = serve(AppState::with_admission(admission.clone())).await;
+    let addr = serve(assembled_state(admission.clone())).await;
     let big = serde_json::json!({"blob": "x".repeat(5000)});
     let resp = reqwest::Client::new()
         .post(format!("http://{addr}/api/v1/executions"))
@@ -223,4 +267,103 @@ async fn unassembled_state_still_returns_503() {
     assert_eq!(resp.status(), 503);
     let body: serde_json::Value = resp.json().await.unwrap();
     assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE");
+}
+
+/// §十一 A3：请求头 `x-tenant` 属客户端自报，不得成为租户权威。
+///
+/// 负例要证的不是「头被读到了」，而是**头没有改变任何结论**：宿主权威是 `local`，
+/// 客户端声称 `acme` 时受理仍归 `local`（否则轮换头部就能绕过按租户在飞预算），
+/// 且宿主作用域内仍能回读到它（否则就是把自己的行筛没了）。
+#[tokio::test]
+async fn forged_tenant_header_does_not_move_the_execution() {
+    let admission = Arc::new(StubAdmission::new());
+    let addr = serve(assembled_state(admission.clone())).await;
+    let client = reqwest::Client::new();
+
+    let resp = client
+        .post(format!("http://{addr}/api/v1/executions"))
+        .header("x-tenant", "acme")
+        .json(&serde_json::json!({
+            "capability_id": "generation.run",
+            "input": {"target": "app"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 202, "自报头不得影响受理本身");
+    let body: serde_json::Value = resp.json().await.unwrap();
+    let execution_id = body["data"]["execution_id"].as_str().unwrap().to_string();
+
+    // 归属仍是宿主租户：替身里记的就是受理时实际下发的租户。
+    assert_eq!(
+        admission
+            .owners
+            .lock()
+            .unwrap()
+            .get(&execution_id)
+            .map(String::as_str),
+        Some("local"),
+        "x-tenant 不得改写执行归属"
+    );
+
+    // 宿主作用域内回读同一事实（200），带同样自报头也不被筛掉。
+    let resp = client
+        .get(format!("http://{addr}/api/v1/executions/{execution_id}"))
+        .header("x-tenant", "acme")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200, "自己的行必须仍能在自己作用域读到");
+}
+
+/// §十一 A3：宿主未声明租户权威时，作用域端点一律 503。
+///
+/// 这是「不留无作用域旁路」的反面证明：端口已注入、受理入口已注入，但没有任何
+/// 可信租户可用时，宁可拒绝服务，也不返回全库结果。
+#[tokio::test]
+async fn scoped_reads_are_unavailable_without_a_tenant_authority() {
+    let admission = Arc::new(StubAdmission::new());
+    // 只注入受理入口，故意不注入宿主租户权威。
+    let addr = serve(AppState::with_admission(admission.clone())).await;
+    let client = reqwest::Client::new();
+
+    // 先拿到一条真实存在的执行 ID（POST 同样无权威 → 503，故直接从替身造）。
+    let command = AdmissionCommand {
+        capability_id: "generation.run".into(),
+        capability_version: "1.0.0".into(),
+        tenant: "local".into(),
+        actor_id: "a".into(),
+        workspace_id: "w".into(),
+        correlation_id: "c".into(),
+        idempotency_key: None,
+        input: serde_json::json!({}),
+    };
+    let receipt = admission.accept(&command).unwrap();
+
+    for path in [
+        format!("/api/v1/executions?{}", "page=1"),
+        format!("/api/v1/executions/{}", receipt.execution_id),
+        format!("/api/v1/executions/{}/logs", receipt.execution_id),
+    ] {
+        let resp = client
+            .get(format!("http://{addr}{path}"))
+            .header("x-tenant", "acme")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 503, "{path}：无权威不得退化成全库可读");
+        let body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body["error_code"], "RESOURCE_UNAVAILABLE", "{path}");
+    }
+
+    let cancelled = client
+        .post(format!(
+            "http://{addr}/api/v1/executions/{}/cancel",
+            receipt.execution_id
+        ))
+        .header("x-tenant", "acme")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status(), 503, "无权威同样不得代他人取消");
 }

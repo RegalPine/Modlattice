@@ -3,34 +3,26 @@
 //! 提供工程生成的计划、执行、差异查看接口。
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationParams};
+use modlattice_adapter_common::query_ports::{
+    GenerationDetailView, GenerationDiffView, GenerationSummaryView,
+};
+
+use crate::error_handler::{ApiResponse, RestError, require_found};
+use crate::pagination::{PaginatedResponse, PaginationParams, paged};
 use crate::routes::AppState;
+use crate::typed_query::TypedQuery;
 
 /// 生成列表查询参数。
 #[derive(Debug, Deserialize)]
 pub struct ListGenerationsParams {
     #[serde(flatten)]
     pub pagination: PaginationParams,
-    /// 按项目 ID 过滤。
+    /// 按项目 ID 过滤（必填：生成记录不按项目检索就会跨项目全表扫）。
     pub project_id: Option<String>,
-}
-
-/// 生成记录摘要。
-#[derive(Debug, Serialize)]
-pub struct GenerationSummary {
-    /// 生成 ID。
-    pub id: String,
-    /// 项目 ID。
-    pub project_id: String,
-    /// 状态。
-    pub status: String,
-    /// 创建时间。
-    pub created_at: String,
 }
 
 /// 生成计划请求体。
@@ -84,12 +76,28 @@ pub struct GenerationRunRequest {
     pub idempotency_key: Option<String>,
 }
 
-/// `GET /api/v1/generations` — 列出工程生成记录。
+/// `GET /api/v1/generations` — 列出工程生成记录（按项目检索，最近优先）。
 pub async fn list_generations(
-    Query(_params): Query<ListGenerationsParams>,
-    State(_state): State<AppState>,
-) -> Result<Json<PaginatedResponse<GenerationSummary>>, RestError> {
-    Err(RestError::unavailable())
+    TypedQuery(params): TypedQuery<ListGenerationsParams>,
+    State(state): State<AppState>,
+) -> Result<Json<PaginatedResponse<GenerationSummaryView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let envelope =
+        port.list_generations(params.project_id.as_deref(), params.pagination.page_query())?;
+    Ok(Json(paged(envelope, std::convert::identity)))
+}
+
+/// `GET /api/v1/generations/:id` — 生成记录详情（真实写入／跳过路径与失败原因）。
+pub async fn get_generation(
+    Path(generation_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<GenerationDetailView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let detail = require_found(
+        port.generation(&generation_id)?,
+        &format!("生成记录 {generation_id}"),
+    )?;
+    Ok(Json(ApiResponse::success(detail)))
 }
 
 /// `POST /api/v1/generations/plan` — 创建生成计划。
@@ -109,9 +117,17 @@ pub async fn run_generation(
 }
 
 /// `GET /api/v1/generations/:id/diff` — 查看生成差异。
+///
+/// 条目只由已落库的 `written_paths`／`skipped_paths` 构成（写入＝UPDATED、
+/// 跳过＝UNCHANGED），不按目录重新比对——那是另一套事实来源。
 pub async fn get_generation_diff(
-    Path(_generation_id): Path<String>,
-    State(_state): State<AppState>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, RestError> {
-    Err(RestError::unavailable())
+    Path(generation_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<GenerationDiffView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let diff = require_found(
+        port.generation_diff(&generation_id)?,
+        &format!("生成记录 {generation_id}"),
+    )?;
+    Ok(Json(ApiResponse::success(diff)))
 }

@@ -113,6 +113,19 @@ impl McpGateway {
         )
     }
 
+    /// 解析受理元工具的租户作用域（§十一 A3）。
+    ///
+    /// 残余与边界（如实记录，不自称已解决）：`status`／`cancel` 现在必须携带租户
+    /// 作用域，但 MCP 侧的租户值仍来自工具参数而非已验证会话，因此它只构成
+    /// 「同一入口不可无作用域读库」的形状约束，不构成可信隔离；与 REST
+    /// （会话优先、否则宿主权威）不同构。收敛需先给 MCP 绑定可信会话，属后续批次。
+    fn admission_tenant(
+        str_field: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<modlattice_kernel::TenantId, String> {
+        let raw = str_field("tenant").unwrap_or_else(|| "local".to_string());
+        modlattice_kernel::TenantId::parse(&raw).ok_or(raw)
+    }
+
     /// 调度一个异步受理元工具（accept／status／cancel），复用共享 [`ExecutionAdmission`]。
     ///
     /// 身份取自已解析的可信 [`ExecutionContext`]（会话绑定主体，不由客户端自报）；
@@ -174,7 +187,16 @@ impl McpGateway {
                         "execution.status 需要 execution_id",
                     );
                 };
-                match admission.status(&execution_id) {
+                let tenant = match Self::admission_tenant(&str_field) {
+                    Ok(tenant) => tenant,
+                    Err(raw) => {
+                        return admission_tool_error(
+                            "INVALID_ARGUMENT",
+                            &format!("租户标识非法：{raw}"),
+                        );
+                    }
+                };
+                match admission.status(&tenant, &execution_id) {
                     Ok(snapshot) => {
                         CallToolResult::structured(admission_status_json(&snapshot)).into()
                     }
@@ -188,7 +210,16 @@ impl McpGateway {
                         "execution.cancel 需要 execution_id",
                     );
                 };
-                match admission.cancel(&execution_id) {
+                let tenant = match Self::admission_tenant(&str_field) {
+                    Ok(tenant) => tenant,
+                    Err(raw) => {
+                        return admission_tool_error(
+                            "INVALID_ARGUMENT",
+                            &format!("租户标识非法：{raw}"),
+                        );
+                    }
+                };
+                match admission.cancel(&tenant, &execution_id) {
                     Ok(snapshot) => {
                         CallToolResult::structured(admission_status_json(&snapshot)).into()
                     }
@@ -385,7 +416,13 @@ fn admission_tools() -> Vec<Tool> {
     .unwrap_or_default();
     let id_schema: JsonObject = serde_json::json!({
         "type": "object",
-        "properties": { "execution_id": { "type": "string" } },
+        "properties": {
+            "execution_id": { "type": "string" },
+            "tenant": {
+                "type": "string",
+                "description": "读作用域租户，缺省 local；跨租户命中与不存在同为 NotFound"
+            }
+        },
         "required": ["execution_id"]
     })
     .as_object()
@@ -400,7 +437,7 @@ fn admission_tools() -> Vec<Tool> {
         .with_title("Accept execution".to_string()),
         Tool::new(
             TOOL_EXECUTION_STATUS,
-            "回读一条执行的真实状态投影（只读）。",
+            "回读一条执行的真实状态投影（只读，限定在租户作用域内）。",
             id_schema.clone(),
         )
         .with_title("Execution status".to_string())
@@ -413,7 +450,7 @@ fn admission_tools() -> Vec<Tool> {
         )),
         Tool::new(
             TOOL_EXECUTION_CANCEL,
-            "取消一条执行并回读取消后的状态。",
+            "在租户作用域内取消一条执行并回读取消后的状态。",
             id_schema,
         )
         .with_title("Cancel execution".to_string()),

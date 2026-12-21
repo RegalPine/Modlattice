@@ -99,11 +99,12 @@ export function Monitor({ query }: PageProps) {
 function ExecutionLogs({ executionId }: { executionId: string }) {
   const { client } = useSession();
   const logs = useResource(() => client.getExecutionLogs(executionId), [client, executionId]);
+  const page = logs.data?.items ?? [];
 
   return (
     <>
       <PageState state={logs.state} detail={logs.detail ?? undefined} />
-      {logs.data && logs.data.length > 0 ? (
+      {page.length > 0 ? (
         <table className="table">
           <thead>
             <tr>
@@ -113,7 +114,7 @@ function ExecutionLogs({ executionId }: { executionId: string }) {
             </tr>
           </thead>
           <tbody>
-            {logs.data.map((entry, index) => (
+            {page.map((entry, index) => (
               <tr key={`${entry.timestamp}-${index}`}>
                 <td>{entry.timestamp}</td>
                 <td>{entry.level}</td>
@@ -122,6 +123,10 @@ function ExecutionLogs({ executionId }: { executionId: string }) {
             ))}
           </tbody>
         </table>
+      ) : null}
+      {/* 后端只给 has_next（日志条数不来自 COUNT），不拿本页长度冒充总数。 */}
+      {logs.data?.pagination.has_next ? (
+        <p className="muted">还有更多日志未展示（默认只读首页）。</p>
       ) : null}
       <button className="button" type="button" onClick={logs.reload}>
         重新读取日志

@@ -37,8 +37,8 @@ use modlattice_repository::{
 use rusqlite::{Connection, OptionalExtension, params, types::Value};
 
 use crate::store::{
-    SqliteStore, is_unique_violation, map_sql, read_model_id, read_revision_id, read_timestamp,
-    stamp, window, window_bounds,
+    SqliteStore, count_rows, is_unique_violation, map_sql, read_model_id, read_revision_id,
+    read_timestamp, stamp, window, window_bounds,
 };
 
 /// 修订行的原始列值：先取字符串再重建领域对象，避免在 SQL 层做业务判定。
@@ -790,17 +790,26 @@ impl ModelRepository for SqliteStore {
             args.push(Value::Text(stamp(&since)));
             clauses.push(format!("m.updated_at >= ?{}", args.len()));
         }
+        let where_clause = if clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", clauses.join(" AND "))
+        };
+        // 总数与窗口共享同一组过滤绑定（在推入 LIMIT/OFFSET 之前数）：
+        // 列表页的「共 N 条 / M 页」必须是数出来的，不能由 offset + len 推算。
+        let filter_refs: Vec<&dyn rusqlite::ToSql> =
+            args.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        let total = count_rows(
+            &guard,
+            &format!("SELECT COUNT(*) FROM models m {where_clause}"),
+            &filter_refs,
+        )?;
         args.push(Value::Integer(i64::from(page.limit()) + 1));
         let limit_index = args.len();
         args.push(Value::Integer(
             i64::try_from(page.offset).unwrap_or(i64::MAX),
         ));
         let offset_index = args.len();
-        let where_clause = if clauses.is_empty() {
-            String::new()
-        } else {
-            format!("WHERE {}", clauses.join(" AND "))
-        };
         let sql = format!(
             "SELECT m.model_id AS model_id, m.name AS name, m.model_type AS model_type, \
                 m.status AS status, m.schema_id AS schema_id, m.current_revision_id AS current_revision_id, \
@@ -848,7 +857,7 @@ impl ModelRepository for SqliteStore {
                 revision_count: count as u64,
             });
         }
-        Ok(PageOf::from_window(items, page))
+        Ok(PageOf::from_window(items, page).with_total(total))
     }
 
     fn update_metadata(&self, update: &ModelUpdate) -> RepositoryResult<ModelRecord> {
@@ -1144,6 +1153,12 @@ impl ModelRepository for SqliteStore {
         page: Page,
     ) -> RepositoryResult<PageOf<RevisionMeta>> {
         let guard = self.conn()?;
+        // 修订总数与窗口同条件计数：详情页要显示真实修订数，不拿本页行数冒充。
+        let total = count_rows(
+            &guard,
+            "SELECT COUNT(*) FROM model_revisions WHERE model_id = ?1",
+            &[&model_id.to_text() as &dyn rusqlite::ToSql],
+        )?;
         let sql = format!(
             "SELECT {REVISION_COLUMNS} FROM model_revisions WHERE model_id = ?1 \
              ORDER BY {} LIMIT ?2 OFFSET ?3",
@@ -1175,7 +1190,7 @@ impl ModelRepository for SqliteStore {
                 Ok(meta)
             })
             .collect::<RepositoryResult<Vec<RevisionMeta>>>()?;
-        Ok(PageOf::from_window(items, page))
+        Ok(PageOf::from_window(items, page).with_total(total))
     }
 
     fn detect_inconsistency(&self) -> RepositoryResult<Vec<Inconsistency>> {

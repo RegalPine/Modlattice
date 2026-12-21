@@ -2,21 +2,26 @@
 //!
 //! 提供执行记录的受理、查询、取消接口。异步受理使用 202 Accepted + 轮询模式
 //! （ARCH-014 §4.5、B08 §1）；查询与取消复用**三协议共享的可信受理入口**
-//! [`ExecutionAdmission`]（B08 §5／§6），不各写一份业务判定。
+//! [`modlattice_adapter_common::execution_bridge::ExecutionAdmission`]（B08 §5／§6），不各写一份业务判定。
 //!
 //! 未装配（`AppState` 无 `admission`）时一律回 503，绝不返回合成成功（B08 纪律）。
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use modlattice_adapter_common::execution_bridge::{AdmissionCommand, AdmissionStatus, Receipt};
-use modlattice_kernel::{ActorId, CorrelationId, EntityId, WorkspaceId};
+use modlattice_adapter_common::query_ports::{
+    ExecutionListQuery, ExecutionLogView, ExecutionSummaryView, ReadScope,
+};
+use modlattice_kernel::{ActorId, CorrelationId, EntityId, TenantId, WorkspaceId};
 
+use crate::controllers::auth::bearer;
 use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationParams};
+use crate::pagination::{PaginatedResponse, PaginationParams, paged};
 use crate::routes::AppState;
+use crate::typed_query::TypedQuery;
 
 /// 执行列表查询参数。
 #[derive(Debug, Deserialize)]
@@ -27,19 +32,6 @@ pub struct ListExecutionsParams {
     pub capability_id: Option<String>,
     /// 按状态过滤。
     pub status: Option<String>,
-}
-
-/// 执行摘要视图。
-#[derive(Debug, Serialize)]
-pub struct ExecutionSummary {
-    /// 执行 ID。
-    pub id: String,
-    /// 能力 ID。
-    pub capability_id: String,
-    /// 能力版本。
-    pub capability_version: String,
-    /// 执行状态（11 态之一）。
-    pub status: String,
 }
 
 /// 执行详情视图（由 [`AdmissionStatus`] 快照投影，与 CLI／MCP 逐字段一致，B08 §5）。
@@ -90,13 +82,19 @@ fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 /// 从请求体 + 头部构建中性受理命令（B08 §1：字段来自已认证调用上下文）。
-fn admission_command(headers: &HeaderMap, body: ExecuteRequest) -> AdmissionCommand {
+///
+/// 租户不从这里取：它由 [`resolve_tenant`] 给定（已验证会话或宿主权威）。
+fn admission_command(
+    headers: &HeaderMap,
+    body: ExecuteRequest,
+    tenant: &TenantId,
+) -> AdmissionCommand {
     AdmissionCommand {
         capability_id: body.capability_id,
         capability_version: body
             .capability_version
             .unwrap_or_else(|| "1.0.0".to_string()),
-        tenant: header_str(headers, "x-tenant").unwrap_or_else(|| "local".to_string()),
+        tenant: tenant.as_str().to_string(),
         actor_id: header_str(headers, "x-actor-id")
             .unwrap_or_else(|| ActorId::new(EntityId::now_v7()).to_text()),
         workspace_id: header_str(headers, "x-workspace-id")
@@ -108,24 +106,68 @@ fn admission_command(headers: &HeaderMap, body: ExecuteRequest) -> AdmissionComm
     }
 }
 
-/// `GET /api/v1/executions` — 列出执行记录（真实查询属后续批次，未装配回 503）。
+/// 解析本次请求的租户权威（§十一 A3：跨租户隔离只能建在可信租户上）。
+///
+/// 优先级：
+/// 1. 携带了 `Authorization: Bearer` → 必须经 [`AuthPort`](modlattice_adapter_common::ports::AuthPort)
+///    验真，租户取会话身份；令牌无效直接上浮为拒绝，**不得降级回宿主默认租户**
+///    （那等于允许用一个失效令牌蹭宿主租户读全库）。
+/// 2. 未携带令牌 → 用宿主声明的租户权威（Local Edition 只有一个宿主租户）。
+/// 3. 宿主未声明权威 → 503：宁可服务不可用，也不开一个无作用域的读旁路。
+///
+/// 请求头 `x-tenant` **不参与判定**：它是客户端自报值，拿它当租户既能把执行行
+/// 归到任意租户，也能轮换头部绕过按租户在飞预算（原实现正是这么取的）。
+fn resolve_tenant(state: &AppState, headers: &HeaderMap) -> Result<TenantId, RestError> {
+    if let Some(token) = bearer(headers) {
+        let auth = state.auth().cloned().ok_or_else(RestError::unavailable)?;
+        let identity = auth.verify(&token)?;
+        return TenantId::parse(&identity.tenant).ok_or_else(|| {
+            RestError::bad_request("会话携带的租户标识不合法，无法据此划定读作用域")
+        });
+    }
+    state
+        .tenant_authority()
+        .cloned()
+        .ok_or_else(RestError::unavailable)
+}
+
+/// `GET /api/v1/executions` — 列出执行记录（B11 剩余 §1：经宿主读侧端口回查真实库）。
+///
+/// 过滤条件与分页都下推到 `ExecutionQueryPort`；未注入端口仍回 503。
+/// §十一 A3：列表只在解析出的租户作用域内返回（约束下推到查询，不是取全量再筛）。
 pub async fn list_executions(
-    Query(_params): Query<ListExecutionsParams>,
-    State(_state): State<AppState>,
-) -> Result<Json<PaginatedResponse<ExecutionSummary>>, RestError> {
-    Err(RestError::unavailable())
+    headers: HeaderMap,
+    TypedQuery(params): TypedQuery<ListExecutionsParams>,
+    State(state): State<AppState>,
+) -> Result<Json<PaginatedResponse<ExecutionSummaryView>>, RestError> {
+    // 先解析作用域再碰端口：没有可信租户就不应该发起一次无约束查库。
+    let scope = ReadScope::new(resolve_tenant(&state, &headers)?);
+    let port = state
+        .executions()
+        .cloned()
+        .ok_or_else(RestError::unavailable)?;
+    let query = ExecutionListQuery {
+        capability_id: params.capability_id,
+        status: params.status,
+    };
+    let envelope = port.list(&scope, &query, params.pagination.page_query())?;
+    Ok(Json(paged(envelope, std::convert::identity)))
 }
 
 /// `GET /api/v1/executions/:id` — 获取执行详情（B08 §5：回读真实执行及产物引用）。
+///
+/// §十一 A3：详情同样受租户作用域约束，跨租户回 404（与不存在同形，不泄露存在性）。
 pub async fn get_execution(
     Path(execution_id): Path<String>,
+    headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<ExecutionDetail>>, RestError> {
+    let tenant = resolve_tenant(&state, &headers)?;
     let admission = state
         .admission()
         .cloned()
         .ok_or_else(RestError::unavailable)?;
-    let status = admission.status(&execution_id)?;
+    let status = admission.status(&tenant, &execution_id)?;
     Ok(Json(ApiResponse::success(ExecutionDetail::from(status))))
 }
 
@@ -179,11 +221,12 @@ pub async fn execute_capability(
     headers: HeaderMap,
     Json(body): Json<ExecuteRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<ApiResponse<AcceptedReceipt>>), RestError> {
+    let tenant = resolve_tenant(&state, &headers)?;
     let admission = state
         .admission()
         .cloned()
         .ok_or_else(RestError::unavailable)?;
-    let command = admission_command(&headers, body);
+    let command = admission_command(&headers, body, &tenant);
     let receipt = admission.accept(&command)?;
     let view = AcceptedReceipt::from_receipt(&receipt);
     let mut response_headers = HeaderMap::new();
@@ -197,36 +240,42 @@ pub async fn execute_capability(
     ))
 }
 
-/// 日志条目。
-#[derive(Debug, Serialize)]
-pub struct LogEntry {
-    /// 时间戳。
-    pub timestamp: String,
-    /// 级别。
-    pub level: String,
-    /// 消息。
-    pub message: String,
-}
-
-/// `GET /api/v1/executions/:id/logs` — 获取执行日志（真实日志属 B09 受控进程，未装配回 503）。
+/// `GET /api/v1/executions/:id/logs` — 回读一次执行的真实日志事实。
+///
+/// 条目全部由 `ExecutionRecord` 列与已登记证据投影而来（B08 §2：原始 stdout／
+/// 任务输入正文不得倒进日志）；因此“日志少”等价于“落库事实少”，不存
+/// 在补齐空间。分页而非全量返回：`has_next` 为真时调用方能看到还有未读条目。
+///
+/// §十一 A3：日志是**内容读取路径**，必须经租户作用域；归属不符与不存在同为 404。
 pub async fn get_execution_logs(
-    Path(_execution_id): Path<String>,
-    State(_state): State<AppState>,
-) -> Result<Json<ApiResponse<Vec<LogEntry>>>, RestError> {
-    Err(RestError::unavailable())
+    Path(execution_id): Path<String>,
+    headers: HeaderMap,
+    TypedQuery(params): TypedQuery<PaginationParams>,
+    State(state): State<AppState>,
+) -> Result<Json<PaginatedResponse<ExecutionLogView>>, RestError> {
+    let scope = ReadScope::new(resolve_tenant(&state, &headers)?);
+    let port = state
+        .executions()
+        .cloned()
+        .ok_or_else(RestError::unavailable)?;
+    let envelope = port.logs(&scope, &execution_id, params.page_query())?;
+    Ok(Json(paged(envelope, std::convert::identity)))
 }
 
 /// `POST /api/v1/executions/:id/cancel` — 取消执行（B08 §4）。
 ///
 /// 按合法迁移映射并回读新状态：派发前取消 → REJECTED；运行中 → CANCEL_REQUESTED。
+/// §十一 A3：取消也在租户作用域内裁决，跨租户取消回 404 而非 403。
 pub async fn cancel_execution(
     Path(execution_id): Path<String>,
+    headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<ExecutionDetail>>, RestError> {
+    let tenant = resolve_tenant(&state, &headers)?;
     let admission = state
         .admission()
         .cloned()
         .ok_or_else(RestError::unavailable)?;
-    let status = admission.cancel(&execution_id)?;
+    let status = admission.cancel(&tenant, &execution_id)?;
     Ok(Json(ApiResponse::success(ExecutionDetail::from(status))))
 }

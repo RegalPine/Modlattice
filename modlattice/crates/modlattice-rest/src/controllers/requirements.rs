@@ -1,7 +1,7 @@
 //! `/api/v1/requirements` 端点（B08 §291／§6）。
 //!
 //! 覆盖真实 P0 需求工作流：创建 Requirement Model、按身份回读落库资产、导入原始文档源。
-//! 写侧一律经**三协议共享的同步能力执行入口** [`CapabilityExecutionService`] →
+//! 写侧一律经**三协议共享的同步能力执行入口** [`modlattice_application::CapabilityExecutionService`] →
 //! 执行器 → Handler → 仓储，controller 只做 HTTP↔能力映射，不另造业务实现（§6）。
 //! 读侧经 `RequirementStore` 的**真实仓储回读**（非领域投影）证明「能力调用 → 资产变化 →
 //! 可回读」这条链在 REST 下同样成立（§308）。未装配一律回 503，绝不伪成功。

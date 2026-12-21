@@ -8,6 +8,27 @@
 - B01 已完成止血；其临时 fail-closed 的 P0 入口须由 B03～B12 替换。完整范围仍包含 Local／Server／PG／Web／Tauri／CLI／REST／Embedded 与 Remote MCP、真实生成／增量／恢复／M8。
 - 本报告是实施证据，不修改缓存中的交付 Spec，也不回写历史 PoC／阶段 1 当时事实。补充原始门禁日志位于 `modlattice/target/gate/`（本地材料，不视为远端 CI）。
 
+## r2 现行更新（2026-12-21）——以下正文保留当时事实，本节为现行口径
+
+本文件是 B02 的**历史证据**，正文不回写。但其中四项已与当前实现不符，按事实逐项标注（B12-0 治理对齐项）：
+
+1. **PostgreSQL 全栈已移除（SUPERSEDED）**：下文「同步 PostgreSQL 最小实施」整节、命令表中
+   `cargo test -p modlattice-storage-postgres`、`cargo clippy -p modlattice-storage-postgres`、
+   `cargo run -p modlattice-storage-postgres --example preflight` 三行，以及预检对账表的
+   「PG 17／TLS／池耗尽」行均为历史归档。`environment-check.py` 已无 `postgres17_tls_pool` 检查项，
+   **PG 不再参与环境总结果的 BLOCKED 构成**。决策见 ADR-014「存储收敛决策」与 RISK-LEDGER §R-2／R-9。
+2. **双锁计数现行值**：workspace members **22**（21 个平台 crate ＋ `examples/taskflow`），
+   `modlattice-runtime/tests/architecture.rs` 的 `CRATES` **21**、`INFRA` **9**（正文记的 23／22／10 为当时值）。
+3. **`remote_mcp_lifecycle` 已不再写死 NOT_EXECUTED**：现由预检直接执行 B08 交付的
+   `cargo test --locked -p modlattice-mcp --test remote_mcp_flow` 并按真实退出码报告；本轮实测
+   **PASSED（2 passed／0 failed）**。预检总结果仍为 **BLOCKED**，构成变为
+   `node22`（本机 v24.13.0）＋ `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项。
+4. **`tauri_native_window` 原因文本已更正**：B11 已交付 Desktop 原生装配与 `scripts/desktop-gate.py`
+   真实编译门禁，旧原因「原生宿主尚未接入」失真；现表述为「编译门禁不能证明真实窗口已启动／连接／操作／退出」，
+   状态仍诚实 `NOT_EXECUTED`。
+5. **批次完成度**：本文末句「B03～B12 尚未完成」已被后续批次推翻——B03～B09 已交付，B10 作废，
+   B11 三切片已交付但整批未完成，B12 未开始；权威现状见 RISK-LEDGER §现行实施事实。
+
 ## 已落地的治理与双锁
 
 根 `docs/adr/index.md` 唯一登记双目录：根 ADR-019（模板引擎）／020（Journal）保留；实施目录原 019／020 重编号为 021（rmcp 冻结）／022（Embedded 与 Remote P0），正文、引用与历史映射同步。实施 006 明确为有主记录的 IMPLEMENTATION_SUPPLEMENT。023／024 仅预留，尚未建档，分别留 B05 处理能力映射／类型统一。
@@ -18,7 +39,7 @@ xref 不再以章节 split 下标假设结构完整；诊断缺／重复章节�
 
 声明侧覆盖所有 23 个 workspace 成员，检查 normal／dev／build／target 及依赖别名；源码侧覆盖 22 个平台 crate。协议不得绕过 application，repository 不反向依赖 adapter／generation／workspace，security／traceability 受限依赖；rmcp／schemars 仅 MCP 边缘，直接 Tokio 仅协议／宿主，同步驱动的传递 Tokio 不构成核心 async API。登记 runtime→generation／workspace／prototype 装配边。
 
-## 同步 PostgreSQL 最小实施
+## 同步 PostgreSQL 最小实施（历史归档：该 crate 已随存储收敛 SQLite-only 删除）
 
 `PostgresPool::connect` 已替换假成功：真实建立池并执行 SELECT 1；强制 TLS Require，使用系统信任链／可选 CA，保持证书和主机名验证；DSN Debug 脱敏，错误保留驱动／池／TLS 原始原因。默认池 16、获取 2 秒、statement timeout 5 秒，普通业务最多 14，2 额度留控制操作。租约释放先归还连接再归还额度。
 
@@ -56,11 +77,11 @@ Cargo.lock 实际锁定：postgres 0.19.15、r2d2 0.8.10、r2d2_postgres 0.18.2�
 | Node 22 | BLOCKED：当前 v24.13.0 | 3ebea09fcbed81499165f8bb4d650d8307e4a759136e5411b9a726504b8fc2ac |
 | npm | PASSED：11.6.2 | 6652f34fa7bd3c33105c7b13666aee5fab7bc2918c24aea60d213e26f08cb468 |
 | rmcp features compile | PASSED，cargo check --locked -p modlattice-mcp 退出 0 | 853b7eb549c2e23dbecae8a77a01ba7225d0d51b09f2c21f0f89b2f73f7eb406 |
-| Remote MCP 生命周期 | NOT_EXECUTED | B08 真握手／会话／授权／能力往返未接线；feature 编译不替代 |
-| PG 17／TLS／池耗尽 | BLOCKED | 未配置只读预检 DSN，不保存或输出秘密 |
+| Remote MCP 生命周期 | （历史）NOT_EXECUTED → **现行 PASSED** | 当时记「B08 真握手／会话／授权／能力往返未接线」；B08 已交付 `remote_mcp_flow.rs`，预检现直接跑该用例（见文首 r2 更新第 3 条） |
+| PG 17／TLS／池耗尽 | （历史）BLOCKED → **已从预检移除** | 预检项 `postgres17_tls_pool` 随 storage-postgres 删除；不保存或输出秘密的纪律保留 |
 | Linux bwrap namespace／mount | BLOCKED | 当前不是 Linux，不能以 Local 受控进程替代 |
 | Tauri CLI | PASSED：tauri-cli 2.12.3（仅工具检测） | becbccd11371a36c5a61c178a507599512189ee6fde281d1100488a11aa70f8f |
-| Tauri 原生窗口 | NOT_EXECUTED | B11 原生宿主尚未接入，不以 CLI 存在当窗口证据 |
+| Tauri 原生窗口 | （历史）NOT_EXECUTED，原因文本已更正 | 旧记「B11 原生宿主尚未接入」；现记「CLI 存在与 desktop feature 编译均不能证明真实窗口已启动／连接／操作／退出」（见 r2 更新第 4 条） |
 
 ## 门禁与剩余出口
 

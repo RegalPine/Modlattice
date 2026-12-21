@@ -27,6 +27,7 @@
 
 pub mod core_host;
 pub mod evidence;
+pub mod gt_report;
 pub mod incremental;
 pub mod phase1_requirement;
 pub mod phase2_modeling;

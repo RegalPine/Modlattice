@@ -1,177 +1,340 @@
-//! GT-001~GT-012 功能测试验证（BASE-04 §14.1）。
+//! GT-001~GT-012 功能验收（§十一 A4 / 计划 §五 B12-3）。
 //!
-//! 验证生成的 TaskFlow 项目模板中包含完整的 12 项功能测试定义。
+//! ## 这里验的是「生成工程真的跑对了」，不是「模板里有那些字样」
+//!
+//! 改造前本文件对渲染产物做 `contains("400") || contains("empty")` 之类的字符串检查：
+//! 模板改一个字结论就变，而结论本身从不反映运行事实，属装饰性证据。现在分两层：
+//!
+//! 1. **平台生成链（始终运行，hermetic）**：渲染出的 `tests/functional.rs` 必须逐条声明
+//!    `record("GT-0NN"` 观测写出，且其测试函数名集合与平台判定矩阵**严格相等**（双向漂移
+//!    都会被抓住）；浏览器同理。这只证明「生成链把可观测的 GT 套件产出来了」。
+//! 2. **生成工程真实运行（环境门控）**：受控 Worker 真跑 `cargo test --test functional`
+//!    与 `npx playwright test`，平台侧按矩阵**独立判定** HTTP 响应、库内状态与 UI 回读。
+//!    期望值手抄自计划 §六，观测值由被测系统产生，二者来源独立。
+//!
+//! ## 为什么默认门禁不做真跑
+//!
+//! 真跑需要生成工程的全部外部依赖（axum/tokio/rusqlite/reqwest）可编译，且浏览器侧要
+//! `node_modules`＋Chromium。这些不属于核心门禁的 hermetic 前置，故分别由
+//! `MODLATTICE_TASKFLOW_REAL_BUILD=1` 与 `MODLATTICE_TASKFLOW_REAL_UI=1` 开启。
+//! **未开启时本文件绝不产出「GT 已通过」结论**：`gt_unavailable_environment_is_reported_as_not_executed`
+//! 断言的正是「没有运行事实 ⇒ 全部 NOT_EXECUTED」，与 A3 的诚实边界同一口径。
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
-use taskflow::e2e::phase4_generation;
+use taskflow::e2e::gt_report::{
+    self, GtStatus, GtVerdict, UI_REPORT_ENV, adjudicate, adjudicate_ui, combine, gt_matrix,
+    parse_report, parse_ui_report, render_combined_table, summary,
+};
+use taskflow::e2e::{phase4_generation, phase5_verification};
 
-/// 验证功能测试模板渲染后包含 GT-001~GT-012 全部 12 项测试。
-#[test]
-fn gt_all_twelve_tests_present_in_template() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
+/// 开启 GT 真实业务运行的环境开关（与 phase5 真实构建同源）。
+const REAL_RUN_ENV: &str = "MODLATTICE_TASKFLOW_REAL_BUILD";
+/// 开启浏览器端到端真实运行的环境开关（需要 node_modules 与 Chromium）。
+const REAL_UI_ENV: &str = "MODLATTICE_TASKFLOW_REAL_UI";
+/// 判定结果落盘目录（取证用；未设置时只打印不落盘）。
+const EVIDENCE_DIR_ENV: &str = "MODLATTICE_GT_EVIDENCE_DIR";
+/// 浏览器真跑可选指向的生成工程目录（已预装 `frontend/node_modules`）。
+///
+/// 设置后仍会在该目录重新渲染（产物不会过期），只是保留住 Playwright 前置。未设置时
+/// 浏览器用例会临时渲染并因缺前置而**真失败**，不会退化为跳过。
+const GEN_DIR_ENV: &str = "MODLATTICE_TASKFLOW_GT_GEN_DIR";
 
-    let functional_test_path = Path::new(&result.output_dir).join("tests/functional.rs");
-    assert!(
-        functional_test_path.exists(),
-        "tests/functional.rs 应已生成"
-    );
+/// 渲染生成工程，返回其根目录。
+fn render_project(dir: &Path) -> PathBuf {
+    let result = phase4_generation::execute(dir, "p-gt", "e-gt").unwrap();
+    PathBuf::from(result.output_dir)
+}
 
-    let content = std::fs::read_to_string(&functional_test_path).unwrap();
-
-    // GT-001~GT-012 各项测试函数名应出现
-    let expected_tests = [
-        "gt_001", "gt_002", "gt_003", "gt_004", "gt_005", "gt_006", "gt_007", "gt_008", "gt_009",
-        "gt_010", "gt_011", "gt_012",
-    ];
-    for test_name in &expected_tests {
-        assert!(
-            content.contains(test_name),
-            "功能测试模板应包含 {test_name}"
-        );
+/// 真跑用的工程目录：默认临时渲染；设了 `GEN_DIR_ENV` 则渲染进它的父目录以复用已装前置。
+fn project_for_real_run(dir: &Path) -> PathBuf {
+    match std::env::var(GEN_DIR_ENV) {
+        Ok(override_dir) => {
+            let target = PathBuf::from(override_dir);
+            let parent = target
+                .parent()
+                .unwrap_or_else(|| panic!("{GEN_DIR_ENV} 必须是生成工程根目录: {target:?}"));
+            let rendered = render_project(parent);
+            assert_eq!(
+                rendered.canonicalize().ok(),
+                target.canonicalize().ok(),
+                "渲染结果与 {GEN_DIR_ENV} 指向不一致：生成链不可信，不得拿该目录交差"
+            );
+            rendered
+        }
+        Err(_) => render_project(dir),
     }
 }
 
+/// 提取渲染产物里所有 `record("GT-xxx"` 的编号（含重复，便于发现重复写出）。
+fn recorded_gt_ids(source: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = source;
+    while let Some(index) = rest.find("record(\"") {
+        let tail = &rest[index + "record(\"".len()..];
+        let Some(end) = tail.find('"') else { break };
+        ids.push(tail[..end].to_string());
+        rest = &tail[end..];
+    }
+    ids
+}
+
+/// 提取渲染产物里的测试函数名（`fn gt_xxx(`，允许 `async`）。
+fn test_fn_names(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut rest = source;
+    while let Some(index) = rest.find("fn gt_") {
+        let tail = &rest[index + "fn ".len()..];
+        let name: String = tail
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.starts_with("gt_") {
+            names.insert(name);
+        }
+        let Some(end) = tail.find('(') else { break };
+        rest = &tail[end..];
+    }
+    names
+}
+
+/// 提取浏览器套件里的用例标题。
+fn spec_titles(source: &str) -> BTreeSet<String> {
+    let mut titles = BTreeSet::new();
+    let mut rest = source;
+    while let Some(index) = rest.find("test('") {
+        let tail = &rest[index + "test('".len()..];
+        let Some(end) = tail.find('\'') else { break };
+        titles.insert(tail[..end].to_string());
+        rest = &tail[end..];
+    }
+    titles
+}
+
+// ==================== 第 1 层：平台生成链（始终运行） ====================
+
+/// 生成工程必须**逐条**为矩阵里的每个 GT 写出观测事实，一条不多一条不少。
+///
+/// 这不是「模板里有字样就算过」：`record()` 是运行期写 JSONL 的调用，缺任何一条就意味着
+/// 平台侧无从取得该 GT 的运行事实，判定只能停在 NOT_EXECUTED。
 #[test]
-fn gt_001_create_project() {
+fn generated_suite_declares_an_observation_for_every_matrix_case() {
     let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
     let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("post") && content.contains("projects"),
-        "GT-001: 创建项目应有 post /projects"
+        std::fs::read_to_string(render_project(dir.path()).join("tests/functional.rs")).unwrap();
+    let recorded: BTreeSet<String> = recorded_gt_ids(&content).into_iter().collect();
+    let expected: BTreeSet<String> = gt_matrix().iter().map(|row| row.gt.to_string()).collect();
+    assert_eq!(
+        recorded, expected,
+        "渲染出的 GT 套件与判定矩阵不一致：多出的编号既不能计入也不能静默删除"
+    );
+    // 逐条计数：同一编号被 record 两次说明报告会被自己污染（parse_report 会 fail-closed）。
+    let all = recorded_gt_ids(&content);
+    let unique: BTreeSet<&String> = all.iter().collect();
+    assert_eq!(
+        all.len(),
+        unique.len(),
+        "同一 GT 不得被记录两次（重复行会被平台判为报告污染）"
     );
 }
 
+/// 矩阵声明的用例名必须与生成工程里的函数名**严格相等**（改名即漂移）。
 #[test]
-fn gt_002_empty_project_name() {
+fn generated_suite_names_match_the_matrix_exactly_both_directions() {
     let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
     let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("empty") || content.contains("400"),
-        "GT-002: 空项目名称应返回 400"
+        std::fs::read_to_string(render_project(dir.path()).join("tests/functional.rs")).unwrap();
+    let actual = test_fn_names(&content);
+    let expected: BTreeSet<String> = gt_matrix().iter().map(|row| row.test.to_string()).collect();
+    assert_eq!(
+        actual, expected,
+        "生成工程用例名与矩阵不符：矩阵指向不存在的用例，判定就会假报 NOT_EXECUTED"
     );
 }
 
+/// 浏览器套件的用例标题必须与 UI 矩阵双向一致。
 #[test]
-fn gt_003_create_task() {
+fn generated_ui_suite_titles_match_the_ui_matrix_both_directions() {
     let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
     let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(content.contains("tasks"), "GT-003: 创建任务应有 tasks 端点");
-}
-
-#[test]
-fn gt_004_empty_task_title() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("title"),
-        "GT-004: 空任务标题应有 title 验证"
+        std::fs::read_to_string(render_project(dir.path()).join("frontend/tests/taskflow.spec.ts"))
+            .unwrap();
+    let actual = spec_titles(&content);
+    let expected: BTreeSet<String> = gt_report::ui_matrix()
+        .iter()
+        .map(|row| row.title.to_string())
+        .collect();
+    assert_eq!(
+        actual, expected,
+        "浏览器用例与 UI 矩阵漂移：未进矩阵的 UI 用例不得凭空不计入证据"
     );
 }
 
+/// 观测键与期望键同源：矩阵每个 `expects` 键都必须在渲染产物里出现（防「只报 HTTP 不报库内」）。
 #[test]
-fn gt_005_list_project_tasks() {
+fn every_matrix_observation_key_is_produced_by_the_generated_suite() {
     let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
     let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
+        std::fs::read_to_string(render_project(dir.path()).join("tests/functional.rs")).unwrap();
+    for row in gt_matrix() {
+        for (key, _) in &row.expects {
+            assert!(
+                content.contains(&format!("\"{key}\"")),
+                "{} 的期望观测键 {key} 未被生成工程写出，规范口径无法核对",
+                row.gt
+            );
+        }
+    }
+}
+
+// ==================== 诚实边界：没有运行事实就没有通过 ====================
+
+/// 未真跑时判定必须全 NOT_EXECUTED——本测试锁死「字符串检查冒充 GT 通过」的回退路径。
+///
+/// 它与下面两个真跑用例互补：真跑缺事实时同样停在 NOT_EXECUTED，而不是退化为旧的模板检查。
+#[test]
+fn gt_unavailable_environment_is_reported_as_not_executed() {
+    let observed = parse_report("").unwrap();
+    let api = adjudicate(&observed);
+    assert_eq!(api.len(), 13);
     assert!(
-        content.contains("GET") || content.contains("get"),
-        "GT-005: 查询项目任务应有 GET 请求"
+        api.iter().all(|v| v.status == GtStatus::Missing),
+        "空报告不得产出任何通过结论：{}",
+        summary(&api)
+    );
+    let ui = adjudicate_ui(&parse_ui_report(r#"{"suites":[],"stats":{}}"#).unwrap());
+    let combined = combine(&api, &ui);
+    assert_eq!(summary(&combined)["all_passed"], serde_json::json!(false));
+    assert_eq!(summary(&combined)["not_executed"], serde_json::json!(13));
+}
+
+fn real_run_enabled() -> bool {
+    std::env::var(REAL_RUN_ENV).as_deref() == Ok("1")
+}
+
+fn real_ui_enabled() -> bool {
+    std::env::var(REAL_UI_ENV).as_deref() == Ok("1")
+}
+
+// ==================== 第 2 层：生成工程真实运行（环境门控） ====================
+
+/// 真跑生成工程业务套件，按矩阵逐条判定 HTTP 响应与库内状态。
+///
+/// 判定链：受控 Worker 真跑 → 生成工程写 JSONL 观测 → 平台独立比对期望 → 要求 13/13 通过，
+/// 且 Worker 真实退出码为 0（构建失败／用例 panic 都不算跑过）。
+#[test]
+fn gt_real_run_passes_every_case_against_the_generated_project() {
+    if !real_run_enabled() {
+        eprintln!("GT 真实运行未开启（设 {REAL_RUN_ENV}=1）：本文件不产出 GT 通过结论");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let gen_dir = render_project(dir.path());
+    let report = dir.path().join("gt-observations.jsonl");
+    let run = phase5_verification::run_functional_suite(&gen_dir, "EXEC-GT-REAL", &report).unwrap();
+    let observed = parse_report(&run.report_text).unwrap_or_else(|issues| {
+        panic!(
+            "GT 观测报告形状不合法（退出码 {:?}）: {issues:?}",
+            run.exit_code
+        )
+    });
+    let verdicts = adjudicate(&observed);
+    persist_evidence(
+        "functional",
+        &serde_json::json!({
+            "suite": "functional",
+            "worker_execution": run.execution,
+            "exit_code": run.exit_code,
+            "report_path": run.report_path,
+            "report_lines": run.report_text.lines().count(),
+            "observations": run.report_text,
+            "summary": summary(&verdicts),
+            "table": render_table_plain(&verdicts),
+        }),
+    );
+    assert_eq!(
+        run.exit_code,
+        Some(0),
+        "生成工程业务套件真实退出码非 0：{}",
+        render_table_plain(&verdicts)
+    );
+    assert!(
+        verdicts.iter().all(|v| v.status == GtStatus::Passed),
+        "GT 逐条判定未全过:\n{}",
+        render_table_plain(&verdicts)
+    );
+    assert_eq!(summary(&verdicts)["passed"], serde_json::json!(13));
+}
+
+/// 真跑浏览器端到端，按 UI 矩阵判定「UI 可回读」是否成立。
+#[test]
+fn gt_browser_readback_passes_for_the_generated_project() {
+    if !real_ui_enabled() {
+        eprintln!("GT 浏览器真实运行未开启（设 {REAL_UI_ENV}=1）：UI 维度按 NOT_EXECUTED 记录");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let gen_dir = project_for_real_run(dir.path());
+    if !phase5_verification::browser_suite_available(&gen_dir) {
+        panic!(
+            "已请求 UI 真跑，但生成工程缺 Playwright 前置（node_modules／Chromium）：如实失败，不降级为通过"
+        );
+    }
+    let ui_report = dir.path().join("gt-browser.json");
+    let api_report = dir.path().join("gt-observations.jsonl");
+    let business =
+        phase5_verification::run_functional_suite(&gen_dir, "EXEC-GT-UI", &api_report).unwrap();
+    let browser =
+        phase5_verification::run_browser_suite(&gen_dir, "EXEC-GT-UI", &ui_report).unwrap();
+
+    let api = adjudicate(
+        &parse_report(&business.report_text)
+            .unwrap_or_else(|issues| panic!("业务报告不合法: {issues:?}")),
+    );
+    let ui = adjudicate_ui(
+        &parse_ui_report(&browser.report_text)
+            .unwrap_or_else(|error| panic!("浏览器报告不合法: {error}")),
+    );
+    let combined = combine(&api, &ui);
+    persist_evidence(
+        "combined",
+        &serde_json::json!({
+            "suite": "combined",
+            "gt_report_env": gt_report::GT_REPORT_ENV,
+            "ui_report_env": UI_REPORT_ENV,
+            "business_exit_code": business.exit_code,
+            "browser_exit_code": browser.exit_code,
+            "business_execution": business.execution,
+            "browser_execution": browser.execution,
+            "browser_report": browser.report_text,
+            "summary": summary(&combined),
+            "table": render_combined_table(&api, &ui),
+        }),
+    );
+    assert_eq!(browser.exit_code, Some(0), "浏览器套件真实退出码非 0");
+    assert_eq!(business.exit_code, Some(0), "业务套件真实退出码非 0");
+    assert!(
+        combined.iter().all(|v| v.status == GtStatus::Passed),
+        "GT 双维度判定未全过:\n{}",
+        render_combined_table(&api, &ui)
     );
 }
 
-#[test]
-fn gt_006_filter_by_status() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("status") || content.contains("TODO"),
-        "GT-006: 按状态筛选应有 status 参数"
-    );
+fn render_table_plain(verdicts: &[GtVerdict]) -> String {
+    gt_report::render_table(verdicts)
 }
 
-#[test]
-fn gt_007_update_task() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("PATCH") || content.contains("patch"),
-        "GT-007: 修改任务应有 PATCH 方法"
-    );
-}
-
-#[test]
-fn gt_008_change_task_status() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("IN_PROGRESS") || content.contains("DONE"),
-        "GT-008: 状态变化应含状态枚举"
-    );
-}
-
-#[test]
-fn gt_009_complete_task() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("completed"),
-        "GT-009: 完成任务应有 completed 相关字段"
-    );
-}
-
-#[test]
-fn gt_010_nonexistent_task() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("404") || content.contains("not_found"),
-        "GT-010: 查询不存在任务应返回 404"
-    );
-}
-
-#[test]
-fn gt_011_delete_task() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("DELETE") || content.contains("delete"),
-        "GT-011: 删除任务应有 DELETE 方法"
-    );
-}
-
-#[test]
-fn gt_012_delete_nonempty_project() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = phase4_generation::execute(dir.path(), "p1", "e1").unwrap();
-    let content =
-        std::fs::read_to_string(Path::new(&result.output_dir).join("tests/functional.rs")).unwrap();
-    assert!(
-        content.contains("nonempty") || content.contains("has_tasks") || content.contains("reject"),
-        "GT-012: 删除非空项目应被拒绝"
-    );
+/// 把判定结果落到取证目录（未设置开关时只打印，不静默丢弃）。
+fn persist_evidence(name: &str, value: &serde_json::Value) {
+    let Ok(dir) = std::env::var(EVIDENCE_DIR_ENV) else {
+        println!("{value}");
+        return;
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = Path::new(&dir).join(format!("gt-verdict-{name}.json"));
+    std::fs::write(&path, serde_json::to_string_pretty(value).unwrap()).unwrap();
+    eprintln!("GT 判定已落盘: {}", path.display());
 }

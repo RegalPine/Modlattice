@@ -11,6 +11,8 @@
 //! - [`result`]：统一能力结果模型，`CapabilityResult` → 各协议外层。
 //! - [`execution_bridge`]：中立同步有界预算／受理回执接口（四类预算 + 控制保留容量，
 //!   B08 §1／§3）；协议 crate 各自做 Tokio 包装，本层不引 async。
+//! - [`query_ports`]：读侧中立端口（执行列表／日志 + 资产列表／详情），由宿主转调
+//!   真实仓储（B11 剩余 §1）；协议层拿不到领域类型，也复制不了查询语义。
 //!
 //! ## 非职责
 //!
@@ -23,6 +25,7 @@ pub mod error_response;
 pub mod execution_bridge;
 pub mod identity_context;
 pub mod ports;
+pub mod query_ports;
 pub mod request;
 pub mod result;
 

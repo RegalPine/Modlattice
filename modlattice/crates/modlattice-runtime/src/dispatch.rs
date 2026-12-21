@@ -218,6 +218,9 @@ impl Dispatcher {
             actor_type: command.actor_type,
             workspace_id: command.workspace_id,
             project_id: command.project_id,
+            // §十一 A3：受理入口的租户是权威的（同一个值已随 dispatch_queue 落库），
+            // 执行行必须带相同归属，否则协议读侧无法把它从别的租户里筛出去。
+            tenant_id: Some(command.tenant_id.clone()),
             correlation_id: command.correlation_id,
             started_at: Timestamp::now_utc(),
             completed_at: None,
@@ -325,6 +328,9 @@ impl Dispatcher {
 
     /// 查询一条执行的真实状态投影（B08 §5）：从权威 `executions` 回读，
     /// 返回与 REST／CLI／MCP 一致的状态、关联链、父子与产物引用（摘要）。
+    ///
+    /// §十一 A3：本方法是**无作用域的控制面读**（启动恢复、Worker 侧、测试使用），
+    /// 协议层回读一律走 [`Dispatcher::status_scoped`]，否则单库形态下跨租户可读。
     pub fn status(&self, execution_id: ExecutionId) -> Result<ExecutionSnapshot, RepositoryError> {
         let record = self.executions.get(execution_id)?.ok_or_else(|| {
             RepositoryError::not_found(
@@ -334,6 +340,49 @@ impl Dispatcher {
             )
         })?;
         Ok(ExecutionSnapshot::from_record(&record))
+    }
+
+    /// 按租户作用域回读执行状态（§十一 A3）：归属不符与不存在同为 `NotFound`。
+    ///
+    /// 不得回 `Conflict`／`Forbidden`：那会把「这条执行存在」泄露给越权方。
+    pub fn status_scoped(
+        &self,
+        tenant: &TenantId,
+        execution_id: ExecutionId,
+    ) -> Result<ExecutionSnapshot, RepositoryError> {
+        let record = self
+            .executions
+            .get_scoped(tenant, execution_id)?
+            .ok_or_else(|| {
+                RepositoryError::not_found(
+                    AssetKind::Execution,
+                    execution_id.to_text(),
+                    "本租户作用域内没有该执行（不存在或不属于本租户）",
+                )
+            })?;
+        Ok(ExecutionSnapshot::from_record(&record))
+    }
+
+    /// 按租户作用域取消（§十一 A3）：归属不符 → `NotFound`，不进入状态机。
+    ///
+    /// 为什么先做归属复检再调 [`Dispatcher::cancel`]：`executions` 的取消写按
+    /// `execution_id` 定位，若不先筛归属则与无作用域路径无差异；复检不是装饰，
+    /// 而是把「谁能取消哪条执行」这条判定固定在协议入口同一处。
+    pub fn cancel_scoped(
+        &self,
+        tenant: &TenantId,
+        execution_id: ExecutionId,
+    ) -> Result<ExecutionStatus, DispatchError> {
+        self.executions
+            .get_scoped(tenant, execution_id)?
+            .ok_or_else(|| {
+                DispatchError::Repository(RepositoryError::not_found(
+                    AssetKind::Execution,
+                    execution_id.to_text(),
+                    "本租户作用域内没有可取消的执行（不存在或不属于本租户）",
+                ))
+            })?;
+        self.cancel(execution_id)
     }
 
     /// 取消一条受理／执行中的任务（B08 §4）：按合法迁移映射，绝不强行覆盖终态，
@@ -669,30 +718,42 @@ impl ExecutionAdmission for DispatcherAdmission {
         self.dispatcher.accept(&accept).map_err(map_dispatch_error)
     }
 
-    fn status(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+    fn status(
+        &self,
+        tenant: &TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError> {
         let id = ExecutionId::parse(execution_id).map_err(|error| {
             AdmissionError::new(
                 AdmissionErrorKind::InvalidIdentity,
                 format!("执行身份非法：{}", error.message),
             )
         })?;
+        // §十一 A3：协议回读带租户作用域，跨租户与不存在同为 NotFound。
         self.dispatcher
-            .status(id)
+            .status_scoped(tenant, id)
             .map(AdmissionStatus::from)
             .map_err(map_repo_error)
     }
 
-    fn cancel(&self, execution_id: &str) -> Result<AdmissionStatus, AdmissionError> {
+    fn cancel(
+        &self,
+        tenant: &TenantId,
+        execution_id: &str,
+    ) -> Result<AdmissionStatus, AdmissionError> {
         let id = ExecutionId::parse(execution_id).map_err(|error| {
             AdmissionError::new(
                 AdmissionErrorKind::InvalidIdentity,
                 format!("执行身份非法：{}", error.message),
             )
         })?;
-        // 取消成功后回读新状态（§4／§5：三协议看到一致的回读事实）。
-        self.dispatcher.cancel(id).map_err(map_dispatch_error)?;
+        // 取消前先过归属关（§十一 A3），取消成功后按同一作用域回读新状态
+        // （§4／§5：三协议看到一致的回读事实）。
         self.dispatcher
-            .status(id)
+            .cancel_scoped(tenant, id)
+            .map_err(map_dispatch_error)?;
+        self.dispatcher
+            .status_scoped(tenant, id)
             .map(AdmissionStatus::from)
             .map_err(map_repo_error)
     }

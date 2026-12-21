@@ -15,9 +15,11 @@ import sys
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parent.parent
+# cargo 探测在冷缓存下需要真实编译时间；超时仍判 FAILED（不因慢而降级为跳过）。
+CARGO_TIMEOUT = 900
 
 
-def probe(name, command, timeout=120):
+def probe(name, command, timeout=CARGO_TIMEOUT):
     """保存同一次命令的退出码与原始字节摘要，不重新运行制造证据。"""
     try:
         result = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=timeout)
@@ -53,8 +55,14 @@ def check_environment(runner=probe, environ=None, system=None):
         runner("npm", ["npm", "--version"]),
         runner("rmcp_features_compile", ["cargo", "check", "--locked", "-p", "modlattice-mcp"]),
     ]
-    results.append({"name": "remote_mcp_lifecycle", "status": "NOT_EXECUTED",
-                    "reason": "feature 编译不是握手／会话／生命周期；B08 真实协议测试尚未接入"})
+    # B08 已交付 Remote MCP 的真实协议用例：预检直接跑该测试二进制，按退出码报告，
+    # 不再用「feature 编译」冒充握手／会话／生命周期证据，也不写死 NOT_EXECUTED。
+    results.append(
+        runner(
+            "remote_mcp_lifecycle",
+            ["cargo", "test", "--locked", "-p", "modlattice-mcp", "--test", "remote_mcp_flow"],
+        )
+    )
     if system != "Linux":
         results.append({"name": "linux_bwrap_namespace_mount", "status": "BLOCKED",
                         "reason": "当前不是 Linux；不能以 Local 受控进程替代 Server 隔离"})
@@ -71,8 +79,12 @@ def check_environment(runner=probe, environ=None, system=None):
         command.extend(["/usr/bin/true"])
         results.append(runner("linux_bwrap_namespace_mount", command))
     results.append(runner("tauri_cli_detected", ["cargo", "tauri", "--version"]))
+    # r2 更正：B11 已交付 Desktop 原生装配（main.rs／host.rs／commands.rs）与
+    # `scripts/desktop-gate.py` 的真实编译门禁，因此旧原因「原生宿主尚未接入」已失真；
+    # 但**启动真实窗口**需要图形会话，本机未执行 → 仍诚实 NOT_EXECUTED，不得以编译门禁替代。
     results.append({"name": "tauri_native_window", "status": "NOT_EXECUTED",
-                    "reason": "CLI 存在不能证明原生窗口；B11 原生宿主尚未接入"})
+                    "reason": "CLI 存在与 desktop feature 编译（见 desktop-gate.py）均不能证明真实窗口已启动"
+                              "／连接／操作／退出；需图形会话环境，本机未执行"})
     return results
 
 

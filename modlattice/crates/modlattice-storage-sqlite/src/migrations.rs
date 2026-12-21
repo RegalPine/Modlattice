@@ -125,6 +125,16 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0013_durable_dispatch",
         sql: include_str!("../migrations/0013_durable_dispatch.sql"),
     },
+    Migration {
+        version: 14,
+        name: "0014_approval_decision_audit",
+        sql: include_str!("../migrations/0014_approval_decision_audit.sql"),
+    },
+    Migration {
+        version: 15,
+        name: "0015_tenant_scope",
+        sql: include_str!("../migrations/0015_tenant_scope.sql"),
+    },
 ];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。

@@ -303,6 +303,22 @@ pub(crate) fn window(
     Ok(out)
 }
 
+/// 与窗口查询共用同一作用域条件的 `COUNT(*)`。
+///
+/// 存在理由：分页响应若用 `offset + items.len()` 推算总数，就是把页码编出来；
+/// 总数必须由数据库在同一 WHERE 条件上数出来。计数与取窗口是两条语句，期间的
+/// 并发写入可能让总数与本批行数轻微不一致——列表页接受该语义，不冒充快照隔离。
+pub(crate) fn count_rows(
+    conn: &Connection,
+    sql: &str,
+    args: &[&dyn rusqlite::ToSql],
+) -> RepositoryResult<u64> {
+    let count = conn
+        .query_row(sql, args, |row| row.get::<_, i64>(0))
+        .map_err(map_sql)?;
+    Ok(count.max(0) as u64)
+}
+
 /// 单列结果集摊平为列表（`window` 按行返回列向量，而追溯查询只要那一列）。
 ///
 /// 空行取空串而不丢弃：丢弃会令「查到一行但列值NULL」与「没查到」混为一谈，

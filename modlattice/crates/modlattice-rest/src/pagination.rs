@@ -1,9 +1,18 @@
 //! 分页/过滤/排序统一约定（ARCH-014 §4.6）。
 //!
 //! 提供查询参数解析与分页响应包装，所有列表 API 使用统一结构。
+//!
+//! ## 总数纪律（B11 剩余 §1）
+//!
+//! 中立读侧端口 [`PageEnvelope`] 把「总数」表达为 `Option<u64>`：实现方只在拿到
+//! 真实 `COUNT(*)`（或未分页的完整集合）时给出数值。协议层**不得**用
+//! `offset + items.len()` 回填一个看起来合理的总数——那等于把编出来的页码
+//! 当成事实交给工作台。总数未知时，`total_count`／`total_pages` 如实输出 `null`。
 
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
+
+use modlattice_adapter_common::query_ports::{PageEnvelope, PageQuery};
 
 /// 默认每页大小。
 pub const DEFAULT_PAGE_SIZE: u32 = 20;
@@ -60,6 +69,15 @@ pub struct PaginationParams {
 }
 
 impl PaginationParams {
+    /// 获取规范化的中立分页参数（宿主端口再校验越界，不静默夹取）。
+    #[must_use]
+    pub fn page_query(&self) -> PageQuery {
+        PageQuery {
+            page: self.page(),
+            page_size: self.page_size(),
+        }
+    }
+
     /// 获取规范化的页码（最小为 1）。
     #[must_use]
     pub fn page(&self) -> u32 {
@@ -119,10 +137,10 @@ pub struct PaginationMeta {
     pub page: u32,
     /// 每页大小。
     pub page_size: u32,
-    /// 总记录数。
-    pub total_count: u64,
-    /// 总页数。
-    pub total_pages: u32,
+    /// 总记录数（`null` = 数据源未计数，协议层不推算）。
+    pub total_count: Option<u64>,
+    /// 总页数（总数未知时同样未知）。
+    pub total_pages: Option<u32>,
     /// 是否有下一页。
     pub has_next: bool,
     /// 是否有上一页。
@@ -130,7 +148,7 @@ pub struct PaginationMeta {
 }
 
 impl PaginationMeta {
-    /// 从当前分页参数和总记录数构造元数据。
+    /// 从当前分页参数和**真实**总记录数构造元数据。
     #[must_use]
     pub fn new(page: u32, page_size: u32, total_count: u64) -> Self {
         let total_pages = if total_count == 0 {
@@ -141,10 +159,38 @@ impl PaginationMeta {
         Self {
             page,
             page_size,
-            total_count,
-            total_pages,
+            total_count: Some(total_count),
+            total_pages: Some(total_pages),
             has_next: page < total_pages,
             has_prev: page > 1,
+        }
+    }
+
+    /// 数据源未计数时的元数据：不填推算值，只保留适配器探测出的后继位。
+    #[must_use]
+    pub fn unknown_total(page: u32, page_size: u32, has_more: bool) -> Self {
+        Self {
+            page,
+            page_size,
+            total_count: None,
+            total_pages: None,
+            has_next: has_more,
+            has_prev: page > 1,
+        }
+    }
+
+    /// 中立端口结果的诚实投影：有真实计数走 [`PaginationMeta::new`]，
+    /// 没有就报「未知」，绝不合成一个总数。
+    #[must_use]
+    pub fn from_envelope(
+        page: u32,
+        page_size: u32,
+        total_count: Option<u64>,
+        has_more: bool,
+    ) -> Self {
+        match total_count {
+            Some(count) => Self::new(page, page_size, count),
+            None => Self::unknown_total(page, page_size, has_more),
         }
     }
 }
@@ -155,6 +201,27 @@ impl<T: Serialize> PaginatedResponse<T> {
     pub fn new(items: Vec<T>, pagination: PaginationMeta) -> Self {
         Self { items, pagination }
     }
+}
+
+/// 把中立端口的 [`PageEnvelope`] 投影为 REST 分页响应（唯一投影处，避免各控制器
+/// 各自决定怎么补总数）。
+///
+/// `project` 只做逐字段搬运，不得在映射里造字段。
+#[must_use]
+pub fn paged<V, T>(
+    envelope: PageEnvelope<V>,
+    mut project: impl FnMut(V) -> T,
+) -> PaginatedResponse<T>
+where
+    T: Serialize,
+{
+    let meta = PaginationMeta::from_envelope(
+        envelope.page,
+        envelope.page_size,
+        envelope.total_count,
+        envelope.has_more,
+    );
+    PaginatedResponse::new(envelope.items.into_iter().map(&mut project).collect(), meta)
 }
 
 /// 过滤参数基类（各 controller 可扩展）。
@@ -253,7 +320,8 @@ mod tests {
     #[test]
     fn pagination_meta_calculation() {
         let meta = PaginationMeta::new(1, 20, 55);
-        assert_eq!(meta.total_pages, 3);
+        assert_eq!(meta.total_pages, Some(3));
+        assert_eq!(meta.total_count, Some(55));
         assert!(meta.has_next);
         assert!(!meta.has_prev);
 
@@ -265,8 +333,47 @@ mod tests {
     #[test]
     fn pagination_meta_empty() {
         let meta = PaginationMeta::new(1, 20, 0);
-        assert_eq!(meta.total_pages, 0);
+        assert_eq!(meta.total_pages, Some(0));
         assert!(!meta.has_next);
         assert!(!meta.has_prev);
+    }
+
+    /// 数据源未计数时报「未知」，不得用 offset + len 推算出页码。
+    #[test]
+    fn unknown_total_is_not_fabricated() {
+        let meta = PaginationMeta::unknown_total(3, 20, true);
+        assert_eq!(meta.total_count, None);
+        assert_eq!(meta.total_pages, None);
+        assert!(meta.has_next, "后继位只用适配器探测结果");
+        assert!(meta.has_prev);
+
+        let from_envelope = PaginationMeta::from_envelope(2, 10, None, false);
+        assert_eq!(from_envelope.total_count, None);
+        assert_eq!(from_envelope.total_pages, None);
+        assert!(!from_envelope.has_next);
+
+        assert_eq!(
+            PaginationMeta::from_envelope(1, 20, Some(41), true).total_pages,
+            Some(3)
+        );
+    }
+
+    /// 中立结果的诚实投影：无总数时即使第二页空也不得填零。
+    #[test]
+    fn paged_projects_envelope_without_fabricating_total() {
+        let page = PageQuery {
+            page: 2,
+            page_size: 10,
+        };
+        let env = PageEnvelope::unknown_total(vec![1u8, 2], page, true);
+        let resp: PaginatedResponse<u8> = paged(env, |value| value);
+        assert_eq!(resp.items, vec![1, 2]);
+        assert_eq!(resp.pagination.total_count, None);
+        assert!(resp.pagination.has_next);
+
+        let env = PageEnvelope::with_total(vec!["a".to_string()], page, 7, false);
+        let resp: PaginatedResponse<String> = paged(env, |value| value);
+        assert_eq!(resp.pagination.total_count, Some(7));
+        assert_eq!(resp.pagination.total_pages, Some(1));
     }
 }

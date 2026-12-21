@@ -212,6 +212,11 @@ pub struct PageOf<T> {
     pub limit: u32,
     /// 是否可能还有更多数据（适配器多取一行判定）。
     pub has_more: bool,
+    /// 同一过滤条件下的真实总数（`None` = 适配器未计数）。
+    ///
+    /// 协议层需要展示「共 N 条 / M 页」时必须读此字段；为 `None` 时不得用
+    /// `offset + items.len()` 冒充总数（那会把分页页码编造出来）。
+    pub total: Option<u64>,
 }
 
 impl<T> PageOf<T> {
@@ -227,7 +232,14 @@ impl<T> PageOf<T> {
             offset: page.offset,
             limit: page.limit,
             has_more,
+            total: None,
         }
+    }
+
+    /// 带真实总数的窗口构造（总数由适配器在同一作用域条件上 `COUNT(*)` 得到）。
+    pub fn with_total(mut self, total: u64) -> Self {
+        self.total = Some(total);
+        self
     }
 
     /// 空页。
@@ -237,6 +249,7 @@ impl<T> PageOf<T> {
             offset: page.offset,
             limit: page.limit,
             has_more: false,
+            total: None,
         }
     }
 

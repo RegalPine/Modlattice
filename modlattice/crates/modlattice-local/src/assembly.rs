@@ -7,6 +7,7 @@ use std::sync::Arc;
 use modlattice_adapter_common::execution_bridge::{BudgetLimits, ExecutionAdmission};
 use modlattice_adapter_common::ports::{AuthPort, TracePort};
 use modlattice_capability::PolicyGate;
+use modlattice_kernel::TenantId;
 use modlattice_mcp::{McpGateway, McpIdentityResolver};
 use modlattice_runtime::config::RuntimeConfig;
 use modlattice_runtime::worker::RunningProcesses;
@@ -44,6 +45,8 @@ pub struct LocalInstance {
     _config: RuntimeConfig,
     /// 数据目录。
     data_dir: DataDirectory,
+    /// 宿主租户权威（§十一 A3）：`None` = 无法确立归属，相关作用域端点回 503。
+    tenant_authority: Option<TenantId>,
     /// 三协议共享的可信有界受理入口（REST／CLI／MCP 同一实例 → 同一事实，B08 §6）。
     admission: Arc<DispatcherAdmission>,
     /// 持久派发器（宿主用于启动恢复与后台 `dispatch_next` 循环，B08 §1／§9）。
@@ -70,6 +73,21 @@ pub fn local_budget_limits() -> BudgetLimits {
     }
 }
 
+/// Local Edition 的宿主租户权威（§十一 A3）。
+///
+/// Local 形态单用户单宿主，宿主本身就是租户边界。该值同时用于两处：
+///
+/// - 给同步执行记账补上归属（[`RepositorySet::with_tenant_authority`]）；
+/// - 无会话时的 REST 读作用域（`AppState::with_tenant_authority`）。
+///
+/// 已验证会话若携带别的租户，会话优先（见 REST `resolve_tenant`）。
+///
+/// 解析失败只可能是本常量被改坏；此时返回 `None`（相关端点回 503）而不是猜一个租户。
+#[must_use]
+pub fn local_tenant_authority() -> Option<TenantId> {
+    TenantId::parse("local")
+}
+
 impl LocalInstance {
     /// 装配并创建本地实例。
     ///
@@ -91,8 +109,14 @@ impl LocalInstance {
 
         // 3. 打开共享仓储集合（SQLite），据其三个权威端口装配持久派发器。
         //    受理入口必须走真实仓储而非内存队列（B08 §2「不用内存队列冒充可靠受理」）。
-        let repositories = RepositorySet::open_local(&config.data_dir)
+        //    §十一 A3：同时声明宿主租户权威——同步执行写入需要归属，否则单库下写不出
+        //    可被任何租户作用域读回的行。
+        let tenant_authority = local_tenant_authority();
+        let mut repositories = RepositorySet::open_local(&config.data_dir)
             .map_err(|e| AssemblyError::Storage(e.to_string()))?;
+        if let Some(tenant) = &tenant_authority {
+            repositories = repositories.with_tenant_authority(tenant.clone());
+        }
         let running_processes = Arc::new(RunningProcesses::new());
         let dispatcher = Arc::new(
             Dispatcher::new(
@@ -119,6 +143,7 @@ impl LocalInstance {
         Ok(Self {
             _config: runtime_config,
             data_dir,
+            tenant_authority,
             admission,
             dispatcher,
             running_processes,
@@ -130,6 +155,12 @@ impl LocalInstance {
     #[must_use]
     pub fn data_dir(&self) -> &DataDirectory {
         &self.data_dir
+    }
+
+    /// 宿主租户权威（§十一 A3）：无会话时的读／写作用域租户。
+    #[must_use]
+    pub fn tenant_authority(&self) -> Option<&TenantId> {
+        self.tenant_authority.as_ref()
     }
 
     /// 三协议共享的可信受理入口（REST／CLI／MCP 注入同一实例）。
@@ -151,15 +182,15 @@ impl LocalInstance {
         &self.running_processes
     }
 
-    /// 装配带真实应用服务的 REST 应用状态（B08 §6／§291）。
+    /// 装配带真实应用服务的 REST 应用状态（B08 §6／§291、B11 剩余 §1）。
     ///
     /// 注入的是与 MCP／CLI **同源**的共享入口：
     /// - [`ExecutionAdmission`]：持久有界受理（同一 admission 实例）。
-    /// - [`CapabilityExecutionService`]：同步能力执行（requirement/baseline 真实写库）。
-    /// - [`RequirementStore`]：真实仓储回读（GET 读侧非投影）。
+    /// - `CapabilityExecutionService`：同步能力执行（requirement/baseline 真实写库）。
+    /// - `RequirementStore`：真实仓储回读（GET 读侧非投影）。
     /// - [`TracePort`]／[`AuthPort`]：转调真实 traceability／security 的中立端口。
-    ///
-    /// 审批端口暂不注入（Local 无跨进程审批来源）。
+    /// - `ReadModelPorts`：列表／详情／日志／审批四个读侧端口，全部转调
+    ///   同一 SQLite 仓储集合（B11 剩余 §1「未接线即未验收」）。
     #[must_use]
     pub fn rest_app_state(&self) -> modlattice_rest::routes::AppState {
         let execution = Arc::new(modlattice_application::CapabilityExecutionService::new(
@@ -168,9 +199,18 @@ impl LocalInstance {
         let requirement_store = Arc::clone(self.runtime.requirement_store());
         let traces = Arc::new(RuntimeTracePort::new(self.runtime.traces())) as Arc<dyn TracePort>;
         let auth = Arc::new(RuntimeAuthPort::new()) as Arc<dyn AuthPort>;
-        modlattice_rest::routes::AppState::with_admission(self.admission())
+        // 读侧端口与写侧共用同一仓储集合：宿主端点回读到的就是能力调用刚写入的事实。
+        let queries = modlattice_runtime::queries::ReadModelPorts::new(&self.runtime);
+        let state = modlattice_rest::routes::AppState::with_admission(self.admission())
             .with_execution(execution, requirement_store)
             .with_governance(traces, auth)
+            .with_queries(queries.executions, queries.assets)
+            .with_approvals(queries.approvals);
+        // §十一 A3：把宿主租户权威交给协议层，否则无会话的本地调用没有任何作用域可用。
+        match self.tenant_authority.clone() {
+            Some(tenant) => state.with_tenant_authority(tenant),
+            None => state,
+        }
     }
 
     /// 构建与本宿主共享同一受理入口的 [`McpGateway`]（B08 §8）。
@@ -318,12 +358,25 @@ mod tests {
         let receipt = admission.accept(&command).unwrap();
         assert_eq!(receipt.status, "ACCEPTED");
 
-        let snapshot = admission.status(&receipt.execution_id).unwrap();
+        let acme = modlattice_kernel::TenantId::parse("acme").unwrap();
+        let local = modlattice_kernel::TenantId::parse("local").unwrap();
+        let snapshot = admission.status(&acme, &receipt.execution_id).unwrap();
         assert_eq!(snapshot.status, "ACCEPTED");
         assert_eq!(snapshot.execution_id, receipt.execution_id);
+        // §十一 A3：其它租户不得回读到这条执行（与不存在同形，不泄露存在性）。
+        let cross = admission.status(&local, &receipt.execution_id).unwrap_err();
+        assert_eq!(
+            cross.kind,
+            modlattice_adapter_common::execution_bridge::AdmissionErrorKind::NotFound,
+            "跨租户回读必须回 NotFound：{cross:?}"
+        );
 
-        // 派发前取消按合法迁移落 REJECTED（B08 §4）。
-        let cancelled = admission.cancel(&receipt.execution_id).unwrap();
+        // 派发前取消按合法迁移落 REJECTED（B08 §4）；跨租户取消同样被拒。
+        assert!(
+            admission.cancel(&local, &receipt.execution_id).is_err(),
+            "非归属租户不得取消他人执行"
+        );
+        let cancelled = admission.cancel(&acme, &receipt.execution_id).unwrap();
         assert_eq!(cancelled.status, "REJECTED");
         assert_eq!(
             cancelled.error_code.as_deref(),

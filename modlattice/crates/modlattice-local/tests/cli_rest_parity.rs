@@ -6,7 +6,8 @@
 //!   随后**直接 REST** `GET /executions/{id}` 回读到同一 `execution_id`／能力／关联链；
 //! - 再经 `modlattice execution inspect` 子进程回读同一事实（三协议同一入口，§5）；
 //! - `modlattice execution cancel` 子进程落「执行前取消」（§4），REST 回读为 `REJECTED`；
-//! - 未接线的业务端点（如 `model inspect`）经真实宿主仍回 503 → CLI 非零退出（§300）。
+//! - 未接线的业务端点（如 `model validate`）经真实宿主仍回 503 → CLI 非零退出（§300）；
+//!   已接线的读侧则如实回 404／400（B11 剩余 §1 接线后的口径变更，见下方用例）。
 //!
 //! 服务器运行在**独立线程 + 专用 runtime** 上，测试主体用阻塞式 `reqwest` 与
 //! `std::process` 驱动，避免单线程 tokio 被阻塞导致服务停摆。
@@ -177,11 +178,42 @@ fn cli_business_command_against_unwired_service_is_not_success() {
     let instance = LocalInstance::assemble(&config).unwrap();
     let addr = spawn_server(&instance);
 
-    // model 读侧尚未接真实仓储（B10/B11）→ 真实宿主回 503，CLI 非零且不打印成功负载。
-    let (code, stdout, stderr) = run_cli(&addr, &["model", "inspect", "m-1"]);
-    assert_eq!(code, Some(10), "未接线端点不得成功退出");
+    // `POST /models/{id}/validate` 仍无真实验证接线（验证要跑 Worker，属 B12-3/A4）
+    // → 宿主保持 fail-closed 回 503，CLI 非零且不打印成功负载。
+    let (code, stdout, stderr) = run_cli(&addr, &["model", "validate", "m-1"]);
+    assert_eq!(code, Some(10), "未接线端点不得成功退出，stderr={stderr}");
     assert!(stdout.is_null(), "失败时 stdout 应为空：{stdout}");
     assert_eq!(stderr["error_code"], "RESOURCE_UNAVAILABLE");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// B11 剩余 §1：模型读侧已接真实仓储，所以不再回 503——但失败仍得如实传。
+///
+/// 本用例把「接线后」的两类失败分开验证：规范 ID 但不存在→ 404；非法 ID 形状→
+/// 400。两者都非零退出，不得退化成空对象成功（GT-010 同口径）。
+#[test]
+fn model_inspect_now_reaches_the_store_and_reports_absence() {
+    let dir = temp_dir("model-inspect");
+    let config = LocalAssemblyConfig {
+        data_dir: dir.clone(),
+        rest_listen_addr: Some("127.0.0.1".to_string()),
+        rest_port: Some(0),
+    };
+    let instance = LocalInstance::assemble(&config).unwrap();
+    let addr = spawn_server(&instance);
+
+    // 1. 规范但不存在的模型 ID → 5（NotFound），不再是 10（未装配）。
+    let unknown = modlattice_kernel::EntityId::now_v7().to_text();
+    let (code, stdout, stderr) = run_cli(&addr, &["model", "inspect", &unknown]);
+    assert_eq!(code, Some(5), "已接线端点应报不存在，stderr={stderr}");
+    assert!(stdout.is_null(), "不存在时不得输出负载：{stdout}");
+    assert_eq!(stderr["error_code"], "RESOURCE_NOT_FOUND");
+
+    // 2. 非法 ID 形状 → 2（InvalidArgument），错因不因“查不到”而被掩成 NotFound。
+    let (code, _stdout, stderr) = run_cli(&addr, &["model", "inspect", "m-1"]);
+    assert_eq!(code, Some(2), "非法身份形状须拒参数，stderr={stderr}");
+    assert_eq!(stderr["error_code"], "INVALID_ARGUMENT");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

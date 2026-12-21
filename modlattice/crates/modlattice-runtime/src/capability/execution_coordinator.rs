@@ -33,7 +33,7 @@ use modlattice_capability::{
     EvidenceLedger, ExecutionDraft, ExecutionFinalization, ExecutionJournal, ExecutionStatus,
     HandlerId, PermissionCheckPort, PriorExecution, Registration, StructuralValidator,
 };
-use modlattice_kernel::{ExecutionContext, ExecutionId};
+use modlattice_kernel::{ExecutionContext, ExecutionId, TenantId};
 use modlattice_repository::{
     EvidenceRecord, EvidenceRepository, ExecutionRecord, ExecutionRepository, RepositoryError,
 };
@@ -46,12 +46,31 @@ fn lift(error: &RepositoryError) -> CapabilityError {
 /// 执行记录端口 ↔ SQLite `executions` 表。
 pub struct SqliteExecutionJournal {
     executions: Arc<dyn ExecutionRepository>,
+    /// 宿主的租户权威（§十一 A3）：仅在 draft 未携带租户时兜底落库。
+    ///
+    /// 为什么需要它：`ExecutionContext` 的九个字段由 MLT-03/IMPL 规范锁定且不含租户，
+    /// 因此**同步执行路径**（执行器 → 本记账件）拿不到 `draft.tenant_id`，恒为 `None`。
+    /// 单库形态下 `None` 意味着该行对任何租户作用域读都不可见（见 0015_tenant_scope 注释），
+    /// 直接给 Local 宿主用会让昨天还能看到的执行行凭空消失。Local Edition 只有一个宿主租户，
+    /// 由宿主显式声明（见 [`SqliteExecutionJournal::with_tenant_authority`]）是可信的；
+    /// 多租户宿主必须保持 `None` 并由受理入口填 `draft.tenant_id`，否则一律按无主处理。
+    tenant_authority: Option<TenantId>,
 }
 
 impl SqliteExecutionJournal {
-    /// 以执行仓储构造。
+    /// 以执行仓储构造（不带宿主租户权威：归属只认 draft 里的可信值）。
     pub fn new(executions: Arc<dyn ExecutionRepository>) -> Self {
-        Self { executions }
+        Self {
+            executions,
+            tenant_authority: None,
+        }
+    }
+
+    /// 声明宿主自身的租户权威，用于给同步执行补写归属（单租户宿主专用，见字段注释）。
+    #[must_use]
+    pub fn with_tenant_authority(mut self, tenant: TenantId) -> Self {
+        self.tenant_authority = Some(tenant);
+        self
     }
 
     /// 「重复写入是否等价于既有事实」的判据：受理身份逐项一致。
@@ -95,8 +114,15 @@ impl ExecutionJournal for SqliteExecutionJournal {
             trace_context: (!draft.trace_context.is_empty()).then(|| draft.trace_context.clone()),
             // 执行类型与父链来自受理期 draft（由能力定义派生／可信装配层显式设置），
             // 不再在本层硬编码为 Generation/None（完整 P0 收口 B03）。
-            // 注：`draft.tenant_id` 不在 SQLite 落库——存储层已收敛为 SQLite-only（Local／Server 共用
-            // SQLite `RepositorySet`），不再有数据库层按租户 RLS 强制隔离；此处 SQLite 路径恒为 None。
+            // `draft.tenant_id` 自 §十一 A3 起**随 0015_tenant_scope 落库**：存储收敛为 SQLite 单库后
+            // 数据库层无 RLS 兜底，租户归属是跨租户隔离的唯一防线，因此这里不再能写 None
+            // （原「SQLite 路径恒为 None」的说明随 B03 §6 遗留一并闭合）。
+            // draft 有值 → 采信受理入口的可信租户；draft 无值 → 退到宿主声明的租户权威，
+            // 宿主也没声明时保持 None（无主遗留行，作用域读不可见）而不是猜一个。
+            tenant_id: draft
+                .tenant_id
+                .clone()
+                .or_else(|| self.tenant_authority.clone()),
             execution_type: draft.execution_type,
             parent_execution_id: draft.parent_execution_id,
             handler_id: None,

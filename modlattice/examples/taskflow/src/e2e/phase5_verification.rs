@@ -18,15 +18,26 @@
 //! - 未开启真实构建时**诚实拒绝**产出 GP-E14~E16，绝不因文件已生成就冒充构建通过。
 //!
 //! 无论是否开启，构建／测试**失败都不可能**产出 VERIFIED 或 Project Baseline。
+//!
+//! ## GT 真实执行入口（§十一 A4）
+//!
+//! [`run_functional_suite`] 与 [`run_browser_suite`] 用同一个受控 Worker 真跑生成工程的
+//! 业务测试（`cargo test --test functional`）与浏览器端到端（`npx playwright test`），并把
+//! 机器可读报告（GT 观测 JSONL／Playwright JSON）**落盘回收**：Worker 证据只保留 stdout
+//! 摘要与截断标记、不含正文，因此逐条运行事实必须由被测工程自己写出，平台读文件判定。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use modlattice_runtime::worker::command_policy::EnvPolicy;
 use modlattice_runtime::worker::local_process::LocalWorker;
 use modlattice_runtime::worker::process::CancelToken;
-use modlattice_runtime::worker::{CommandPolicy, Invocation, ResourceLimits};
+use modlattice_runtime::worker::{
+    AllowedProgram, CommandPolicy, Invocation, ProgramId, ResourceLimits,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+use super::gt_report::{GT_REPORT_ENV, UI_REPORT_ENV};
 
 /// 开启真实全量构建／测试的环境开关（网络 + 工具链，M8／B12 环境设置）。
 pub const REAL_BUILD_ENV: &str = "MODLATTICE_TASKFLOW_REAL_BUILD";
@@ -89,6 +100,18 @@ fn worker_for(gen_dir: &Path) -> LocalWorker {
 
 /// 从当前进程环境取白名单变量（策略随后再次过滤，密钥类绝不进入子进程）。
 fn child_env() -> Vec<(String, String)> {
+    base_env_keys()
+        .into_iter()
+        .filter_map(|key| {
+            std::env::var(key)
+                .ok()
+                .map(|value| (key.to_string(), value))
+        })
+        .collect()
+}
+
+/// 受控执行透传的基础环境变量（构建与测试共用）。
+fn base_env_keys() -> [&'static str; 6] {
     [
         "PATH",
         "HOME",
@@ -97,13 +120,6 @@ fn child_env() -> Vec<(String, String)> {
         "CARGO_HOME",
         "RUSTUP_HOME",
     ]
-    .into_iter()
-    .filter_map(|key| {
-        std::env::var(key)
-            .ok()
-            .map(|value| (key.to_string(), value))
-    })
-    .collect()
 }
 
 /// 在 `gen_dir` 内以 Worker 真实跑一次 cargo 子命令并返回持久化证据。
@@ -113,11 +129,32 @@ fn run_cargo(
     step: &str,
     args: &[&str],
 ) -> Result<modlattice_runtime::worker::BuildTestEvidence, Box<dyn std::error::Error>> {
+    run_program(
+        worker,
+        execution_id,
+        step,
+        "cargo",
+        args,
+        gen_cwd(worker, step)?,
+        child_env(),
+    )
+}
+
+/// 以受控 Worker 真跑一条命令：程序名、参数、cwd、环境都过 [`CommandPolicy`]。
+fn run_program(
+    worker: &LocalWorker,
+    execution_id: &str,
+    step: &str,
+    program: &str,
+    args: &[&str],
+    cwd: PathBuf,
+    env: Vec<(String, String)>,
+) -> Result<modlattice_runtime::worker::BuildTestEvidence, Box<dyn std::error::Error>> {
     let invocation = Invocation {
-        program: "cargo".to_string(),
+        program: program.to_string(),
         args: args.iter().map(|s| s.to_string()).collect(),
-        cwd: gen_cwd(worker, step)?,
-        env: child_env(),
+        cwd,
+        env,
     };
     let evidence = worker
         .execute(
@@ -270,6 +307,193 @@ pub fn verify_project(
     execution_id: &str,
 ) -> Result<Phase5Result, Box<dyn std::error::Error>> {
     run_build_and_test(gen_dir, execution_id)
+}
+
+/// 一次 GT 真实执行的结果：Worker 持久化证据 + 落盘报告原文。
+///
+/// `succeeded` 为假的常见原因是生成工程里有用例断言失败（panic），此时对应 GT 在报告里
+/// **没有记录**——上层会把它判成 `NOT_EXECUTED` 而不是「跑挂了也算过」。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RealRunEvidence {
+    /// 受控执行 ID（`{execution_id}:{step}`）。
+    pub execution_ref: String,
+    /// 步骤名（`gt-functional`／`gt-browser`）。
+    pub step: String,
+    /// 真实退出码（None 表示被信号终止）。
+    pub exit_code: Option<i32>,
+    /// 是否按退出码判定为成功。
+    pub succeeded: bool,
+    /// Worker 持久化事实（digest／耗时／截断标记，不含正文）。
+    pub execution: serde_json::Value,
+    /// 报告落盘路径。
+    pub report_path: String,
+    /// 报告是否真的产出。
+    pub report_present: bool,
+    /// 报告原文（缺文件时为空串）。
+    pub report_text: String,
+}
+
+/// GT 业务测试专用 Worker：只额外放开 [`GT_REPORT_ENV`] 一个环境变量。
+fn worker_for_cargo_test(gen_dir: &Path) -> LocalWorker {
+    let policy = CommandPolicy::new(
+        gen_dir,
+        vec![cargo_allowed_program([
+            "build",
+            "test",
+            "check",
+            "--version",
+            "-V",
+        ])],
+        EnvPolicy::new(base_env_keys().into_iter().chain([GT_REPORT_ENV])),
+    );
+    LocalWorker::new(policy, generous_limits())
+}
+
+/// 浏览器端到端专用 Worker：额外放开 [`UI_REPORT_ENV`]，并登记 `npx playwright`。
+fn worker_for_browser(gen_dir: &Path) -> LocalWorker {
+    // "npx" 为编译期合法裸名，expect 不可能是真失败。
+    #[allow(clippy::expect_used)]
+    let npx = ProgramId::new("npx").expect("npx 合法裸名");
+    let policy = CommandPolicy::new(
+        gen_dir,
+        vec![
+            cargo_allowed_program(["build", "run", "--version", "-V"]),
+            AllowedProgram::new(npx, ["playwright"]),
+        ],
+        EnvPolicy::new(base_env_keys().into_iter().chain([
+            UI_REPORT_ENV,
+            "TMPDIR",
+            "SHELL",
+            "NODE_OPTIONS",
+        ])),
+    );
+    LocalWorker::new(policy, generous_limits())
+}
+
+// "cargo" 为编译期合法裸名，expect 不可能是真失败。
+#[allow(clippy::expect_used)]
+fn cargo_allowed_program(
+    subcommands: impl IntoIterator<Item = impl Into<String>>,
+) -> AllowedProgram {
+    AllowedProgram::new(
+        ProgramId::new("cargo").expect("cargo 合法裸名"),
+        subcommands,
+    )
+}
+
+/// GT 真跑的超时（含首次编译依赖与浏览器拉起）。
+fn generous_limits() -> ResourceLimits {
+    ResourceLimits {
+        timeout: std::time::Duration::from_secs(1800),
+        ..ResourceLimits::default()
+    }
+}
+
+/// 准备干净的报告文件：删除旧内容并把父目录建好，避免上一轮残留被当成本轮事实。
+fn prepare_report(report_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(parent) = report_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::remove_file(report_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(std::io::Error::other(format!("GT 报告无法清理: {error}")).into()),
+    }
+    Ok(())
+}
+
+/// 真跑生成工程的 GT 业务套件（`cargo test --offline --test functional`）。
+///
+/// 只注入 [`GT_REPORT_ENV`]：观测值由生成工程自己产生，平台不参与业务断言。
+/// `--test-threads=1` 保证逐条 JSONL 不交错。
+pub fn run_functional_suite(
+    gen_dir: &Path,
+    execution_id: &str,
+    report_path: &Path,
+) -> Result<RealRunEvidence, Box<dyn std::error::Error>> {
+    prepare_report(report_path)?;
+    let worker = worker_for_cargo_test(gen_dir);
+    let mut env = child_env();
+    env.push((GT_REPORT_ENV.to_string(), report_path.display().to_string()));
+    let evidence = run_program(
+        &worker,
+        execution_id,
+        "gt-functional",
+        "cargo",
+        &[
+            "test",
+            "--offline",
+            "--test",
+            "functional",
+            "--",
+            "--test-threads=1",
+        ],
+        gen_cwd(&worker, "gt-functional")?,
+        env,
+    )?;
+    Ok(collect(
+        "gt-functional",
+        execution_id,
+        &evidence,
+        report_path,
+    ))
+}
+
+/// 浏览器端到端前置是否齐备（缺依赖时上层如实报 `NOT_EXECUTED`，不降级为通过）。
+#[must_use]
+pub fn browser_suite_available(gen_dir: &Path) -> bool {
+    let frontend = gen_dir.join("frontend");
+    frontend.join("playwright.config.ts").exists()
+        && frontend.join("node_modules/@playwright/test").exists()
+}
+
+/// 真跑生成工程的浏览器端到端（`npx playwright test`）并回收 Playwright JSON 报告。
+pub fn run_browser_suite(
+    gen_dir: &Path,
+    execution_id: &str,
+    report_path: &Path,
+) -> Result<RealRunEvidence, Box<dyn std::error::Error>> {
+    if !browser_suite_available(gen_dir) {
+        return Err(std::io::Error::other(format!(
+            "生成工程缺少 Playwright 前置（frontend/playwright.config.ts 或 node_modules）：{}",
+            gen_dir.display()
+        ))
+        .into());
+    }
+    prepare_report(report_path)?;
+    let worker = worker_for_browser(gen_dir);
+    let mut env = child_env();
+    env.push((UI_REPORT_ENV.to_string(), report_path.display().to_string()));
+    let evidence = run_program(
+        &worker,
+        execution_id,
+        "gt-browser",
+        "npx",
+        &["playwright", "test", "--reporter=json"],
+        gen_dir.join("frontend"),
+        env,
+    )?;
+    Ok(collect("gt-browser", execution_id, &evidence, report_path))
+}
+
+/// 把一次 Worker 执行与报告文件汇总为 [`RealRunEvidence`]。
+fn collect(
+    step: &str,
+    execution_id: &str,
+    evidence: &modlattice_runtime::worker::BuildTestEvidence,
+    report_path: &Path,
+) -> RealRunEvidence {
+    let report_text = std::fs::read_to_string(report_path).unwrap_or_default();
+    RealRunEvidence {
+        execution_ref: format!("{execution_id}:{step}"),
+        step: step.to_string(),
+        exit_code: evidence.exit_code,
+        succeeded: evidence.succeeded(),
+        execution: evidence_json(evidence),
+        report_path: report_path.display().to_string(),
+        report_present: report_path.exists(),
+        report_text,
+    }
 }
 
 #[cfg(test)]

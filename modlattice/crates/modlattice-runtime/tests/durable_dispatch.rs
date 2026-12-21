@@ -314,10 +314,28 @@ fn shared_admission_entry_returns_same_facts_across_reopen() {
         let receipt: Receipt = admission.accept(&cmd).unwrap();
         assert_eq!(receipt.status, "ACCEPTED");
         exec_id = receipt.execution_id.clone();
-        assert_eq!(admission.status(&exec_id).unwrap().status, "ACCEPTED");
+        let acme = modlattice_kernel::TenantId::parse("acme").unwrap();
+        assert_eq!(
+            admission.status(&acme, &exec_id).unwrap().status,
+            "ACCEPTED"
+        );
+        // §十一 A3：其它租户回读同一条执行必须与「不存在」同形。
+        let intruder = modlattice_kernel::TenantId::parse("intruder").unwrap();
+        let cross = admission.status(&intruder, &exec_id).unwrap_err();
+        assert_eq!(
+            cross.kind,
+            modlattice_adapter_common::execution_bridge::AdmissionErrorKind::NotFound,
+            "跨租户不得读到他人执行"
+        );
 
         // 取消（尚未派发）→ 回读 REJECTED；另一个共享入口实例看到同一事实。
-        let cancelled = admission.cancel(&exec_id).unwrap();
+        // 非归属租户的取消先被拒，不会推进状态机。
+        assert_eq!(
+            admission.cancel(&intruder, &exec_id).unwrap_err().kind,
+            modlattice_adapter_common::execution_bridge::AdmissionErrorKind::NotFound,
+            "跨租户不得取消他人执行"
+        );
+        let cancelled = admission.cancel(&acme, &exec_id).unwrap();
         assert_eq!(cancelled.status, "REJECTED");
         assert_eq!(cancelled.execution_id, exec_id);
     }
@@ -328,14 +346,24 @@ fn shared_admission_entry_returns_same_facts_across_reopen() {
         Arc::clone(&store),
         generous(),
     )));
-    let reopened = admission.status(&exec_id).unwrap();
+    let reopened = admission
+        .status(
+            &modlattice_kernel::TenantId::parse("acme").unwrap(),
+            &exec_id,
+        )
+        .unwrap();
     assert_eq!(reopened.status, "REJECTED");
     assert_eq!(
         reopened.error_code.as_deref(),
         Some(modlattice_runtime::dispatch::CANCEL_BEFORE_EXECUTION_CODE)
     );
     // 非法执行身份不会崩溃，而是报可移植错误（协议层映射 400）。
-    let bad = admission.status("not-a-uuid").expect_err("非法身份应拒");
+    let bad = admission
+        .status(
+            &modlattice_kernel::TenantId::parse("acme").unwrap(),
+            "not-a-uuid",
+        )
+        .expect_err("非法身份应拒");
     assert_eq!(
         bad.kind,
         modlattice_adapter_common::execution_bridge::AdmissionErrorKind::InvalidIdentity

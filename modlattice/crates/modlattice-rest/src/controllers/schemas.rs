@@ -3,65 +3,44 @@
 //! 提供 Schema Catalog 的查询与验证接口。
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
-use crate::error_handler::{ApiResponse, RestError};
-use crate::pagination::{PaginatedResponse, PaginationParams};
+use modlattice_adapter_common::query_ports::{SchemaDetailView, SchemaSummaryView};
+
+use crate::error_handler::{ApiResponse, RestError, require_found};
+use crate::pagination::{PaginatedResponse, PaginationParams, paged};
 use crate::routes::AppState;
+use crate::typed_query::TypedQuery;
 
 /// Schema 列表查询参数。
 #[derive(Debug, Deserialize)]
 pub struct ListSchemasParams {
     #[serde(flatten)]
     pub pagination: PaginationParams,
-    /// 按 Schema 类别过滤。
+    /// 按 Schema 类别过滤——即模型类型键（注册表只有 `find_by_model_type`
+    /// 一种分页查询形状，不给条件就等于目录全表扫，故端口会直接拒 400）。
     pub category: Option<String>,
-}
-
-/// Schema 摘要视图。
-#[derive(Debug, Serialize)]
-pub struct SchemaSummary {
-    /// Schema ID。
-    pub id: String,
-    /// Schema 名称。
-    pub name: String,
-    /// 版本。
-    pub version: String,
-    /// 类别。
-    pub category: String,
-    /// 状态（active/deprecated）。
-    pub status: String,
-    /// 创建时间。
-    pub created_at: String,
-}
-
-/// Schema 详情视图。
-#[derive(Debug, Serialize)]
-pub struct SchemaDetail {
-    /// 基础摘要。
-    #[serde(flatten)]
-    pub summary: SchemaSummary,
-    /// JSON Schema 定义。
-    pub definition: serde_json::Value,
-    /// 描述。
-    pub description: Option<String>,
 }
 
 /// `GET /api/v1/schemas` — 列出 Schema。
 pub async fn list_schemas(
-    Query(_params): Query<ListSchemasParams>,
-    State(_state): State<AppState>,
-) -> Result<Json<PaginatedResponse<SchemaSummary>>, RestError> {
-    Err(RestError::unavailable())
+    TypedQuery(params): TypedQuery<ListSchemasParams>,
+    State(state): State<AppState>,
+) -> Result<Json<PaginatedResponse<SchemaSummaryView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let envelope = port.list_schemas(params.category.as_deref(), params.pagination.page_query())?;
+    Ok(Json(paged(envelope, std::convert::identity)))
 }
 
-/// `GET /api/v1/schemas/:id` — 获取 Schema 详情。
+/// `GET /api/v1/schemas/:id` — 获取 Schema 详情（按已登记的最新版本回读定义正文）。
 pub async fn get_schema(
-    Path(_schema_id): Path<String>,
-    State(_state): State<AppState>,
-) -> Result<Json<ApiResponse<SchemaDetail>>, RestError> {
-    Err(RestError::unavailable())
+    Path(schema_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<SchemaDetailView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let detail = require_found(port.schema(&schema_id)?, &format!("Schema {schema_id}"))?;
+    Ok(Json(ApiResponse::success(detail)))
 }
 
 /// Schema 验证请求体。

@@ -6,9 +6,18 @@
 
 本轮保留完整 Local／Linux Server／SQLite-only 存储（阶段 7 复审：PostgreSQL 方案作废）／Web／Tauri 2／CLI／REST／Embedded 与 Remote MCP、真实生成／增量／恢复／M8 范围。原历史阶段表不作为当前产品完成证据。B01 已完成假成功止血与安全写盘负例，临时拒绝入口仍须由后续批次替换。B02 已完成：ADR 双目录唯一编号、历史分级与当前实施证据分离、完整成员依赖双锁；存储层经阶段 7 复审收敛为 **SQLite-only**（`modlattice-storage-postgres` 及双池/RLS/迁移全栈已移除，Server 装配改用 SQLite `RepositorySet`，PostgreSQL 方案作废）；Node 22／Linux 环境和原生窗口尚未获得完整运行证据。
 
-后续顺序：B03 共享装配／可信授权／原子执行 → B04 Requirement／Revision／Baseline 与 B05 能力映射／类型全集 → B06 持久化资产与安全生成 → B07 增量／追踪／恢复 → B08 有界受理及三协议 → B09 受控 Worker → B10 存储收敛 SQLite-only（Server 装配接 `RepositorySet`，PostgreSQL 方案作废） → B11 Web／Tauri／TaskFlow 前端 → B12 全 GT／GP-E01～18／跨平台／M8。各批必须有正反测试和回读，当前均未完成。
+后续顺序：B03 共享装配／可信授权／原子执行 → B04 Requirement／Revision／Baseline 与 B05 能力映射／类型全集 → B06 持久化资产与安全生成 → B07 增量／追踪／恢复 → B08 有界受理及三协议 → B09 受控 Worker → B10 存储收敛 SQLite-only（Server 装配接 `RepositorySet`，PostgreSQL 方案作废） → B11 Web／Tauri／TaskFlow 前端 → B12 全 GT／GP-E01～18／跨平台／M8。各批必须有正反测试和回读。
 
-当前证据见 `modlattice/docs/implementation/B02-evidence.md`、`docs/adr/RISK-LEDGER.md` §六。无 remote 不宣称外部 CI 已运行；编译、静态模板、测试数量与环境缺失不能替代最终验收。缓存中的交付 Spec 不作编辑。
+**批次现行状态（2026-12-21 对齐，原句「当前均未完成」已被后续交付推翻）**：
+
+| 批次 | 状态 | 证据 |
+|---|---|---|
+| B01～B09 | **已交付**（B09 的 Linux 真隔离本机 `NOT_EXECUTED`，属环境而非实现缺口） | `modlattice/docs/implementation/B01-evidence.md`、`B02-evidence.md`、`B03-evidence.md`（B01／B03 为 2026-12-21 补建的汇总索引）、`B04`～`B09-evidence.md` |
+| B10 | **SUPERSEDED**（整批作废，不计入完成定义）；残余转为三条可执行缺口 | `modlattice/docs/implementation/B10-evidence.md`（顶部横幅＋历史归档）；缺口见计划 r2 §十一 A3／A6 |
+| B11 | **三切片已交付，整批未完成**（Local 宿主端点接线／统一 `ErrorResponse`／生成工程前端接 Worker／Registry 侧检索获取／`--reuse` 摘要接 Journal 仍待做） | `modlattice/docs/implementation/B11-evidence.md` |
+| B12 | **未开始**（M8 总出口） | 无（`B12-evidence.md`／`M8-evidence.md` 待产出） |
+
+当前证据索引见上表与 `docs/adr/RISK-LEDGER.md` §六／§现行实施事实。无 remote 不宣称外部 CI 已运行；编译、静态模板、测试数量与环境缺失不能替代最终验收。缓存中的交付 Spec 不作编辑。
 
 ## 1. 概述与使用方式
 
