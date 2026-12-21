@@ -37,10 +37,10 @@ if [[ ${MODLATTICE_REQUIRE_P0_ENV:-0} == 1 ]]; then
     record p0-environment PASSED 'MODLATTICE_REQUIRE_P0_ENV=1 显式启用'
 fi
 
-echo "== 1/6 fmt =="
+echo "== 1/7 fmt =="
 run_step fmt 'cargo fmt --all -- --check' cargo fmt --all -- --check
 
-echo "== 2/6 clippy（-D warnings 把 workspace.lints 的 warn 全部阻断）=="
+echo "== 2/7 clippy（-D warnings 把 workspace.lints 的 warn 全部阻断）=="
 # 核心门禁不得因 Desktop 的 Tauri 原生树失败（计划 §383：无图形环境仍能运行核心门禁）。
 # 因此核心 lint 排除 desktop 并保持 --all-features；desktop 默认部分始终检查，
 # desktop feature（Tauri）部分按环境门控，缺系统依赖时显式 BLOCKED，不伪报通过。
@@ -65,7 +65,7 @@ else
     record desktop-feature BLOCKED "环境不具备：${desktop_reason}"
 fi
 
-echo "== 3/6 test =="
+echo "== 3/7 test =="
 set +e
 CARGO_TERM_COLOR=never cargo test --workspace 2>&1 | tee target/gate/test.log
 pipeline_status=("${PIPESTATUS[@]}")
@@ -103,16 +103,21 @@ if [[ ${desktop_status} == EXECUTED ]]; then
         cargo test -p modlattice-desktop --features desktop
 fi
 
-echo "== 4/6 check =="
+echo "== 4/7 check =="
 run_step check 'cargo check --workspace --all-targets' cargo check --workspace --all-targets
 
-echo "== 5/6 doc =="
+echo "== 5/7 doc =="
 # RUSTDOCFLAGS="-D warnings" 把 rustdoc 断链与私有项链接当作真缺陷拦下（台账 B12-T2 已闭合）。
 run_step doc 'cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings）' \
     env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
-echo "== 6/6 deps =="
+echo "== 6/7 deps =="
 run_step deps '依赖双锁与边界' python3 scripts/deps-check.py
+
+echo "== 7/7 fv-contract =="
+# FVP3-09 契约门禁：$ref 闭包 / YAML 可解析 / 正负例成对 / 状态词 ⊆ state-registry / §2.1 审计矩阵单元格非空。
+# 唯一契约门禁入口（不产生第二门禁）；ci.yml 自动继承本步。
+run_step fv-contract '契约门禁（fv-contract-check.py）' python3 scripts/fv-contract-check.py
 
 # 环境专项（台账 B12-T7a）：这三项属计划 §五 B12 实施项 7「CI 按真实环境划分」。
 # 默认不跑也不记录 ⇒ 总验收保持 BLOCKED（不得拿「没跑」当通过）；CI 在对应 runner 上
@@ -145,9 +150,9 @@ if [[ ${MODLATTICE_GATE_TASKFLOW_REAL_RUN:-0} == 1 ]]; then
 fi
 
 if [[ ${desktop_status} == EXECUTED ]]; then
-    echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps；desktop feature 编译/lint/单测已执行；不等于完整 P0 验收，也不等于原生窗口验收。"
+    echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps / fv-contract；desktop feature 编译/lint/单测已执行；不等于完整 P0 验收，也不等于原生窗口验收。"
 else
-    echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps；desktop feature 门禁 BLOCKED（环境：${desktop_reason}）；不等于完整 P0 验收。"
+    echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps / fv-contract；desktop feature 门禁 BLOCKED（环境：${desktop_reason}）；不等于完整 P0 验收。"
 fi
 
 # 总验收判定（不是核心门禁本身）：必需 job／资产缺失必须把结论压成 BLOCKED／FAILED。

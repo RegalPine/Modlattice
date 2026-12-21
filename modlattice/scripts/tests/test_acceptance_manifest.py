@@ -259,9 +259,10 @@ class RealManifestTests(unittest.TestCase):
         self.assertTrue(any("remote-ci" in item for item in report["open_items"]),
                         "无 git remote 必须出现在阻塞清单里")
 
-    def test_manifest_covers_the_six_documented_gate_steps(self):
+    def test_manifest_covers_the_documented_gate_steps(self):
         recorded = {job["step"] for job in MANIFEST["jobs"]}
-        for step in ("fmt", "clippy-core", "test-workspace", "check", "doc", "deps"):
+        # FVP3-09 起契约门禁 fv-contract 成为第 7 个必需步；包含式断言，禁集合相等脆弱耦合。
+        for step in ("fmt", "clippy-core", "test-workspace", "check", "doc", "deps", "fv-contract"):
             self.assertIn(step, recorded, f"核心门禁第 {step} 步不在必需 job 清单里")
 
 
