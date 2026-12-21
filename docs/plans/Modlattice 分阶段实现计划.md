@@ -8,13 +8,13 @@
 
 后续顺序：B03 共享装配／可信授权／原子执行 → B04 Requirement／Revision／Baseline 与 B05 能力映射／类型全集 → B06 持久化资产与安全生成 → B07 增量／追踪／恢复 → B08 有界受理及三协议 → B09 受控 Worker → B10 存储收敛 SQLite-only（Server 装配接 `RepositorySet`，PostgreSQL 方案作废） → B11 Web／Tauri／TaskFlow 前端 → B12 全 GT／GP-E01～18／跨平台／M8。各批必须有正反测试和回读。
 
-**批次现行状态（2026-12-21 对齐，原句「当前均未完成」已被后续交付推翻；A2～A6 逐批追写）**：
+**批次现行状态（2026-12-21 对齐，原句「当前均未完成」已被后续交付推翻；A2～A7 逐批追写）**：
 
 | 批次 | 状态 | 证据 |
 |---|---|---|
 | B01～B09 | **已交付**（B09 的 Linux 真隔离本机 `NOT_EXECUTED`，属环境而非实现缺口） | `modlattice/docs/implementation/B01-evidence.md`、`B02-evidence.md`、`B03-evidence.md`（B01／B03 为 2026-12-21 补建的汇总索引）、`B04`～`B09-evidence.md` |
 | B10 | **SUPERSEDED**（整批作废，不计入完成定义）；残余转为三条可执行缺口 | `modlattice/docs/implementation/B10-evidence.md`（顶部横幅＋历史归档）；缺口见计划 r2 §十一 A3／A6——**三项已全闭合**（①② 由 A3，③ `VACUUM INTO` 备份恢复由 A6，见 `M8-evidence.md`），但 A6 另登记五项新残余（GP 证据未入 `execution_evidence` 表、同机不同目录、页损坏负控归属、词表硬耦合、默认 15/18） |
-| B11 | **五切片中四项已交付，整批未完成**：Local 宿主端点接线／统一 `ErrorResponse`（A2）、生成工程前端接 `LocalWorker` 受控执行与 `--reuse` 摘要接 Journal（A5）已落；**Registry 侧检索获取仍待做（A7）** | `modlattice/docs/implementation/B11-evidence.md`；前端与 Journal 取证见 `B12-evidence.md` 追加节 |
+| B11 | **整批仍未完成，但 §十一 A 组列出的三项已交付**：Local 宿主端点接线／统一 `ErrorResponse`（A2）、生成工程前端接 `LocalWorker` 受控执行与 `--reuse` 摘要接 Journal（A5）、**Prototype Registry 侧包检索与获取＋权威发布升 `PUBLISHED`（A7）已落**；仍缺的是发布写侧治理端点与包正文受控内容接口（A7 残余）、§1 主流程的浏览器端到端回读与 Tauri 原生窗口（B 组） | `modlattice/docs/implementation/B11-evidence.md`（含「A7 收口」节）；前端、Journal 与 Registry 取包装载取证见 `B12-evidence.md` 追加节 |
 | B12 | **未达 VERIFIED，但已不再是「未开始」**：实施项 3（GT 真实化）由 A4 闭合、全维度 VERIFIED 由 A5 闭合、**GP-E01～18 逐项内容验证与备份恢复取证由 A6 闭合**；实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、恢复用例、P0 验收结论）未做，环境阻塞填项（Linux bwrap／Tauri 原生窗口／Node 22／远端 CI）属 B 组未闭合 | `modlattice/docs/implementation/B12-evidence.md`（逐批追加）＋`M8-evidence.md`（A6 新建，只登记 A6 出口判据） |
 
 当前证据索引见上表与 `docs/adr/RISK-LEDGER.md` §六／§现行实施事实。无 remote 不宣称外部 CI 已运行；编译、静态模板、测试数量与环境缺失不能替代最终验收。缓存中的交付 Spec 不作编辑。

@@ -39,19 +39,51 @@ pub struct DataDir {
 impl DataDir {
     /// 在系统临时目录下开一个带进程号与序号的独立目录。
     ///
-    /// 序号是必需的：同一次测试运行里多个夹具会并发建目录，只用 tag 会让两个用例
-    /// 共用同一个 SQLite 文件，彼此的数据污染会让断言变成偶发失败。
+    /// 两个部分都是必需的：
+    /// - **序号**：同一次测试运行里多个夹具会并发建目录，只用 tag 会让两个用例
+    ///   共用同一个 SQLite 文件，彼此的数据污染会让断言变成偶发失败；
+    /// - **进程号**：`cargo test --workspace` 并行跑多个测试二进制，而 `COUNTER` 是
+    ///   进程内的——只用 tag ＋序号会让不同进程算出同一个目录名，两边同时在
+    ///   同一个库上跑迁移，后到的一方报 `0001_init：table models already exists`。
+    ///   这个争用真实咬过门禁（见 `docs/implementation/B12-evidence.md` A7-6），
+    ///   单独跑 `-p taskflow` 反而复现不出来。
     #[must_use]
     pub fn new(tag: &str) -> Self {
-        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("modlattice-taskflow-{tag}-{seq}"));
-        // 残留目录（上次异常退出）先清掉，避免把上一轮的库文件当本轮事实。
-        let _ = std::fs::remove_dir_all(&path);
-        if std::fs::create_dir_all(&path).is_err() {
-            // 无法建目录时环境本身有问题；这里不 panic，交给上层 open 报错并留原文。
-            eprintln!("数据目录不可建：{}", path.display());
+        let pid = std::process::id();
+        let root = std::env::temp_dir();
+        // 最多换名重试八次：名字被占（上次异常退出的残留）或建不成时不得静默共用。
+        for attempt in 0..8 {
+            let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = root.join(format!("modlattice-taskflow-{tag}-{pid}-{seq}"));
+            // 残留目录（异常退出未走 Drop）先清掉，避免把上一轮的库文件当本轮事实。
+            match std::fs::remove_dir_all(&path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound && attempt < 7 => {
+                    eprintln!(
+                        "残留数据目录清不掉，换个名字重试：{}（{error}）",
+                        path.display()
+                    );
+                    continue;
+                }
+                // NotFound 是常态（目录本就该是新的）；最后一轮即使清不掉也继续，让 create 报出原文。
+                _ => {}
+            }
+            if let Err(error) = std::fs::create_dir_all(&path) {
+                if attempt < 7 {
+                    eprintln!(
+                        "数据目录不可建，换个名字重试：{}（{error}）",
+                        path.display()
+                    );
+                    continue;
+                }
+                // 连试八次都建不成：环境本身有问题。这里不 panic，交给上层 open 报错并留原文。
+                eprintln!("数据目录不可建：{}（{error}）", path.display());
+            }
+            return Self { path };
         }
-        Self { path }
+        // 循环内必 return；此行不可达，但不用 unreachable! 以免把测试基础设施弄成 panic 源。
+        Self {
+            path: root.join(format!("modlattice-taskflow-{tag}-{pid}-failed")),
+        }
     }
 
     /// 目录路径（交给 [`modlattice_storage_sqlite::SqliteStore::open`]）。
@@ -132,4 +164,35 @@ pub fn invocation(
     // 工具层以外仍适用，因此把理由写在这里而不是绕开。
     #[allow(clippy::expect_used)]
     builder.build().expect("调用上下文必然可构造")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DataDir;
+
+    /// 目录名必须自带进程号：`cargo test --workspace` 并行跑多个测试二进制，而序号是
+    /// 进程内的——少了 pid 两个进程就会算出同名目录、共用同一个库文件，迁移互相踩出
+    /// `0001_init：table models already exists`（真实咬过门禁，故钉成断言）。
+    #[test]
+    fn data_dir_name_carries_the_process_id() {
+        let dir = DataDir::new("name-guard");
+        let name = dir
+            .path()
+            .file_name()
+            .and_then(|text| text.to_str())
+            .unwrap_or_default();
+        assert!(
+            name.contains(&format!("-{}-", std::process::id())),
+            "一次性数据目录名必须含进程号，否则跨进程会共用同一个库: {name}"
+        );
+    }
+
+    /// 同一 tag 连取两次不得落到同一目录（同进程内的并发夹具也要隔开）。
+    #[test]
+    fn same_tag_still_gets_distinct_directories() {
+        let first = DataDir::new("dup");
+        let second = DataDir::new("dup");
+        assert_ne!(first.path(), second.path(), "同 tag 必须拿到不同目录");
+        assert!(first.path().is_dir() && second.path().is_dir());
+    }
 }

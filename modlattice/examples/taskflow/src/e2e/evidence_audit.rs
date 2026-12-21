@@ -695,11 +695,7 @@ fn audit_item(
 ///
 /// §十一 A7 的出口判据就是这两条（取包装载 + 权威状态成立后升 PUBLISHED）。只断言
 /// 字段存在不够：比对基线必须是登记值而不是装载方自算，否则同一个包自己跟自己对账。
-fn audit_registry_package(
-    content: &Value,
-    findings: &mut Vec<String>,
-    facts: &mut Vec<String>,
-) {
+fn audit_registry_package(content: &Value, findings: &mut Vec<String>, facts: &mut Vec<String>) {
     let Some(registry) = content.get("registry") else {
         findings.push("缺 registry 事实：装载未经 Prototype Registry 取包".to_string());
         return;

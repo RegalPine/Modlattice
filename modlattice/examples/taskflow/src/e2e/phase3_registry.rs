@@ -114,9 +114,12 @@ pub fn register_and_publish(
 ) -> Result<RegistryOutcome, PhaseError> {
     let registry = host.runtime().prototypes();
     let now = Timestamp::now_utc();
-    let version = manifest
-        .prototype_version()
-        .map_err(|e| format!("Manifest 版本号不合 §4.3 严格 SemVer，无从登记版本: {}", e.message))?;
+    let version = manifest.prototype_version().map_err(|e| {
+        format!(
+            "Manifest 版本号不合 §4.3 严格 SemVer，无从登记版本: {}",
+            e.message
+        )
+    })?;
     let entity_id = definition.prototype_id().to_text();
     // `PrototypeVersion::as_str()` 产出 owned 文本，先钉住以免版本被记录结构体移走。
     let version_text = version.as_str();
@@ -194,7 +197,13 @@ pub fn register_and_publish(
     trail.push(format!("八层验证通过：{}", layers.join(" ")));
 
     // 4) 权威状态推进到 VALIDATED（验证事实落到定义行上，才有发布资格）。
-    drive_to(&registry, &entity_id, PrototypeLifecycleStatus::Validated, now, &mut trail)?;
+    drive_to(
+        &registry,
+        &entity_id,
+        PrototypeLifecycleStatus::Validated,
+        now,
+        &mut trail,
+    )?;
 
     // 5) 版本登记：save_version 只能插入，重复键即 §6.2 规则 1 的不可原位修改。
     let existing_version = registry
@@ -226,9 +235,7 @@ pub fn register_and_publish(
                     created_at: now,
                 })
                 .map_err(|e| format!("登记版本记录失败: {e}"))?;
-            trail.push(format!(
-                "登记版本行：{entity_id}@{version_text} VALIDATED"
-            ));
+            trail.push(format!("登记版本行：{entity_id}@{version_text} VALIDATED"));
         }
     }
 
@@ -257,7 +264,13 @@ pub fn register_and_publish(
     }
 
     // 7) 版本权威成立后，定义行才升 PUBLISHED（顺序颠倒会让后续版本永远发不出去）。
-    drive_to(&registry, &entity_id, PrototypeLifecycleStatus::Published, now, &mut trail)?;
+    drive_to(
+        &registry,
+        &entity_id,
+        PrototypeLifecycleStatus::Published,
+        now,
+        &mut trail,
+    )?;
 
     // 8) 回读以库为准：定义行状态与 latest_published 记录都得是真的。
     let authoritative = registry
@@ -322,8 +335,7 @@ fn copy_tree(source: &Path, target: &Path) -> Result<(), PhaseError> {
     let entries = std::fs::read_dir(source)
         .map_err(|e| format!("读取资产目录 {} 失败: {e}", source.display()))?;
     for entry in entries {
-        let entry =
-            entry.map_err(|e| format!("读取 {} 目录项失败: {e}", source.display()))?;
+        let entry = entry.map_err(|e| format!("读取 {} 目录项失败: {e}", source.display()))?;
         let from = entry.path();
         let to = target.join(entry.file_name());
         if from.is_dir() {
@@ -429,7 +441,10 @@ mod tests {
     #[test]
     fn path_between_walks_the_state_graph() {
         assert_eq!(
-            path_between(PrototypeLifecycleStatus::Draft, PrototypeLifecycleStatus::Validated),
+            path_between(
+                PrototypeLifecycleStatus::Draft,
+                PrototypeLifecycleStatus::Validated
+            ),
             Some(vec![
                 PrototypeLifecycleStatus::Validating,
                 PrototypeLifecycleStatus::Validated
@@ -456,7 +471,10 @@ mod tests {
         );
         // RETIRED 是终态，走不到任何别处。
         assert_eq!(
-            path_between(PrototypeLifecycleStatus::Retired, PrototypeLifecycleStatus::Published),
+            path_between(
+                PrototypeLifecycleStatus::Retired,
+                PrototypeLifecycleStatus::Published
+            ),
             None
         );
     }

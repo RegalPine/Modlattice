@@ -14,7 +14,9 @@
   - Prototype `manifest.yaml` **已重写为 MLT-08-02 标准形状**，被平台 `ManifestParser` + `ManifestValidator`
     真实接受并纳入门禁（见「B11 §3 追加收口」）；`PrototypeLoader::load` 已按 MLT-ARCH-008 §8.2
     **九阶段重写**并接进 phase3，人类可读 ID 改为平台确定性派生（见下「B11 §3 再追加收口」）。
-    本地 prototype 包的装载验收**已闭环**；Registry（仓库／REST）侧的包检索与获取**仍未接线**。
+    本地 prototype 包的装载验收**已闭环**；Registry（仓库／REST）侧的包检索与获取**已由 §十一 A7 接线**
+    （见文末「A7 收口」节；取包装载与权威发布的现场取证同步记在 `B12-evidence.md` 的 A7 追加节）。
+    A7 之后仍开的口子只有写侧治理端点与包正文受控内容接口，见该节「A7 残余边界」。
 - 计划 §385 的「TaskFlow 有可见项目／任务管理 UI、可访问 API、GT 与标签筛选通过」 已在生成工程上取得真实证据
   （浏览器 5 例端到端 + 13 例 GT 集成 + 标签筛选／逻辑删除），详见下 §3 验证表。
 - 计划 §385 的「Web 浏览器完成来源／需求／模型／生成／执行／审批主流程」**仅部分有证据**：
@@ -536,3 +538,74 @@ e2e 覆盖：未连接只显示连接页 → 签发会话 → 总览 + 主导航
   （`<content_root>/<tenant>/<project>`）与派发队列。这属 §十一 A3 的主体工作，**不得**拿本批的主体级
   可见性用例当它已闭合。
 - 跨租户越权的**逐路径仓储门禁**（§十一 A3）未做：端口内部过滤的完整性仍靠 A3 兜。
+
+## A7 收口：Prototype Registry 权威发布与取包装载接线（2026-12-21 追加）
+
+### 为什么这一节是「接线」而不是「补测试」
+
+A7 之前 phase3 的装载链是**半条**：`PrototypeLoader::load` 直接从源码 `prototype/` 目录取资产，
+`package_hash` 由装载方自己算出来再写进报告——相当于「自己跟自己对账」。Registry 里既没有包记录，
+`manifest.lifecycle.status` 也只停在 `validated`（MLT-08-02 §12.3 明写 Manifest 状态不替代服务端权威状态）。
+本轮把两个口子都接真：包正文**入库**，装载入口由 Registry 记录的 `package_ref` 解析，比对基线取**登记值**；
+发布走服务端权威状态机，`PUBLISHED` 只能由库里的 `publish_version` 给出。
+
+### 平台侧落点（提交 `84bb522`）
+
+| 文件 | 交付 |
+|---|---|
+| `crates/modlattice-repository/src/prototype_repository.rs` | 端口新增 `publish_version(id, version, at)`：进入 `PUBLISHED` 的**唯一入口**（`save_version` 只能插入，重复键 `AlreadyExists`）；文档写明定义行权威状态未达 `VALIDATED` 一律 `Conflict(PrototypeState)` |
+| `crates/modlattice-storage-sqlite/src/prototype_store.rs` | 条件 `UPDATE` ＋ 影响行数校验（重放发布被拒）；单测 `publish_version_advances_row_and_rejects_replay`／`publish_version_refuses_unvalidated_authority` |
+| `crates/modlattice-adapter-common/src/query_ports.rs` | `PrototypePackageView` ＋ `AssetQueryPort::prototype_package`：只回引用／摘要／权威状态／`usable_for_generation`，**不**回包正文（MLT-14-02 §7.5） |
+| `crates/modlattice-rest/src/{controllers/prototypes.rs,routes.rs}` | `GET /api/v1/prototypes/:id/versions/:version/package`；版本必须写确切，读侧端点不替调用方猜「最新已发布」 |
+| `crates/modlattice-runtime/src/queries.rs` | 运行时把上述读端口接到 Registry 仓储 |
+| `crates/modlattice-local/tests/rest_read_side_flow.rs` | `prototype_package_readback_reports_registry_authority`：真实 HTTP 边界回读，先 `VALIDATED`（`usable_for_generation=false`）后发布再读为 `true`，摘要取库内登记值 |
+
+### 示例侧落点（提交 `d130fa3`）
+
+- `examples/taskflow/src/e2e/phase3_registry.rs`（新建）—— `register_and_publish`：包入库 → 定义行注册 →
+  以**库内定义**跑八层验证 → 状态图推进 → 登记版本行 → `publish_version` → 回读；`drive_to` 用
+  `allowed_targets()` 上的 BFS 找路径，不硬编码迁移边表。重跑安全：定义行已 `PUBLISHED` 走复用分支，
+  但登记摘要≠本次包摘要时 **fail-closed**，不静默复用。
+- `examples/taskflow/src/e2e/phase3_prototype.rs` —— 拆出 `parse_facts()`／`build_reports()`，`execute` 收 `&CoreHost`；
+  三段守卫（资产根须等于包根、入库模板数须等于声明数、装载摘要须等于登记摘要）任一不成立即失败。
+  报告新增 `registry` 对象，`lifecycle_status` 换成服务端权威值，Manifest 自述另存 `lifecycle_manifest_status`，
+  `loaded_from` 标为 `registry:<package_ref>`。
+- `examples/taskflow/tests/prototype_registry.rs`（新建 4 例）—— 正例含「换个接入点重开库仍在发布态」；
+  反例含「篡改包内容即拒装」（报 `package hash mismatch` 并保留双方取值）与「权威未成立不得发布」。
+- `examples/taskflow/src/e2e/evidence_audit.rs` —— GP-E09 必填字段追加 `registry`，新增 `audit_registry_package`
+  做取值核验（登记摘要 64-hex 且等于装载摘要、`authoritative_status`／`hash_check`、比对阶段文案、引用非空、
+  验证层数 ≥ 8）。**证据 ID 不扩容**（BASE-04 §13），Registry 事实并进 GP-E09。
+
+### 现场（`.verify-taskflow/a7-e2e-real`，同一宿主一次跑通）
+
+`cargo run -p taskflow --bin taskflow-golden-project-e2e`（`MODLATTICE_TASKFLOW_REAL_BUILD=1` ＋
+`MODLATTICE_TASKFLOW_REAL_FRONTEND=1`）→ **Success: true，18/18**，日志 `a7-real-bin.log`。
+GP-E09 的 `registry_chain` 逐字九跳：
+
+```text
+包入库：…/examples/taskflow/prototype → prototype-packages/prototypes/taskflow-react-rust-sqlite/1.0.0
+注册定义行：abfc63ef-ac55-5fa2-af4d-2df92ab33680 DRAFT，latest_version=1.0.0
+八层验证通过：identity=PASS version=PASS publisher=PASS technology=PASS compatibility=PASS path_safety=PASS dependency=PASS lifecycle=PASS
+权威状态推进：DRAFT → VALIDATING ／ VALIDATING → VALIDATED
+登记版本行：…@1.0.0 VALIDATED
+发布版本行：…@1.0.0 → PUBLISHED，published_at Some("2026-12-21T15:07:34.873932Z")
+权威状态推进：VALIDATED → PUBLISHED
+回读：定义行 PUBLISHED，latest_published …@1.0.0 摘要 ca970ee2…24db9c
+```
+
+库侧独立回读（`sqlite3` URI `mode=ro`，脚本 `a7-db-readback.py` → `a7-db-readback.txt`）：
+`prototype_definitions.status = 'PUBLISHED'`；`prototype_versions` 行
+`1.0.0 | manifest.yaml | taskflow-react-rust-sqlite/1.0.0 | ca970ee2300c0ae8…e24db9c | PUBLISHED | 2026-12-21T15:07:34.873932Z`；
+包根 26 个 `.j2` ＋ `manifest.yaml` 齐备，与报告 `template_assets_count = 26` 一致。
+
+### A7 残余边界
+
+- **写侧治理端点未接**：发布只有仓库端口，REST 没有 `POST /prototypes/{id}/publications`；
+  读侧能检索到发布事实，但外部调用方无法经 HTTP 触发发布（治理与审计口径待与 §十一 A2 的写侧收口一并裁决）。
+- **包正文没有受控内容接口**：`package_ref` 目前是本地存储根下的相对路径，未接内容寻址存储／远程拉取；
+  MLT-14-02 §7.5 的「按引用取内容」只落了一半（描述符可读，正文搬运仍靠文件系统）。
+- **taskflow 侧不接 `AssetQueryPort`**：示例的依赖闭包不含 `modlattice-adapter-common`，为读端口测试加它
+  等于新增一条依赖边（deps 门禁风险）；读侧接线由 `modlattice-local` 的真实 HTTP 用例承担。
+- **Manifest 自述仍写 `validated`**：这是刻意保留的反差，用于证明报告里的 `PUBLISHED` 来自服务端而不是 Manifest；
+  不得为了让两个字段相等而去改写包内容。
+

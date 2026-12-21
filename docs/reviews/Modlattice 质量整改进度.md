@@ -14,10 +14,9 @@
   `cargo test --locked -p modlattice-mcp --test remote_mcp_flow`（2026-12-21 实测 **PASSED，2 passed／0 failed**），
   不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
   `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
-- **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：A2～A6 已闭合（见下面五行），
-  余 **A7**（Prototype Registry 检索／获取接线＋`package_hash` 校验，`lifecycle.status` 升 `PUBLISHED`），
-  以及 B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
-  恢复用例、P0 验收结论）仍未做。
+- **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：A2～A7 **已全部闭合**（见下面六行），
+  余 B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
+  恢复用例、P0 验收结论）与 A7 新登记的两项残余（发布写侧治理端点、包正文受控内容接口）仍未做。
 - **A2 已闭合（2026-12-21）**：Local 宿主的 `GET /executions`、`/executions/{id}/logs`、projects／models／schemas／
   prototypes／generations 列表与详情、approvals 均已接真实读侧端口（不再回 503），非法查询参数改走统一
   `ErrorResponse`；取证见 `modlattice/docs/implementation/B11-evidence.md` §1。**出口判据的浏览器那一半由 A4 闭合**，
@@ -51,8 +50,22 @@
   **诚实保留**：18/18 只在 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 下成立（默认核心门禁 15/18 判失败）；
   十八份 GP 证据**未入平台 `execution_evidence` 表**；备份恢复是同机不同目录（跨主机／跨 SQLite
   版本／跨结构版本未验）；A6 闭合 **≠ M8 达成 ≠ B12 可判 VERIFIED**。
+- **A7 已闭合（2026-12-21）**：装载不再从源码 `prototype/` 目录取资产，而是先把包正文入库、
+  由版本记录 `package_ref` 解析资产根，拿 **Registry 登记摘要**做比对基线（阶段 3 记「比对通过」
+  而不是自算）；新增 `publish_version` 端口作为进入 `PUBLISHED` 的唯一入口，权威链为
+  「八层验证落定义行 → 推 `VALIDATED` → 发布版本行 → 定义行升 `PUBLISHED`」，Manifest 自述仍单列
+  `validated` 以保留反差（MLT-08-02 §12.3）；REST 新增 `GET /prototypes/:id/versions/:version/package`。
+  现场：交付入口 bin **18/18**（`.verify-taskflow/a7-e2e-real`）＋审计矩阵 **4 passed**
+  （不同宿主不同临时目录，包摘要与 bin 现场逐字相等）＋只读连接回读库内两行均为 `PUBLISHED`；
+  新增 `examples/taskflow/tests/prototype_registry.rs`（4 例，含篡改包内容即拒装与未验证不得发布两反例），
+  GP-E09 审计新增 `registry` 必填与 `audit_registry_package` 取值核验（**证据 ID 不扩容**）。
+  取证见 `modlattice/docs/implementation/B12-evidence.md` 与 `B11-evidence.md` 的 A7 追加节。
+  **诚实保留**：发布只有仓库端口（无 `POST /prototypes/{id}/publications`），包正文无受控内容接口／
+  内容寻址存储（`package_ref` 仍是本地相对路径）；首轮审计矩阵因本机磁盘写满（ENOSPC）而 RED，
+  清理可再生 `target` 后**不改断言直接复跑**才转绿——属环境事件而非代码回归，已逐字登记。
+  A7 闭合 **≠ B11 整批完成 ≠ B12 可判 VERIFIED**。
 - **证据文件**：`B01-evidence.md` 与 `B03-evidence.md` 已于 2026-12-21 补建为**汇总索引**
-  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4／A5／A6 追加；
+  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4／A5／A6／A7 追加；
   `M8-evidence.md` 已于 2026-12-21（A6）建档，只登记 A6 出口判据，不宣称 M8 达成。
 
 ### 历史段落（B02 期间事实，保留不回写）

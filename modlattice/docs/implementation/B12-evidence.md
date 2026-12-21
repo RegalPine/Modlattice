@@ -488,5 +488,139 @@ backup-site/{restore,tamper-negative-control}/}`、日志 `a6-real-bin.log`／`a
 - **现场靠环境开关保留**：`backup-site/` 只有在 `MODLATTICE_A6_EVIDENCE_DIR` 存在时才落盘保留，
   否则用 `TempDir` 跑完即销毁——取证目录与仓库一样不入库（根 `.gitignore` 排除 `.verify-taskflow/`）。
 
+## 追加（2026-12-21，计划 §十一 A7）：装载从 Registry 取包比对登记摘要，权威状态成立后升 `PUBLISHED`
+
+### 本批结论
+
+出口判据两项**均取得真实执行证据**，不再只有端口与字段：
+
+1. **取包装载**——包正文从 `examples/taskflow/prototype` 入库到 `<data_dir>/prototype-packages/prototypes/<id>/<version>/`，
+   装载资产根由版本记录 `package_ref` 解析得出（断言 `!package_root.starts_with(CARGO_MANIFEST_DIR)`），
+   `PrototypeLoader::load(manifest, 包根, Some(&登记摘要))` 的阶段 3 记的是**比对**而非自算；
+2. **权威升 `PUBLISHED`**——八层验证结果先落定义行（`DRAFT→VALIDATING→VALIDATED`），再经新端口
+   `publish_version` 推版本行，最后定义行 `VALIDATED→PUBLISHED`；Manifest 自述仍是 `validated`，两边分开落盘可核。
+
+正反用例均真跑：篡改包内容→ `package hash mismatch` 拒装；定义行仍在 `DRAFT` 就发布→
+`Conflict`，且 `resolve_latest_published` 为 `None`（不留发布假象）。**未降级为通过**，也不是改断言。
+
+### A7-1 落点（平台侧，提交 `84bb522`）
+
+| 文件 | 内容 |
+|---|---|
+| `crates/modlattice-repository/src/prototype_repository.rs` | `publish_version` 端口（进 `PUBLISHED` 的唯一入口；非法迁移 `Conflict(PrototypeState)`、未登记 `NotFound`） |
+| `crates/modlattice-storage-sqlite/src/prototype_store.rs` | 条件 `UPDATE` ＋ 影响行数校验；新例 2：`publish_version_advances_row_and_rejects_replay`／`publish_version_refuses_unvalidated_authority` |
+| `crates/modlattice-adapter-common/src/query_ports.rs` | `PrototypePackageView` ＋ `AssetQueryPort::prototype_package`（只回描述符不回正文，MLT-14-02 §7.5） |
+| `crates/modlattice-rest/src/{controllers/prototypes.rs,routes.rs}` | `GET /api/v1/prototypes/:id/versions/:version/package` ＋ 路由表登记 |
+| `crates/modlattice-runtime/src/queries.rs` | 运行时将读端口接到 Registry 仓储 |
+| `crates/modlattice-local/tests/rest_read_side_flow.rs` | `prototype_package_readback_reports_registry_authority`：真实 HTTP 回读，未发布 `usable_for_generation=false` → 发布后 `true`（该文件 7 passed） |
+
+### A7-2 落点（示例侧，提交 `d130fa3`）
+
+- `examples/taskflow/src/e2e/phase3_registry.rs`（新建 463 行）—— `register_and_publish` 主链与 `facts()` 产出；
+  `drive_to` 在六态图上做 BFS（`path_between`），不硬编码迁移边；发布与定义行推进**解耦**
+  （`Published→{Deprecated}` 无法回 `Validated`，原子化会让第二版永远发不出去）。
+- `examples/taskflow/src/e2e/phase3_prototype.rs` —— 拆 `parse_facts()`／`build_reports()`；`execute` 改收 `&CoreHost`；
+  三段 fail-closed 守卫；3 处单元用例改走 `build_reports(&facts, None, …)` 并断言 `registry` 为空——
+  **不把未接线状态伪装成已接线**。
+- `examples/taskflow/tests/prototype_registry.rs`（新建 4 例）与 `evidence_audit.rs` 的 `audit_registry_package`（见下）。
+
+### A7-3 现场 A：交付入口 bin 全链跑通（`.verify-taskflow/a7-e2e-real`）
+
+`TASKFLOW_E2E_DATA_DIR=… MODLATTICE_TASKFLOW_REAL_BUILD=1 MODLATTICE_TASKFLOW_REAL_FRONTEND=1
+cargo run -p taskflow --bin taskflow-golden-project-e2e` → **Success: true / 18 条 / exit=0**
+（日志 `a7-real-bin.log`）。GP-E09 的 `registry` 对象逐字：
+
+| 字段 | 值 |
+|---|---|
+| `authoritative_status`／`release_status` | `PUBLISHED`／`PUBLISHED` |
+| `package_hash`／`hash_check` | `ca970ee2300c0ae8a53cf61514f938a1d79c4db2a14289e7f3ca23a58e24db9c`／`MATCHED` |
+| `loader_hash_stage` | `ca970ee2…24db9c (比对通过)` |
+| `package_ref`／`manifest_ref` | `taskflow-react-rust-sqlite/1.0.0`／`manifest.yaml` |
+| `published_at` | `2026-12-21T15:07:34.873932Z` |
+| `validation_layers` | `identity/version/publisher/technology/compatibility/path_safety/dependency/lifecycle` 均 `=PASS` |
+| `reused` | `false`（首次走完整发布链） |
+| 报告口径 | `lifecycle_status=PUBLISHED`、`lifecycle_manifest_status=validated`、`loaded_from=registry:taskflow-react-rust-sqlite/1.0.0` |
+
+库侧独立回读（另开只读连接，`a7-db-readback.py` → `a7-db-readback.txt`）：`prototype_definitions.status='PUBLISHED'`，
+`prototype_versions` 行的 `package_hash`／`release_status`／`published_at` 与证据逐字相等；
+包根目录存在 `manifest.yaml` ＋ 26 个 `.j2`，与 `template_assets_count=26` 一致。
+
+### A7-4 现场 B：审计矩阵（`.verify-taskflow/a7-evidence/audit-real.json`）
+
+`cargo test -p taskflow --test golden_evidence_matrix -- --nocapture`（同名开关另加
+`MODLATTICE_A6_EVIDENCE_DIR`）→ **4 passed / 0 failed / EXIT=0**（332.29 s）：
+「齐全且通过: true｜缺席: []」，GP-E09 `findings` 为空且 `facts` 包含
+`registry PUBLISHED@1.0.0 ca970ee2…24db9c`——**与现场 A 同摘要**（不同宿主、不同临时目录，
+canonical 摘要一致，说明登记值确实来自包内容而不是运行期临时量）。
+
+### A7-5 本批的一处 RED：取证一度被磁盘写满卡住（ENOSPC，非代码回归）
+
+首轮 `real_run_yields_all_eighteen_verifiable_evidence_items` **FAILED**（GP-E14/15/16 缺席，
+`build Some(0)`／`test Some(101)`），隔离目录复现（`a7-repro-bin.log`）后手跑生成工程 `cargo test --offline`
+报出根因：`failed to write …/hyper-tls…/lib-hyper_tls: No space left on device (os error 28)`——
+`/System/Volumes/Data` 已 100%（仅剩 116Mi）。处置：经用户授权 `cargo clean` 与删除旧取证目录的
+可再生 `generated-taskflow/target`（**不动**任何 `evidence/*.json`、`repo.db`、日志与快照现场）；
+清理后**同一条用例不改断言直接复跑 → 4 passed**（见 A7-4）。另记一笔：`cargo clean` 在磁盘临界时
+会中途失败并留下 `deps` 满而 `.fingerprint` 缺的半干净态（表现为编译报 `No such file or directory`），
+需把 `target/` 删干净才能恢复。
+
+### A7-6 本批修出的真实缺陷：一次性数据目录名缺进程号，并行测试二进制共用同一个 SQLite
+
+清理磁盘后重跑 `bash scripts/check.sh` → **CHECK_EXIT=1**（`cargo test --workspace` 退出码 101）。
+`evidence.py` 落盘的 RED 记录：`EXEC-39928cf-45140-153534`、`worktree_digest=c28c4343…b0f8`、
+原始日志 `SHA-256=41f4eb5e…f75a`、`test_status=FAILED`，诊断两条「套件汇总缺失或重复：
+`unittests src/lib.rs (taskflow-a0cd2739a24388de)`」「存在失败用例」。
+注：`CI-evidence.md` 是**单轮快照**（`evidence.py` 每次 `write_text` 重写整页），因此这条 RED 记录
+已被同批的绿色复跑覆盖，不再能在 `CI-evidence.md` 里查到——**逐字内容以本节为存档**，
+这也是本节把 execution_id 与两个摘要逐字留档的原因。
+
+`taskflow --lib` 有三条用例在**同一时间戳**打出同一句 `Repository(MigrationFailure { version: "1",
+detail: "0001_init：table models already exists" })`：
+
+| 用例 | panic 位置 |
+|---|---|
+| `application::services::tests::use_case_without_an_execution_anchor_is_refused` | `examples/taskflow/src/application/services.rs:1092` |
+| `application::services::tests::create_project_writes_asset_and_validation` | `examples/taskflow/src/application/services.rs:1070` |
+| `capabilities::tests::discover_reports_unregistered_type_instead_of_empty_page` | `examples/taskflow/src/capabilities/mod.rs:1123` |
+
+三条的失败点全在**开库跑迁移**那一步，与各自断言无关；明细列里后两条虽被记为 `OK`，panic 文本照样留在
+同一份证据内——这是解析器按汇总行配对的既有局限，本批不改 `evidence.py`，只如实引用。
+
+**复现条件本身就是线索**：`cargo test -p taskflow --lib` 单跑 109 passed 全绿，只有 `--workspace`
+才复现。根因在 `examples/taskflow/src/support.rs::DataDir::new`：目录名只取
+`format!("modlattice-taskflow-{tag}-{seq}")`，而 `COUNTER` 是**进程内**静态量——`cargo test --workspace`
+并行拉起多个测试二进制，不同进程会算出同名目录，两边同时在同一个 `repo.db` 上跑迁移，后到的一方撞上
+已存在的 `models` 表。该函数的文档注释原本就写着「带进程号与序号」，实现里却没有 pid；
+且 `let _ = remove_dir_all(...)` 把清不掉残留的错误静默吞掉。
+
+**修复**（不靠 `--test-threads=1` 绕过）：目录名加入 `std::process::id()`；`remove_dir_all`／`create_dir_all`
+失败时换名重试至多 8 次并 `eprintln!` 留痕，不再静默共用；补 `#[cfg(test)] mod tests` 两例回归守卫
+`data_dir_name_carries_the_process_id`、`same_tag_still_gets_distinct_directories`。
+修复后 `cargo test -p taskflow --lib` → **111 passed / 0 failed**（原 109 ＋ 新增 2 例守卫）。
+
+这一修复自身也被门禁拦过一次：首版 `DataDir::new` 里的嵌套 `if` 触发 clippy `collapsible_if`，
+在 `-D warnings` 下直接阻断（`CHECK_EXIT=101`，`examples/taskflow/src/support.rs:59`）——
+改成带 guard 的 `match` 后 `cargo clippy -p taskflow --all-targets --all-features -- -D warnings` 才干净。
+
+附带核实：仓内其它 crate 自实现的临时目录大多已带 `std::process::id()`（`modlattice-b06-`、
+`modlattice-b08-dispatch-`、`modlattice-a3-control-`）；`modlattice-runtime` 的
+`tests/contract_validation.rs`（前缀 `modlattice-f6-contract-`）同样缺 pid，但该前缀在全仓唯一
+且只有单个测试二进制使用，属潜在而非现实冲突，本批不改，登记为残余。
+
+### A7-7 门禁复跑（缺陷修复后真实执行）
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/check.sh` | **CHECK_EXIT=0**，六步全走完（fixtures → xref → 1/6 fmt → 2/6 clippy → 3/6 test → 4/6 check → 5/6 doc → 6/6 deps）；本次 desktop feature 门禁为 **EXECUTED**（macOS 自带 WebKit 框架），按日志行 58／3211 连 clippy 与单测都跑了 |
+| 开头 fixtures | `scripts/tests` **Ran 40 tests / OK** ＋ `poc/scripts/tests` **Ran 20 tests / OK**（后者由并行的 FVP0-09 从 14 例扩到 20 例） |
+| 同次 `scripts/evidence.py --f CI` | `execution_id=EXEC-5362995-74724-154609`、`worktree_digest=4ac73245…c4ce1`、原始日志 `SHA-256=0cc29696…74c94`、退出码 0、`test_status=PASSED`；全 workspace **2166 passed / 0 failed**（159 行 `test result: ok`），`taskflow` **234 / 234 PASSED**，时间戳 `2026-12-21T15:46:09Z` |
+| `python3 ../poc/scripts/xref-check.py` | **XREF_EXIT=0**：四向交叉引用全部可解析 |
+| `cargo test -p taskflow --lib` | **111 passed / 0 failed**（含本批新增两例 DataDir 守卫） |
+
+数字口径：相对 A6 基线的 2156 增 10 条，**本批可归因的是 `prototype_registry` 4 例与 A7-6 的 2 例守卫**，
+其余增量来自 HEAD 之间并行的 FVP0 批次提交，本文件不为其归因。
+门禁全绿不等于 B12 可判 VERIFIED：A7 只闭合计划 §十一 的两条装载／发布判据，§十一 A7 残余六条（RISK-LEDGER）仍 OPEN。
+
+
 
 

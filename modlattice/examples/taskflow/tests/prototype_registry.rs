@@ -83,7 +83,11 @@ fn registry_chain_publishes_and_loads_with_registered_hash() {
             .contains("(比对通过)"),
         "装载阶段 3 应记录比对通过: {registry}"
     );
-    assert!(registry["published_at"].as_str().is_some_and(|t| !t.is_empty()));
+    assert!(
+        registry["published_at"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty())
+    );
 
     // 报告口径的生命周期状态换成服务端权威值，Manifest 自述仍单列可核对。
     assert_eq!(result.manifest["lifecycle_status"], "PUBLISHED");
@@ -168,14 +172,16 @@ fn package_root_comes_from_the_registry_record() {
         package_root.display()
     );
     // 包内资产入口可寻址：manifest_ref 指向的 Manifest 与声明的模板目录都在包里。
-    assert!(package_root.join(registry["manifest_ref"].as_str().unwrap()).is_file());
+    assert!(
+        package_root
+            .join(registry["manifest_ref"].as_str().unwrap())
+            .is_file()
+    );
     let staged = count_templates(&package_root);
     let source = count_templates(&Path::new(env!("CARGO_MANIFEST_DIR")).join("prototype"));
     assert!(staged > 0 && source > 0, "两边都必须有模板");
     assert_eq!(
-        result.manifest["template_assets_count"]
-            .as_u64()
-            .unwrap() as usize,
+        result.manifest["template_assets_count"].as_u64().unwrap() as usize,
         staged,
         "报告里的模板数应等于取包根下实际数"
     );
@@ -205,10 +211,7 @@ fn tampered_package_content_is_refused_against_registered_hash() {
 
     // 篡改包内容（这里改 Manifest 的 description，等价于包正文被替换）后摘要即变。
     let mut tampered = manifest.clone();
-    tampered
-        .prototype
-        .description
-        .push_str("（包正文被替换）");
+    tampered.prototype.description.push_str("（包正文被替换）");
     let tampered_digest = PrototypeLoader::load(tampered.clone(), &package_root, None)
         .expect("篡改包本身仍可装载（无登记值时只计算）");
     assert_ne!(

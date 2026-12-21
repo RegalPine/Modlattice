@@ -195,6 +195,32 @@
 > ④ 审计取值词表（`compatibility_label`／`verified_scope`／骨架类型名）硬编在 `evidence_audit.rs` 内，属**刻意耦合**
 > （上游改名应打红审计而非被兼容掉）；⑤ 18/18 只在 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 下成立，
 > 默认核心门禁仍是 **15/18 且判失败**（GP-E14／E15／E16 需真实 cargo ＋ Node 工具链）。
+>
+> **2026-12-21 再追加（计划 §十一 A7）**：上方 A1 节登记的 B11 剩余项中，「Prototype Registry 侧检索获取」
+> **已闭合**——且不是只补字段：新增 `PrototypeRegistryRepository::publish_version` 作为进入 `PUBLISHED`
+> 的唯一入口（`save_version` 只能插入，重复键 `AlreadyExists`；定义行权威状态未达 `VALIDATED` 一律
+> `Conflict(PrototypeState)`，未登记坐标 `NotFound`），SQLite 侧用条件 `UPDATE` ＋ 影响行数校验使重放发布
+> 也被拒；读侧新增 `AssetQueryPort::prototype_package` 与 `GET /api/v1/prototypes/:id/versions/:version/package`
+> （只回描述符不回包正文，MLT-14-02 §7.5）；taskflow phase3 不再从源码 `prototype/` 取资产，而是包正文入库后
+> 由 `package_ref` 解析资产根、拿**登记摘要**做比对基线（旧缺口正是「装载方自算再自己对照」）。
+> 取证：`modlattice/docs/implementation/B12-evidence.md` 与 `B11-evidence.md` 的 A7 追加节（两现场 18/18 ＋
+> 只读连接回读库内 `prototype_definitions.status`／`prototype_versions.release_status` 均为 `PUBLISHED`，
+> 且两侧包摘要跨运行相等）。
+> **本批新增残余（均 OPEN，不得由「A7 已闭合」推断 B11 整批完成或 B12 可判 VERIFIED）**：
+> ① **发布无写侧治理端点**——只有仓库端口能发布，REST 缺 `POST /prototypes/{id}/publications`，
+> 因此“谁在什么授权下发布”没有可验链路（属 R-4 能力边界与 A2 写侧收口范围）；
+> ② **包正文不在平台内容寻址存储内**——`package_ref` 仍是本地存储根下的相对路径，无受控内容接口／
+> 远程拉取，跨主机搬运原型包未验；
+> ③ **新增持久对象落入备份范围之外**：A6 的快照集是 `repo.db` ＋ `content/` ＋ `.modlattice`
+> （`backup_store.rs` 的 `DATABASE_FILE`／`CONTENT_DIR`／`STATE_DIRS`），而 A7 把包正文写在
+> `prototype-packages/` 下 ⇒ 仅有库行而无该目录的快照，恢复后 `package_ref` 能解析但取不到正文
+> （**尚未因此改代码**，按事实登记，需与 A6 残余②合并裁决是否入快照）；
+> ④ 包内容完整性只在装载时比对，登记后包目录被外部改动的定期巡检未做（A6 的 `DIGEST_MISMATCH`
+> 只覆盖 `content/` 下的模型对象）；⑤ `PrototypeLoader` 仍从本地文件系统包根取资产，未接 URL ／注册中心拉取；
+> ⑥ **测试一次性目录的唯一性仍是各测试自实现的约定而非共享基设**：A7-6 修掉的 `taskflow::support::DataDir`
+> 缺 `std::process::id()` 即是一例（并行测试二进制算出同名目录 ⇒ 共库跑迁移）；
+> `modlattice-runtime/tests/contract_validation.rs` 的 `modlattice-f6-contract-` 同样不带 pid（当前前缀全仓唯一
+> 且仅单个测试二进制使用，故属潜在而非现实冲突）；未收敛为共享夹具前，`cargo test --workspace` 并行下仍可能重演。
 
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；

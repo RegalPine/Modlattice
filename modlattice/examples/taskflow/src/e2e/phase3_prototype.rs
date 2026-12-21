@@ -303,11 +303,11 @@ fn build_reports(
             &evidence.context,
             format!("registry:{}", evidence.outcome.record.package_ref),
             evidence.staged_template_count,
-            Some(
-                evidence
-                    .outcome
-                    .facts(manifest, &evidence.context.package_hash, &hash_stage(&evidence.context)),
-            ),
+            Some(evidence.outcome.facts(
+                manifest,
+                &evidence.context.package_hash,
+                &hash_stage(&evidence.context),
+            )),
         ),
         None => (
             &facts.source_context,
