@@ -18,6 +18,7 @@
 //! 回读核对整段序列只住在 `ModelAssetService::create` 里。
 
 use modlattice_application::CreateAsset;
+use modlattice_requirement::DomainModelSkeleton;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -107,6 +108,8 @@ pub fn execute(
     )?;
     let skeleton = mapped["skeleton"].clone();
     let associations = mapped["associations"].clone();
+    // 骨架元素按平台类型取（A6）：空骨架直接失败，不再静默交空清单。
+    let elements = skeleton_elements(&skeleton)?;
     let frozen_from = serde_json::json!({
         "requirementBaselineModel": requirement_baseline.model_id,
         "requirementBaselineRevision": requirement_baseline.revision_id,
@@ -122,11 +125,7 @@ pub fn execute(
             .collect::<Vec<_>>(),
     });
 
-    let entities = skeleton
-        .get("elements")
-        .or_else(|| skeleton.get("entities"))
-        .cloned()
-        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let entities = Value::Array(entities_of(&elements));
     let domain = persist_layer(
         host,
         run,
@@ -229,9 +228,9 @@ pub fn execute(
     run.model_baseline = Some(model_baseline.clone());
 
     Ok(Phase2Result {
-        domain_model: layer_evidence(DOMAIN_MODEL_TYPE, &domain, &skeleton),
-        software_model: layer_evidence(SOFTWARE_MODEL_TYPE, &software, &skeleton),
-        implementation_model: layer_evidence(IMPLEMENTATION_MODEL_TYPE, &implementation, &skeleton),
+        domain_model: layer_evidence(DOMAIN_MODEL_TYPE, &domain, &elements),
+        software_model: layer_evidence(SOFTWARE_MODEL_TYPE, &software, &elements),
+        implementation_model: layer_evidence(IMPLEMENTATION_MODEL_TYPE, &implementation, &elements),
         validation_report: serde_json::json!({
             "model_id": domain.model_id,
             "semantic_passed": validated["passed"],
@@ -249,18 +248,79 @@ pub fn execute(
     })
 }
 
+/// 平台骨架 → 带来源类别的元素清单（GP-E05～E07 的 `skeleton_elements`）。
+///
+/// §十一 A6 证据审计抓出的真实缺陷：旧实现读的是 `elements`/`entities` 两个键，而
+/// [`DomainModelSkeleton`] 的序列化形状是 `businessObjects`/`domainEvents`/
+/// `dataContractFields`/`verificationContracts`——键名对不上时旧写法静默给出空数组，
+/// 于是三层模型带着零元素落库而证据形状依旧齐全。这里改成按平台类型反序列化：
+/// 形状漂移（`deny_unknown_fields`）会直接失败而不是退回空清单。
+pub fn skeleton_elements(skeleton: &Value) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+    let parsed: DomainModelSkeleton = serde_json::from_value(skeleton.clone()).map_err(|error| {
+        std::io::Error::other(format!(
+            "requirement.model.map 的骨架不符平台类型 DomainModelSkeleton，拒绝按猜测取元素：{error}"
+        ))
+    })?;
+    let mut elements = Vec::new();
+    elements.extend(parsed.business_objects.iter().map(|object| {
+        serde_json::json!({
+            "kind": "BUSINESS_OBJECT",
+            "name": object.name,
+            "basis": object.source,
+        })
+    }));
+    elements.extend(parsed.domain_events.iter().map(|event| {
+        serde_json::json!({
+            "kind": "DOMAIN_EVENT",
+            "name": event.name,
+            "basis": event.trigger_kind,
+        })
+    }));
+    elements.extend(parsed.data_contract_fields.iter().map(|field| {
+        serde_json::json!({
+            "kind": "DATA_CONTRACT_FIELD",
+            "name": field.name,
+            "basis": field.type_hint,
+        })
+    }));
+    elements.extend(parsed.verification_contracts.iter().map(|contract| {
+        serde_json::json!({
+            "kind": "VERIFICATION_CONTRACT",
+            "name": contract.ac_id,
+            "basis": contract.statement,
+        })
+    }));
+    if elements.is_empty() {
+        return Err(std::io::Error::other(
+            "需求映射未派生任何骨架元素：三层模型将退化为空壳，不得继续建模",
+        )
+        .into());
+    }
+    Ok(elements)
+}
+
+/// 骨架元素里的业务对象即领域实体（与增量阶段追加的实体同形状：name + source）。
+fn entities_of(elements: &[Value]) -> Vec<Value> {
+    elements
+        .iter()
+        .filter(|element| element["kind"] == serde_json::json!("BUSINESS_OBJECT"))
+        .map(|element| {
+            serde_json::json!({
+                "name": element["name"],
+                "source": element["basis"],
+            })
+        })
+        .collect()
+}
+
 /// 一层模型的证据投影：身份、修订与摘要都取自落库回执。
-fn layer_evidence(model_type: &str, asset: &AssetRef, skeleton: &Value) -> Value {
+fn layer_evidence(model_type: &str, asset: &AssetRef, elements: &[Value]) -> Value {
     serde_json::json!({
         "model_type": model_type,
         "model_id": asset.model_id,
         "revision_id": asset.revision_id,
         "content_digest": asset.content_digest,
-        "skeleton_elements": skeleton
-            .get("elements")
-            .or_else(|| skeleton.get("entities"))
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new())),
+        "skeleton_elements": elements,
     })
 }
 

@@ -14,8 +14,9 @@
   `cargo test --locked -p modlattice-mcp --test remote_mcp_flow`（2026-12-21 实测 **PASSED，2 passed／0 failed**），
   不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
   `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
-- **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：GP-E01～18 与 `M8-evidence.md`（A6）；
-  A2～A5 已闭合（见下面四行），B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
+- **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：A2～A6 已闭合（见下面五行），
+  余 **A7**（Prototype Registry 检索／获取接线＋`package_hash` 校验，`lifecycle.status` 升 `PUBLISHED`），
+  以及 B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
   恢复用例、P0 验收结论）仍未做。
 - **A2 已闭合（2026-12-21）**：Local 宿主的 `GET /executions`、`/executions/{id}/logs`、projects／models／schemas／
   prototypes／generations 列表与详情、approvals 均已接真实读侧端口（不再回 503），非法查询参数改走统一
@@ -24,7 +25,7 @@
 - **A3 已闭合（2026-12-21）**：SQLite 单库跨租户逐路径越权负例门禁（`tenant_scope_gate` 7 例）与业务饱和下的
   控制路径可用性（`control_path_under_saturation` 5 例）已落，并进 `0015_tenant_scope` 迁移与读作用域强制；
   取证见 `modlattice/docs/implementation/B10-evidence.md` 追加节。三项 B10 残余中的 `VACUUM INTO` 备份恢复
-  取证**仍未闭合**，移交 A6。
+  取证当时移交 A6，**现已由 A6 闭合**（见下面 A6 行与其残余范围）。
 - **A4 已闭合（2026-12-21）**：`examples/taskflow/tests/functional_tests_gt.rs` 不再检查模板
   字面量，而是经 Worker 受控执行真跑生成工程并消费其落盘运行事实（JSONL 观测＋Playwright JSON），
   13 条 GT 的 API／DB 维度与其中 11 条的浏览器回读维度有逐条证据（双维度 **13/13 PASSED**、
@@ -38,9 +39,21 @@
   Journal 26→52 行与三类拒绝现场（取证目录已移到任何 cargo workspace 之外的仓库根 `.verify-taskflow/`）；
   取证见 `modlattice/docs/implementation/B12-evidence.md` 追加节。**诚实保留**：前端真跑仍靠环境开关驱动，
   且 Playwright 自提的 `cargo run`／`npm run dev` 属策略外孙进程。
+- **A6 已闭合（2026-12-21）**：十八份 GP-E01～18 证据不再只看「文件齐全」，而是由新增的
+  `examples/taskflow/src/e2e/evidence_audit.rs` 做**三层独立门禁**（逐份内容、跨证据引用、可回读对象），
+  新增 `golden_evidence_matrix.rs`（4 例）＋ `golden_backup_restore.rs`（2 例）；真跑取得 **18/18**
+  （交付入口 bin 与矩阵双现场），备份侧证到「恢复到事先为空的独立实例、主实例退役后仍解析 66 个资产坐标
+  ＋ Journal 26/26 ＋ Baseline `frozen_digest` ＋ 10/10 追溯边」与篡改内容对象的 `DIGEST_MISMATCH` 负控；
+  取证见 `modlattice/docs/implementation/M8-evidence.md`（本批新建）与 `B12-evidence.md` 追加节。
+  **本批修出的真实缺陷**：`phase2_modeling`／`incremental` 读不存在的 `skeleton["elements"]` 键，
+  骨架字段长期为空壳却判通过（现按平台类型反序列化并 fail-closed）；备份范围不含 Journal 主记录所在
+  状态目录（现加 `STATE_DIRS = [".modlattice"]`，ADR-014 追加 **AMEND-2026-12** 修订记录）。
+  **诚实保留**：18/18 只在 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 下成立（默认核心门禁 15/18 判失败）；
+  十八份 GP 证据**未入平台 `execution_evidence` 表**；备份恢复是同机不同目录（跨主机／跨 SQLite
+  版本／跨结构版本未验）；A6 闭合 **≠ M8 达成 ≠ B12 可判 VERIFIED**。
 - **证据文件**：`B01-evidence.md` 与 `B03-evidence.md` 已于 2026-12-21 补建为**汇总索引**
-  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4／A5 追加；
-  `M8-evidence.md` 仍缺，随 A6 产出。
+  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4／A5／A6 追加；
+  `M8-evidence.md` 已于 2026-12-21（A6）建档，只登记 A6 出口判据，不宣称 M8 达成。
 
 ### 历史段落（B02 期间事实，保留不回写）
 

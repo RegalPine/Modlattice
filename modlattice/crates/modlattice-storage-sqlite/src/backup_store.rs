@@ -36,6 +36,14 @@ fn content_of(dir: &Path) -> PathBuf {
     dir.join(CONTENT_DIR)
 }
 
+/// 平台状态目录：除 `repo.db` + `content/` 之外，快照必须一并带走的部分。
+///
+/// §十一 A6 备份恢复取证抓出的真实缺口：`generation_records.journal_ref` 指向
+/// `<数据目录>/.modlattice/*.jsonl`，DB 侧按 ADR-014 只是索引。只复制 content 的快照
+/// 恢复后「索引查得到、主记录读不出」，生成摘要的唯一权威来源（A5 口径）随之丢失，
+/// 故 JSONL 属备份内容而不是可再生衍生件。
+const STATE_DIRS: &[&str] = &[".modlattice"];
+
 /// 递归复制目录（内容对象不可变，复制即快照）。
 ///
 /// 不用硬链接：硬链接共享 inode，源文件被 GC 后快照会出现「有名字无内容」的对象，
@@ -117,8 +125,16 @@ impl BackupRepository for SqliteStore {
                 .map_err(|error| RepositoryError::storage(format!("在线快照失败：{error}")))?;
         }
         let copied = copy_tree(self.content_dir().root(), &content_of(dest_dir))?;
+        // 平台状态目录（生成 Journal 等主记录）同步进入快照。
+        // 数据目录 = repo.db 的父目录（ADR-014 布局）。
+        let mut carried = 0usize;
+        if let Some(data_dir) = self.database_path().parent() {
+            for state_dir in STATE_DIRS {
+                carried += copy_tree(&data_dir.join(state_dir), &dest_dir.join(state_dir))?;
+            }
+        }
         // 对象计数只用于日志级别的可观测性，端口不暴露，故此处显式丢弃。
-        let _ = copied;
+        let _ = (copied, carried);
         // 校验快照自身：页结构 + 领域一致性（此时锁已释放，可安全另开连接）。
         let conn = open_read_only(&target)?;
         let integrity_check = integrity_of(&conn)?;

@@ -210,6 +210,16 @@ pub fn execute(host: &CoreHost, run: &mut RunContext) -> Result<IncrementalResul
         &run.key("gp-e18-mapping"),
     )?;
     let mapping_skeleton = mapped["skeleton"].clone();
+    // §十一 A6：旧写法读 `elements`/`entities` 两个键——平台骨架从不给这两个键，
+    // 故增量证据里的 `mapping_skeleton_elements` 恒为 0。改走与 Phase 2 同一骨架投影。
+    let mapping_elements = super::phase2_modeling::skeleton_elements(&mapping_skeleton)?;
+    let mapping_kind_counts = mapping_elements
+        .iter()
+        .filter_map(|element| element["kind"].as_str())
+        .fold(std::collections::BTreeMap::new(), |mut acc, kind| {
+            *acc.entry(kind.to_string()).or_insert(0usize) += 1;
+            acc
+        });
 
     // ── Step 8: 创建增量 Generation Plan（正式入口，真实 plan_hash）──────
     let output_dir = run.data_dir.join("incremental-taskflow");
@@ -510,9 +520,8 @@ pub fn execute(host: &CoreHost, run: &mut RunContext) -> Result<IncrementalResul
             "entities_before": original_entities.len(),
             "entities_after": merged_entities.len(),
         },
-        "mapping_skeleton_elements": mapping_skeleton
-            .get("elements").or_else(|| mapping_skeleton.get("entities"))
-            .and_then(Value::as_array).map(Vec::len).unwrap_or_default(),
+        "mapping_skeleton_elements": mapping_elements.len(),
+        "mapping_skeleton_kinds": mapping_kind_counts,
         "model_validation": {
             "semantic_passed": validated["passed"],
             "quality_gate_approved": gate["approved"],

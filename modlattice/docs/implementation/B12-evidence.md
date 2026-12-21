@@ -363,3 +363,130 @@ vitest／Playwright 把耗时打进了输出，因此可复核的是退出码与
 - **本批只闭合 A5 出口判据**：不推进 B12 VERIFIED；GP-E01～18 全量证据与 `M8-evidence.md` 属 A6，
   Prototype Registry 检索接线属 A7。
 
+## 追加（2026-12-21，计划 §十一 A6）：十八份证据逐项门禁 ＋ `VACUUM INTO` 备份恢复到独立空实例
+
+> 上方 A4／A5 两节里登记的「GP-E01～18 全量证据属 A6」「`VACUUM INTO` 备份恢复与跨实例回读属 A6，本批未证」
+> 两个跟踪项本批落地。**历史正文不回写**，以本节为现行事实。
+
+### 本批结论
+
+A6 的两条出口判据都已取得现场：**十八份证据齐全且逐份验证内容、上游下游引用与可回读对象**
+（真跑 **18/18**：`complete_ok=true`、`missing=[]`、18 份逐份 `ok`），以及
+**备份可恢复到独立空实例并验证引用**（66 个资产坐标、Journal 26/26、`plan_hash`、Baseline `frozen_digest`、
+10/10 追溯边全部仅靠恢复实例解析，主实例存储对象已退役，全空实例抽样读不到）。
+本批**不宣称 M8 达成、也不推 B12 VERIFIED**；完整登记与残余见 `M8-evidence.md`。
+
+取证现场（仓库根 `.verify-taskflow/`，在任何 cargo workspace 之外）：
+`a6-e2e-real/`（交付入口现场：18 份 JSON ＋ `repo.db` ＋ `content/` ＋ `.modlattice/generation-journal.jsonl` ＋
+`generated-taskflow/`）、`a6-evidence/{audit-default.json,readback-default.json,audit-real.json,backup-restore.json,
+backup-site/{restore,tamper-negative-control}/}`、日志 `a6-real-bin.log`／`a6-real-tests.log`／`a6-check.log`。
+
+### A6-1 落点（逐文件）
+
+| 文件 | 改动 | 承担的事实 |
+|---|---|---|
+| `src/e2e/evidence_audit.rs`（新建） | `EVIDENCE_BASELINE`（18 个 ID，**不扩容**）＋逐份必填字段表＋取值自洽校验＋跨证据引用比对＋GP-E13 产物逐个回磁盘重算摘要＋`asset_coordinates` 统一取资产坐标 | 把「证据文件齐全」这个无效验收面换成三层可执行门禁 |
+| `tests/golden_evidence_matrix.rs`（新建 4 例） | 默认运行审计（15/18 **判失败**）、证据坐标逐个回仓储读回、变异反证、`MODLATTICE_TASKFLOW_REAL_BUILD=1` 门控的 18/18 真跑 | 默认口径与真跑口径各自立住，且两个口径互斥时**让路而不假装绿** |
+| `tests/golden_backup_restore.rs`（新建 2 例） | 快照→恢复到事先断言为空的独立实例→主实例四个存储对象移入 `primary/retired/`→仅用恢复实例逐条解析引用→全空实例反证；另开现场做篡改内容对象负控 | 备份可恢复不是“复制能成功”，而是“引用只能从备份里解出来” |
+| `src/e2e/phase2_modeling.rs`／`src/e2e/incremental.rs` | 改按平台类型 `DomainModelSkeleton` 反序列化骨架，零元素 fail-closed；新增 `mapping_skeleton_kinds` 分类计数 | **修的是真实证据缺陷**（四层骨架字段原本恒为空） |
+| `src/e2e/phase5_verification.rs` | 真跑分支把受控 `npm install` 纳入前提，事实以 `frontend_dependency_install` 键登记进 GP-E14／E15 | 取证可重跑，且保留“装不上就拒绝 VERIFIED”的语义 |
+| `crates/modlattice-storage-sqlite/src/backup_store.rs` | `STATE_DIRS = [".modlattice"]`：快照连带 Journal 主记录 | 最小一致备份单元补齐（ADR-014 追加 **AMEND-2026-12**） |
+| 仓库根 `docs/adr/MLT-ADR-014-storage-tech.md` | 新增「修订记录 AMEND-2026-12」（结论／诱因／验证／边界） | 历史裁决正文不回写，只追加修订 |
+
+### A6-2 门禁为什么拆三层，首轮咬出的 10 条如何定性
+
+三层：① 逐份内容（必填／非 null／非占位／取值自洽，空数组只在 `issues`／`errors`／`integrity_issues`
+三处按语义允许）；② 跨证据引用（原型 ID／模板数／模型层／mapping_id／plan_id／`journal_ref`／
+产物数↔执行记录／execution_id／build 摘要／前端四步／verified_scope／E05↔E17／E05↔E18／E02＋E03↔E04，
+**断链双侧记账**）；③ 可回读对象（GP-E13 产物逐条 `ContentDigest::of_bytes` 重算 ＋ 证据里的资产坐标逐个回仓储读回）。
+`missing` 与 `findings` 严格分开：**没跑出来的东西不许被算作通过**。
+
+首轮 10 条 finding 按事实定性：**5 类是我自己的门禁口径错**（空数组被判占位、`COMPATIBLE` 不匹配猜的词表、
+基线成员数公式漏算澄清决策资产、Journal 主记录路径解析基准错——`journal_ref` 是**相对平台数据目录**而不是生成工程目录），
+**1 类是真实缺陷**（`skeleton["elements"]`／`["entities"]` 键不存在，被 `.as_array().unwrap_or_default()`
+静默吞成空清单）——**没有为了变绿删过一条校验**。另有一处**取证方法错误**：首轮只设
+`MODLATTICE_TASKFLOW_REAL_BUILD=1` 时 phase5 因缺 `frontend/node_modules` 诚实拒绝，产出 15/18（日志
+`a6-evidence-run1.log`）；修的是前提（A6-1）而不是判定。
+
+### A6-3 现场 A：交付入口 bin 真跑 18/18
+
+`MODLATTICE_TASKFLOW_REAL_BUILD=1 TASKFLOW_E2E_DATA_DIR=.verify-taskflow/a6-e2e-real cargo run -p taskflow --bin taskflow-golden-project-e2e` → **EXIT=0**
+
+- Execution `EXEC-E2E-01a298ef-58d7-740a-8b8f-7248947fbea0`／Project `GP-TASKFLOW-01a298ef-58d7-740a-8b8f-724946cc5a75`／`2026-12-21T14:09:12Z`；`Evidence: 18 条`、`Success: true`
+- GP-E14：`cargo build` 退出码 **0**（51.2 s）、`cargo test --offline` 退出码 **0**（21.6 s）、前端四步
+  （`tsc --noEmit`／`vitest run`／`vite build`／`playwright test`）退出码全 **0**，受控 `npm install` 退出码 **0**（7.2 s）
+- GP-E17：coverage 8/8＝100%（分母由真实需求资产计算）、`edges_registered` 10、`integrity_issues` 空
+- GP-E18：`entities 2→3`、`mapping_skeleton_elements` 4（`BUSINESS_OBJECT` 2／`DOMAIN_EVENT` 1／`VERIFICATION_CONTRACT` 1）
+  ——这四个数字就是骨架缺陷修后的现场（修前恒为 0）
+
+### A6-4 现场 B：审计矩阵（同一开关下的 18/18）
+
+`MODLATTICE_TASKFLOW_REAL_BUILD=1 MODLATTICE_A6_EVIDENCE_DIR=.verify-taskflow/a6-evidence cargo test -p taskflow --test golden_evidence_matrix --test golden_backup_restore -- --test-threads=1`
+→ **6 passed / 0 failed / EXIT=0**（120.89 s ＋ 112.35 s）
+
+| 用例 | 事实 |
+|---|---|
+| 真跑审计 | `collected=18`、`complete_ok=true`、`missing=[]`；落盘 `audit-real.json`（Execution `EXEC-E2E-01a298f3-549e-74e1-be79-dc6f1d33c3e1`） |
+| 产物回读 | GP-E13 事实行「产物回读 **26/26 可读，26/26 摘要相符**，journal entries=26」 |
+| 坐标回读 | 66 个资产坐标逐个读回 → **66/66**（E01 2／E02 18／E03 2／E04 2／E05～E07 各 2／E08 1／E09～E16 各 0／E17 28／E18 7） |
+| 默认（不开真构建） | `missing` 恰为 `GP-E14／GP-E15／GP-E16`、`evidence_count=15`、`is_complete_ok()=false`、golden 验收 `success=false`——**15/18 判失败是本批要固化的行为** |
+| 变异反证 | `audit_rejects_tampered_digest_and_broken_reference`（合成夹具，不依赖真跑）：三份字段齐全的证据把 GP-E12 的 `plan_id` 抄错一位、GP-E13 声明的产物磁盘上不存在 → 同一断链**同时落在 GP-E11 与 GP-E12**（双侧记账），GP-E13 报「磁盘上不存在」，`is_present_ok()` 为 false |
+
+### A6-5 现场 C：备份恢复到独立空实例（`backup-site/restore/`，`real_build: true`）
+
+`backup-restore.json` 落盘字段（逐字取自现场）：
+
+| 字段 | 值 |
+|---|---|
+| `integrity_check` / `snapshot_inconsistencies` | `ok` / `0` |
+| `snapshot_dir` / `restored_dir` | `backup-site/restore/backup` ／ `…/restore/restored`（复制前 `read_dir` 断言为空） |
+| `primary_retired` | `repo.db`／`repo.db-wal`／`repo.db-shm`／`content` 四项整体移入 `primary/retired/` |
+| `models_resolved` / `revisions_resolved` | 47 ／ 19（共 `coords_total = 66`，逐个过 `load_revision().verify_digest()`） |
+| `journal_ref` / `journal_paths` / `written_paths` | `.modlattice/generation-journal.jsonl` / 26 / 26（`written_paths` 全部被 Journal 行覆盖） |
+| `plan_hash` / `generation_request_id` | `7c8ac7f8787abbd8…`（与 GP-E12 `plan_id` 同值）／ `gen-01a298f0-8fa7-715b-a271-959bd0ea689d` |
+| `project_baseline_id` / `frozen_digest` | `01a298f1-7095-7369-8983-435f12d395b9` ／ `05e8f9fe35683276…`（与 GP-E18 同值） |
+| `trace_edges_restored` / `trace_edges_total` | 10 ／ 10 |
+| `blank_instance_reads` | 5（全空实例抽样坐标逐个读不到） |
+| `evidence_count` | 18 |
+
+恢复实例库内行数（`sqlite3` 直查）：models 20／model_revisions 30／traces 10／generation_records 1／project_baselines 1。
+
+### A6-6 负控与一处测试设计修正
+
+- **篡改负控**（另开现场 `backup-site/tamper-negative-control/`）：按 GP-E05 的 `content_digest` 用
+  `ContentDir::path_for` 定位内容对象，追加一个字节 → `detect_inconsistency()` 报出该修订 `DIGEST_MISMATCH`，
+  且 `load_revision` 返回 `Err` 而非静默给出内容。
+- **追溯边口径修正**（取证方法错，非产品缺陷）：首轮报 0/10——因为 `traces.from_id` 存的是需求资产**模型号**
+  （证据里的 `from_model_id`），而我拿需求号（`from`）去查 `edges_from`。直查 `sqlite3 traces` 确认口径后
+  改用 `from_model_id` 并加 `kind` 比对 → 10/10。
+- **两个用例共用现场会互相覆盖**：`Site` 由 `TempDir` 改为 `PathBuf` ＋守卫目录，取证模式下按 `tag` 分子目录
+  （`restore` 与 `tamper-negative-control` 分开），避免篡改现场覆盖干净现场。
+- **真跑下默认审计用例必红**（我埋的测试设计缺陷）：它断言 15/18，而同一开关下同一次运行产 18 份。两条断言互斥，
+  因此给它加了与 `real_run` 对称的 early-return（打印“本轮走真跑口径，本用例不产出结论”），**而不是改断言**。
+
+### A6-7 门禁复跑
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/check.sh` | **CHECK_EXIT=0**：六步全绿＋fixtures／xref（**Ran 40 / OK** ＋ **Ran 14 / OK**）；`execution_id=EXEC-c1e73b8-34481-142224` 写入 `CI-evidence.md`：**2156 passed / 0 failed / 1 ignored**（`taskflow` 227） |
+| `python3 ../poc/scripts/xref-check.py` | **XREF_EXIT=0**（29 文件，四向可解析；仅 ADR-023／024 `commit_id` 待回填提示） |
+| `cargo test -p taskflow --test golden_evidence_matrix --test golden_backup_restore`（不开开关） | **2 passed ＋ 4 passed / RC=0**（1.49 s ＋ 1.17 s）：默认核心门禁包含备份恢复与审计用例，但面对了 15/18 现场 |
+| 同文件＋`MODLATTICE_TASKFLOW_REAL_BUILD=1 --test-threads=1` | **6 passed / EXIT=0**（现场 B ／ C） |
+| `cargo test -p taskflow --lib` | **108 passed / 0 failed** |
+
+### A6 诚实边界
+
+- **A6 闭合只覆盖 A6 的出口判据**：不推 B12 VERIFIED，也不宣称 M8 达成（真实多进程／多租户并发、
+  Linux bwrap、Tauri 原生窗口、Node 22、远端 CI 跨平台、A7 Registry 接线均在本批之外）。
+- **18/18 只在开关下成立**：默认核心门禁仍是 15/18 且判失败；真跑需要网络＋Node 工具链，
+  未跑时用例直接 return 并打印不产出结论，**不记通过**。
+- **证据文件不在平台备份范围内**：恢复用例证明的是“引用可解析”，不是“十八份 JSON 也一并搬回来了”。
+  平台侧 `execution_evidence` 表随 `repo.db` 恢复，但**十八份 GP 证据未入库**（`EvidenceRepository::register`
+  未被 E2E 链调用），所以 REST 执行日志端点看不到这批交付证据。
+- **备份是同机不同目录**：跨主机搬运／跨 SQLite 版本／跨结构版本（旧快照前滚）未验；
+  WAL 伴生文件不入快照，依赖 `snapshot()` 内先行 `wal_checkpoint(TRUNCATE)`。
+- **现场靠环境开关保留**：`backup-site/` 只有在 `MODLATTICE_A6_EVIDENCE_DIR` 存在时才落盘保留，
+  否则用 `TempDir` 跑完即销毁——取证目录与仓库一样不入库（根 `.gitignore` 排除 `.verify-taskflow/`）。
+
+
+

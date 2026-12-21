@@ -310,11 +310,23 @@ pub fn execute_with(
         .into());
     }
     // §十一 A5：真实分支走全维度入口（后端 cargo + 前端 typecheck/vitest/build/playwright）。
-    verify_generated_project(
+    // §十一 A6：前端四步的前提（node_modules）也由受控底座建立，而不是要取证脚本走旁路。
+    // 安装失败不回退成「跳过前端」——缺前提时 verify_generated_project 仍会拒绝 VERIFIED，
+    // 这里只是把拒绝理由从「前提缺失」换成一条带真实退出码的执行事实。
+    let frontend_install = install_frontend_dependencies(&gen_dir, execution_id)?;
+    let mut result = verify_generated_project(
         &gen_dir,
         execution_id,
         &data_dir.join("reports").join("playwright-ui.json"),
-    )
+    )?;
+    result
+        .verification_report
+        .as_object_mut()
+        .ok_or_else(|| {
+            std::io::Error::other("verification_report 非对象，无法登记前端依赖安装事实")
+        })?
+        .insert("frontend_dependency_install".to_string(), frontend_install);
+    Ok(result)
 }
 
 /// 供集成测试直接调用的 hermetic 入口：在给定（可零依赖）工程目录上真实跑 Build/Test。

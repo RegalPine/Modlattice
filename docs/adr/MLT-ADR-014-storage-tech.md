@@ -50,7 +50,7 @@
 
 ## Consequences
 
-- 阶段 1 落地形态：用户数据目录 = `repo.db` + `content/`（+ WAL 伴生文件），备份策略以「快照 + 内容目录」为最小一致单元。
+- 阶段 1 落地形态：用户数据目录 = `repo.db` + `content/`（+ WAL 伴生文件），备份策略以「快照 + 内容目录」为最小一致单元。**该单元已由「修订记录」扩为含平台状态目录 `.modlattice/`**：生成 Journal 主记录（JSONL）落在数据目录下的 `.modlattice/`，不在 `content/` 内，也不可由 DB 索引重算。
 - 阶段 7 服务端存储经复审后**改判为 SQLite-only**（见上「存储收敛决策」）：`modlattice-storage-postgres` 及 PostgreSQL 双池 + 按租户 RLS 方案已移除，Server 与 Local 共用 `RepositorySet`。原 PG 候选差异点清单保留作历史参考。
 - 内容寻址目录格式属资产格式，后续变更须走兼容性与迁移治理。
 - **可逆性**：本地存储技术**半可逆**（端口隔离 + 内容寻址与 DB 解耦，元数据可导出重建）；内容寻址目录布局与「指针/正文分离」为**难逆**（影响已落盘资产）。
@@ -59,6 +59,7 @@
 
 - SQLite 单写者在多进程真实并发下的表现未测量（PoC 只测多线程 + busy_timeout 吸收）。
 - 快照与内容目录是两个独立单元，跨单元时间点的原子性未保证（需阶段 1 设计清单/校验和）。
+- 上述风险在 A6 备份恢复取证中暴露为真实缺口（见「修订记录」）：除跨单元原子性外，还包括「哪些目录属于备份范围」本身未被枚举——遗漏 `.modlattice/` 时快照侧 `integrity_check` 与 `detect_inconsistency()` 全部给出「干净」结论，而恢复后生成摘要的唯一权威记录已丢失。
 - PG 侧差异点基于文档与已识别 API 面，未经运行验证。
 - 映射 RISK-LEDGER：R-007（已缓解）、R-2（驱动选型已结论）、R-4/R-1（不涉及，继续登记）。
 
@@ -72,6 +73,15 @@
 ## Implementation Evidence
 
 `modlattice/docs/implementation/B02-evidence.md` 记录当前同步驱动预检、实际锁定版本和未验证环境；不把本地 SQLite 历史证据扩为 PostgreSQL 成功。
+
+## 修订记录
+
+### AMEND-2026-12（§十一 A6 备份恢复取证）
+
+- **结论**：`BackupRepository::snapshot` 的备份范围由「`repo.db` + `content/`」扩为「`repo.db` + `content/` + 平台状态目录 `.modlattice/`」（实现：`modlattice/crates/modlattice-storage-sqlite/src/backup_store.rs` 的 `STATE_DIRS`）。
+- **诱因**：ADR-010 §决策把「`VACUUM INTO` 快照即可连带恢复追溯与证据」当作既定事实，而 B06 §10 定的 Journal 分工是「JSONL 为主记录、`generation_records` 仅是索引」。取证发现主记录位于 `<数据目录>/.modlattice/generation-journal.jsonl`，既不在 `repo.db` 也不在 `content/`——按原范围备份的快照恢复后「索引查得到、主记录读不出」，生成摘要的唯一权威来源不可恢复。
+- **验证**：`examples/taskflow/tests/golden_backup_restore.rs`——主实例退役后仅用快照恢复到空实例，逐条回读证据链坐标（47 个模型 + 19 条修订，均过 `verify_digest()`）、生成记录指向的 Journal 主记录（行数覆盖全部写入路径）、Project Baseline 冻结摘要、10 条追溯边，并以篡改内容对象作负控（报 `DIGEST_MISMATCH` 且读路径拒绝）。
+- **边界**：示例侧 `EvidenceCollector` 落的 `evidence/*.json` 属交付件，不在平台备份范围内；平台侧证据表 `execution_evidence` 随 `repo.db` 一同恢复。
 
 ## Related Documents
 

@@ -169,6 +169,32 @@
 > `modlattice/.verify-taskflow/`（cargo workspace 之内），导致生成工程 `cargo` 报「believes it's in a
 > workspace when it's not」与 Playwright `webServer … Exit code: 101`；以及三个门控用例共用同一份磁盘工程
 > 并发跑时被变异注入互相污染——两者都按真实成因修正（移出 workspace ／ 加串行锁＋RAII 清理）而非改判定口径。
+>
+> **2026-12-21 再追加（计划 §十一 A6）**：上方 A3 节登记的「③ `VACUUM INTO` 备份恢复取证仍未闭合」
+> **本批闭合**（残余范围见下），且 R-010／B12 的「GP-E01～18 逐项内容验证」一面同时落地：
+> 十八份证据由 `examples/taskflow/src/e2e/evidence_audit.rs` 做**三层独立门禁**（逐份内容必填／非占位／取值自洽、
+> 跨证据同一事实相等且断链**双侧记账**、GP-E13 产物逐个回磁盘重算 `ContentDigest::of_bytes` ＋ 证据里的资产坐标逐个回仓储读回），
+> `missing`（缺席）与 `findings`（失败）严格分离——**没跑出来的东西不计入通过**；
+> 备份侧 `tests/golden_backup_restore.rs` 证到「快照 → 复制到事先为空的独立实例 → 主实例四个存储对象整体移入
+> `primary/retired/` → 仅靠恢复实例解析全部引用（66 坐标＝47 模型＋19 修订、Journal 26/26、`plan_hash`、
+> Project Baseline `frozen_digest`、10/10 追溯边）＋ 全空实例反证 ＋ 篡改内容对象报 `DIGEST_MISMATCH` 且
+> `load_revision` 拒绝」。取证见 `modlattice/docs/implementation/M8-evidence.md` 与 `B12-evidence.md` 追加节。
+> **本批修出的一处真实缺陷（非门禁口径问题）**：`phase2_modeling`／`incremental` 按
+> `skeleton["elements"]`／`["entities"]` 取骨架，而平台 `DomainModelSkeleton` 实际序列化为
+> `businessObjects/domainEvents/dataContractFields/verificationContracts`——键名不存在时被
+> `.as_array().unwrap_or_default()` 静默吞成空清单，GP-E05／E06／E07／E18 的骨架字段因此长期是**空壳却判通过**。
+> 现改为按平台类型反序列化（`deny_unknown_fields` 使形状漂移 fail-closed）＋ 零元素直接报错。
+> **结构性缺口按事实修在实现**：备份范围原为「`repo.db` + `content/`」，不含 Journal 主记录所在的状态目录
+> ⇒ `backup_store.rs` 加 `STATE_DIRS = [".modlattice"]`，并在 **ADR-014 追加「修订记录 AMEND-2026-12」**
+> （历史裁决正文未回写）。
+> **本批新增残余（均 OPEN，不得由「A6 已闭合」推断 M8／B12 达成）**：① 十八份 GP 证据**未写入平台
+> `execution_evidence` 表**（`EvidenceRepository::register` 未被 E2E 链调用），故 REST 执行日志端点看不到这批交付证据；
+> ② 备份恢复是**同机不同目录**，跨主机搬运／跨 SQLite 版本／跨结构版本（旧快照前滚）三类场景未验，
+> WAL 伴生文件本身不入快照（依赖 `snapshot()` 内先行 `wal_checkpoint(TRUNCATE)`）；
+> ③ `repo.db` 页损坏的负控由 `sqlite_recovery.rs` 负责，本批只注入内容侧篡改；
+> ④ 审计取值词表（`compatibility_label`／`verified_scope`／骨架类型名）硬编在 `evidence_audit.rs` 内，属**刻意耦合**
+> （上游改名应打红审计而非被兼容掉）；⑤ 18/18 只在 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 下成立，
+> 默认核心门禁仍是 **15/18 且判失败**（GP-E14／E15／E16 需真实 cargo ＋ Node 工具链）。
 
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；
