@@ -62,30 +62,68 @@ pub fn classify_axioms(axioms: &[String]) -> LeanVerdict {
     LeanVerdict::Unregistered
 }
 
-/// 解析 `axioms for <decl>: a, b, c`（或 `No axioms!`）为公理名列表。
+/// 解析 `#print axioms` 输出为公理名列表。兼容两种 lean 原生形制：
+///
+/// - 现代（Lean 4.x 实测）：`'<decl>' depends on axioms: [a, b, c]` / `'<decl>' does not depend on any axioms`
+/// - 早期/文档形：`axioms for <decl>: a, b, c` / `axioms for <decl>: No axioms!`
+///
+/// 未命中该声明的 axioms 行返回 None（调用方据此判 Error）。
 pub fn parse_axioms(text: &str, decl: &str) -> Option<Vec<String>> {
     for line in text.lines() {
         let l = line.trim();
-        // 标准形：`axioms for <decl>: <list>`。
+        // 现代形：`'<decl>' depends on axioms: [ ... ]`。
+        if let Some(pos) = l.find("depends on axioms:") {
+            if decl_quoted_matches(l, decl) {
+                return Some(parse_axiom_list(&l[pos + "depends on axioms:".len()..]));
+            }
+            continue;
+        }
+        // 现代形：`'<decl>' does not depend on any axioms` → 空集。
+        if l.contains("does not depend on any axioms") && decl_quoted_matches(l, decl) {
+            return Some(Vec::new());
+        }
+        // 早期形：`axioms for <decl>: <list>`。
         if let Some(after) = l.strip_prefix("axioms for") {
             if let Some(colon) = after.find(':') {
                 let lhs = after[..colon].trim();
                 if lhs == decl {
-                    let list = after[colon + 1..].trim();
-                    if list.eq_ignore_ascii_case("no axioms!") || list.is_empty() {
-                        return Some(Vec::new());
-                    }
-                    let names = list
-                        .split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>();
-                    return Some(names);
+                    return Some(parse_axiom_list(&after[colon + 1..]));
                 }
             }
         }
     }
     None
+}
+
+/// 判断行首单引号包裹的标识符是否等于 `decl`（现代 lean 用 `'name'` 引用声明）。
+fn decl_quoted_matches(line: &str, decl: &str) -> bool {
+    // 形如 `'u' depends ...`：取第一对单引号内的内容。
+    let bytes: Vec<char> = line.chars().collect();
+    if bytes.first() != Some(&'\'') {
+        // 也允许前缀有空白/其它，退而检查包含。
+        return line.contains(&format!("'{decl}'"));
+    }
+    match bytes.iter().skip(1).position(|c| *c == '\'') {
+        Some(idx) => {
+            let name: String = bytes[1..=idx].iter().collect();
+            name == decl
+        }
+        None => false,
+    }
+}
+
+/// 解析公理列表文本：去 `[]`、逗号切分；`No axioms!`/空 → 空集。
+fn parse_axiom_list(raw: &str) -> Vec<String> {
+    let body = raw
+        .trim()
+        .trim_matches(|c| c == '[' || c == ']' || c == ' ');
+    if body.eq_ignore_ascii_case("no axioms!") || body.is_empty() {
+        return Vec::new();
+    }
+    body.split(',')
+        .map(|s| s.trim().trim_matches(|c| c == '[' || c == ']').to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// 已证明、仅依赖核心公理的声明（预期 Proven）。
@@ -144,6 +182,19 @@ mod tests {
 
     #[test]
     fn parse_axioms_standard_form() {
+        // 现代形（Lean 4.x 实测）。
+        let modern = "'t' does not depend on any axioms";
+        assert_eq!(parse_axioms(modern, "t"), Some(Vec::new()));
+        let sorry = "'u' depends on axioms: [sorryAx]";
+        assert_eq!(parse_axioms(sorry, "u"), Some(vec!["sorryAx".to_string()]));
+        let core = "'x' depends on axioms: [propext, Classical.choice, Quot.sound]";
+        assert_eq!(
+            parse_axioms(core, "x").unwrap_or_default(),
+            vec!["propext", "Classical.choice", "Quot.sound"]
+        );
+        // 声明名不匹配 → None。
+        assert_eq!(parse_axioms(sorry, "t"), None);
+        // 早期形兵容。
         let t = "axioms for t: propext, Classical.choice, Quot.sound";
         let a = parse_axioms(t, "t").expect("should parse");
         assert_eq!(a, vec!["propext", "Classical.choice", "Quot.sound"]);

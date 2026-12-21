@@ -6,7 +6,7 @@ poc: POC-07
 关联 ADR:
 crate: poc/poc07-z3-spike/
 测试: poc/poc07-z3-spike/tests/
-commit: <提交后回填>
+commit: b8c0121
 ---
 
 # POC-07 验证报告：Z3 引擎可行性探针

@@ -6,7 +6,7 @@ poc: POC-08
 关联 ADR:
 crate: poc/poc08-alloy-spike/
 测试: poc/poc08-alloy-spike/tests/
-commit: <提交后回填>
+commit: b8c0121
 ---
 
 # POC-08 验证报告：Alloy 引擎可行性探针

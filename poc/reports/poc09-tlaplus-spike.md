@@ -6,7 +6,7 @@ poc: POC-09
 关联 ADR:
 crate: poc/poc09-tlaplus-spike/
 测试: poc/poc09-tlaplus-spike/tests/
-commit: <提交后回填>
+commit: b8c0121
 ---
 
 # POC-09 验证报告：TLA+/TLC 引擎可行性探针

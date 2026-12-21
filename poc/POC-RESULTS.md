@@ -15,7 +15,7 @@
 | POC-07 | 引擎可行性探针 · Z3（SMT） | throwaway 探针 | 已结论（Go） | `poc/reports/poc07-z3-spike.md` | 无 | FV-P4 前 Linux/Win 内存复验 + 增量 SMT/广谱夹具 |
 | POC-08 | 引擎可行性探针 · Alloy（有界模型查找） | throwaway 探针 | 已结论（Go，限定有界语义） | `poc/reports/poc08-alloy-spike.md` | 无 | FV-P4 常驻 CLI 分离求解耗时 + 更大关系域 scope 曲线 |
 | POC-09 | 引擎可行性探针 · TLA+/TLC（有限模型检查） | throwaway 探针 | 已结论（因环境 No-Go / BLOCKED） | `poc/reports/poc09-tlaplus-spike.md` | 无 | jar 可得环境重跑，采集状态空间八要素 + 反例轨迹重放 |
-| POC-10 | 引擎可行性探针 · Lean4（定理证明） | throwaway 探针 | 已结论（因环境 No-Go / BLOCKED） | `poc/reports/poc10-lean4-spike.md` | 无 | 工具链可得环境重跑，采集 `#print axioms` 公理审计 + 编译延迟；声明不支持 FV-001 §6.6 V3 |
+| POC-10 | 引擎可行性探针 · Lean4（定理证明） | throwaway 探针 | 已结论（Go，无 mathlib 限定） | `poc/reports/poc10-lean4-spike.md` | 无 | 补 mathlib 后重估可用引理面与 V3 边界；区分冷/热编译两档预算 |
 
 ## 出口判据对照（分阶段计划 §3 / ARCH-015 §14.1）
 

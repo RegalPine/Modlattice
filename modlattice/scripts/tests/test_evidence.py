@@ -45,6 +45,16 @@ class EvidenceTests(unittest.TestCase):
         for raw in ["", "error: compilation failed", suite().split("test result:")[0]]:
             self.assertNotEqual(self.invoke(raw)[0], 0)
 
+    def test_ignored_with_reason_is_counted(self):
+        # libtest 对 `#[ignore = "reason"]` 打印 `... ignored, reason`；
+        # 不计入会造成「逐条结果与汇总不符」假红（poc/ 预研粗测正是此形态）。
+        raw = ("Running unittests src/lib.rs (target/debug/deps/modlattice_kernel-123456789abcdef0)\n"
+               "test rough ... ignored, 预研粗测：不进门禁\n"
+               "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n")
+        self.assertEqual(self.invoke(raw)[0], 0)
+        rows = evidence.parse(raw)
+        self.assertEqual([r["status"] for r in rows], ["IGNORED"])
+
     def test_same_case_names_keep_package_and_target(self):
         rows = evidence.parse(suite() + suite("modlattice_storage_sqlite"))
         self.assertEqual([r["crate"] for r in rows], ["modlattice-kernel", "modlattice-storage-sqlite"])
@@ -112,6 +122,31 @@ class EvidenceTests(unittest.TestCase):
     def test_zero_case_suite_is_valid_only_with_summary(self):
         raw = "Running unittests src/main.rs (target/debug/deps/modlattice_cli-123456789abcdef0)\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
         self.assertEqual(self.invoke(raw)[0], 0)
+
+    def test_workspace_dir_attributes_second_workspace_crates(self):
+        # FV-P1：为 poc/ 第二 workspace 出证据时，--workspace-dir 须让 poc crate 可归属，
+        # 否则全部误判「套件归属无法确定」⇒ test_status=FAILED（假红）。
+        poc_suite = ("Running unittests src/lib.rs (poc/target/debug/deps/poc07_z3_spike-123456789abcdef0)\n"
+                     "test classify_maps_words ... ok\n"
+                     "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "poc.log"
+            log.write_text(poc_suite, encoding="utf-8")
+            members = {"poc07-z3-spike"}
+            targets = {"poc07_z3_spike": [("poc07-z3-spike", root / "poc07/src/lib.rs", ["lib"])]}
+            with patch.object(evidence, "OUT_DIR", root), \
+                patch.object(evidence, "toolchain", return_value=("cargo", "rustc", "host")), \
+                patch.object(evidence, "worktree_digest", return_value="tree"), \
+                patch.object(evidence, "git_output", return_value="commit"), \
+                patch.object(evidence, "_workspace_targets", return_value=(members, targets)), \
+                patch("sys.argv", ["evidence", "--f", "POCW", "--log", str(log),
+                                      "--exit-code", "0", "--workspace-dir", str(root)]):
+                code = evidence.main()
+                report = (root / "POCW-evidence.md").read_text()
+            self.assertEqual(code, 0, report)
+            self.assertIn("poc07-z3-spike", report)
+            self.assertNotIn("套件归属无法确定", report)
 
 
 if __name__ == "__main__":

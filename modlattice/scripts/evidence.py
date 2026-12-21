@@ -31,10 +31,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "docs" / "implementation"
+# WORKSPACE_DIR 是被测 workspace 的根（默认与 ROOT 同＝modlattice 正式工程）。
+# 本仓存在第二个独立 workspace `poc/`，为 FV-P1 引擎探针出证据时需显式指向它，
+# 否则 crate 归属无法解析（误报「套件归属无法确定」）。
+WORKSPACE_DIR = ROOT
 
 RUNNING = re.compile(r"^\s*(?:Running|Doc-tests)\s+(?P<target>.+?)\s*$", re.M)
 TEST_LINE = re.compile(
-    r"^test\s+(?P<name>.+?)\s\.\.\.\s+(?P<status>ok|FAILED|ignored)(?:\s*\-\s*(?P<kind>.*))?$", re.M
+    # libtest 行形态：`test NAME ... ok|FAILED|ignored`，后可跟 ` - KIND`（失败/过滤）
+    # 或 `, REASON`（`#[ignore = "reason"]` 打印 `... ignored, reason`）；两者均需计入。
+    r"^test\s+(?P<name>.+?)\s\.\.\.\s+(?P<status>ok|FAILED|ignored)(?:\s*[-,]\s*(?P<kind>.*))?$", re.M
 )
 # 名称必须允许空格：doc-test 行形如
 # `test src/identity/mod.rs - identity (line 11) - compile fail ... ok`，只允许单 token 会把它们整个丢掉。
@@ -47,11 +53,11 @@ RESULT_LINE = re.compile(
 )
 
 
-def _workspace_targets() -> tuple[set[str], dict[str, list[tuple[str, Path, list[str]]]]]:
+def _workspace_targets(cwd: Path | None = None) -> tuple[set[str], dict[str, list[tuple[str, Path, list[str]]]]]:
     """由 Cargo 的真实 workspace 和 target 声明解析包归属，包含自定义 lib/bin/test。"""
     proc = subprocess.run(
         ["cargo", "metadata", "--offline", "--no-deps", "--format-version", "1"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
+        cwd=(cwd or ROOT), capture_output=True, text=True, check=True,
     )
     metadata = json.loads(proc.stdout)
     members = set(metadata["workspace_members"])
@@ -82,7 +88,7 @@ def run_cargo_test() -> tuple[str, int]:
     env = dict(os.environ, RUST_BACKTRACE="0")
     proc = subprocess.run(
         ["cargo", "test", "--workspace"],
-        cwd=ROOT,
+        cwd=WORKSPACE_DIR,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         env=env,
@@ -154,7 +160,13 @@ def crate_of(target: str) -> str:
             for owner, path, _ in candidates:
                 if owner not in owners:
                     continue
-                relative = path.relative_to(ROOT).as_posix()
+                try:
+                    relative = path.relative_to(ROOT).as_posix()
+                except ValueError:
+                    try:
+                        relative = path.relative_to(WORKSPACE_DIR).as_posix()
+                    except ValueError:
+                        relative = path.as_posix()
                 if str(path) in source or relative in source:
                     matched.add(owner)
             if len(matched) == 1:
@@ -242,13 +254,29 @@ def validate_log(raw: str, rows: list[dict], exit_code: int) -> list[str]:
 
 
 def main() -> int:
+    global MEMBER_NAMES, WORKSPACE_TARGETS, INTEGRATION_OWNER, WORKSPACE_DIR
     ap = argparse.ArgumentParser()
     ap.add_argument("--f", required=True, help="子阶段编号，如 F1")
     ap.add_argument("--title", default="", help="子阶段标题")
     ap.add_argument("--log", help="已有的 cargo test 原始输出文件；缺省时现场执行")
     ap.add_argument("--append", help="附加说明文件（Markdown 片段），拼接在表格之后")
     ap.add_argument("--exit-code", type=int, help="捕获日志对应的原始测试命令退出码")
+    ap.add_argument(
+        "--workspace-dir",
+        help="被测 cargo workspace 根目录（默认 modlattice）；为 poc/ 等第二 workspace 出证据时指定",
+    )
     args = ap.parse_args()
+
+    # 快照 → 若走 --workspace-dir 会重写下列模块级全局，须在 return 前恢复，避免跨调用泄漏。
+    saved = (MEMBER_NAMES, WORKSPACE_TARGETS, INTEGRATION_OWNER, WORKSPACE_DIR)
+
+    if args.workspace_dir:
+        WORKSPACE_DIR = Path(args.workspace_dir).resolve()
+        MEMBER_NAMES, WORKSPACE_TARGETS = _workspace_targets(WORKSPACE_DIR)
+        INTEGRATION_OWNER = {
+            name: {owner for owner, _, kinds in targets if "test" in kinds}
+            for name, targets in WORKSPACE_TARGETS.items()
+        }
 
     if args.log and args.exit_code is None:
         print("✗ 读取日志必须同时提供原始命令 --exit-code。", file=sys.stderr)
@@ -262,6 +290,7 @@ def main() -> int:
         tree_digest = worktree_digest()
     except (OSError, UnicodeError, subprocess.CalledProcessError) as error:
         print(f"✗ 无法读取或执行测试：{error}", file=sys.stderr)
+        MEMBER_NAMES, WORKSPACE_TARGETS, INTEGRATION_OWNER, WORKSPACE_DIR = saved
         return 1
     raw = re.sub(r"\x1b\[[0-9;]*m", "", raw).replace("\r\n", "\n")
     rows = parse(raw)
@@ -339,6 +368,7 @@ def main() -> int:
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"已生成 {out}：{len(rows)} 条用例，"
           f"{passed} passed / {failed} failed，execution_id={execution_id}")
+    MEMBER_NAMES, WORKSPACE_TARGETS, INTEGRATION_OWNER, WORKSPACE_DIR = saved
     return 1 if problems else 0
 
 
