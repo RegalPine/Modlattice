@@ -134,6 +134,8 @@ const REQUIRED_FIELDS: &[(&str, &[&str])] = &[
             "lifecycle_status",
             "loaded_by",
             "model_layers",
+            // §十一 A7：装载必须能从 Prototype Registry 取包并按登记摘要比对。
+            "registry",
         ],
     ),
     (
@@ -533,6 +535,7 @@ fn audit_item(
                 findings.push(format!("九阶段装载链只记录到 {stages} 段"));
             }
             facts.push(format!("loader_stages={stages}"));
+            audit_registry_package(content, findings, facts);
         }
         "GP-E10" => {
             // 平台口径（phase3_prototype::compatibility_label）：COMPATIBLE 与带警告兼容才可进入生成；
@@ -686,6 +689,73 @@ fn audit_item(
         }
         _ => {}
     }
+}
+
+/// GP-E09 里的 Registry 事实：证明装载真的从 Prototype Registry 取包并按登记摘要比对。
+///
+/// §十一 A7 的出口判据就是这两条（取包装载 + 权威状态成立后升 PUBLISHED）。只断言
+/// 字段存在不够：比对基线必须是登记值而不是装载方自算，否则同一个包自己跟自己对账。
+fn audit_registry_package(
+    content: &Value,
+    findings: &mut Vec<String>,
+    facts: &mut Vec<String>,
+) {
+    let Some(registry) = content.get("registry") else {
+        findings.push("缺 registry 事实：装载未经 Prototype Registry 取包".to_string());
+        return;
+    };
+    let registered = text(registry, "package_hash");
+    if registered.is_empty() {
+        findings.push("registry.package_hash 为空：无登记摘要".to_string());
+    } else if !is_hex64(&registered) {
+        findings.push(format!("registry.package_hash 不是 64-hex：{registered}"));
+    } else if registered != text(content, "package_hash") {
+        findings.push(format!(
+            "登记摘要 {registered} 与装载计算值 {} 不一致",
+            text(content, "package_hash")
+        ));
+    }
+    let authoritative = text(registry, "authoritative_status");
+    if authoritative != "PUBLISHED" {
+        findings.push(format!(
+            "服务端权威状态为 {authoritative}，未成为发布事实（MLT-08-02 §12.3）"
+        ));
+    }
+    // 报告口径的生命周期状态应与权威一致，不能回到 Manifest 自述。
+    if text(content, "lifecycle_status") != "PUBLISHED" {
+        findings.push(format!(
+            "lifecycle_status 取的是 {}，不是服务端权威值",
+            text(content, "lifecycle_status")
+        ));
+    }
+    if text(registry, "hash_check") != "MATCHED" {
+        findings.push("§8.6 摘要比对未通过".to_string());
+    }
+    if !text(registry, "loader_hash_stage").contains("(比对通过)") {
+        findings.push(format!(
+            "装载阶段 3 仍是自行计算：{}",
+            text(registry, "loader_hash_stage")
+        ));
+    }
+    if text(registry, "package_ref").is_empty() {
+        findings.push("registry.package_ref 缺失，包正文无从寻址".to_string());
+    }
+    if text(registry, "manifest_ref").is_empty() {
+        findings.push("registry.manifest_ref 缺失".to_string());
+    }
+    let layers = registry
+        .get("validation_layers")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    if layers < 8 {
+        findings.push(format!("八层验证只留痕 {layers} 层（MLT-08-01 §12）"));
+    }
+    facts.push(format!(
+        "registry {}@{} {}",
+        text(registry, "release_status"),
+        text(registry, "version"),
+        registered
+    ));
 }
 
 /// GP-E13：产物清单 + 平台 Journal 主记录，并逐个回读磁盘对象。

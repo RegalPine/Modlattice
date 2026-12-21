@@ -33,6 +33,7 @@ pub mod incremental;
 pub mod phase1_requirement;
 pub mod phase2_modeling;
 pub mod phase3_prototype;
+pub mod phase3_registry;
 pub mod phase4_generation;
 pub mod phase5_verification;
 pub mod run_context;
@@ -309,7 +310,13 @@ impl GoldenProjectE2E {
     fn run_phase3(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
         let project_id = self.run.project_id.clone();
         let execution_id = self.run.execution_id.clone();
-        let result = phase3_prototype::execute(&self.data_dir, &project_id, &execution_id)?;
+        // A7 起 Phase 3 不再只在源码目录读一遍 Manifest：装载要从 Prototype Registry
+        // 取包并按登记的 package_hash 比对，因此必须有真实宿主仓储可发布（fail-closed）。
+        let host = self
+            .host
+            .as_ref()
+            .ok_or("核心宿主未装配，Phase 3 无 Prototype Registry 可发布与取包")?;
+        let result = phase3_prototype::execute(host, &self.data_dir, &project_id, &execution_id)?;
         self.evidence
             .collect("GP-E09", &project_id, &result.manifest)?;
         self.evidence

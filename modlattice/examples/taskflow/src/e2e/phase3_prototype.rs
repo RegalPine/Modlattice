@@ -11,14 +11,18 @@
 //!
 //! 声明文件 ↔ 渲染器清单 ↔ 磁盘真实文件 的一致性由本模块末尾的漂移测试守住。
 
-use modlattice_generation::MappingParser;
+use modlattice_generation::{MappingParser, PrototypeMapping};
 use modlattice_kernel::Timestamp;
 use modlattice_prototype::{
     ArchitectureType, CompatibilityResult, DiagnosticSeverity, ManifestParser, ManifestValidator,
-    MaturityLevel, PrototypeLoader, ScopeLevel,
+    MaturityLevel, ModelCompatibility, PrototypeCategory, PrototypeContext, PrototypeLoader,
+    PrototypeManifest, ScopeLevel, TechnologyProfile,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+use super::core_host::CoreHost;
+use super::phase3_registry::{self, RegistryOutcome};
 
 type PhaseError = Box<dyn std::error::Error>;
 
@@ -39,15 +43,19 @@ fn prototype_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("prototype")
 }
 
-/// 递归收集 `templates/` 下的全部 `.j2`（返回相对 prototype 根的路径，已排序）。
+/// 递归收集 `templates/` 下的全部 `.j2`（返回相对资产根的路径，已排序）。
 ///
 /// fail-closed：目录读不出来直接返回错误，不降级为空清单（空清单会让「资产齐全」
 /// 这类断言全部真空通过）。
 fn template_files_on_disk() -> Result<Vec<String>, PhaseError> {
-    let root = prototype_dir();
+    template_files_under(&prototype_dir())
+}
+
+/// 任意资产根下的模板清单（Registry 包根与源码目录共用一套计数口径）。
+fn template_files_under(root: &Path) -> Result<Vec<String>, PhaseError> {
     let templates = root.join("templates");
     let mut out = Vec::new();
-    collect_j2(&root, &templates, &mut out)?;
+    collect_j2(root, &templates, &mut out)?;
     out.sort();
     Ok(out)
 }
@@ -148,11 +156,31 @@ pub struct Phase3Result {
     pub compatibility_report: serde_json::Value,
 }
 
-pub fn execute(
-    _data_dir: &Path,
-    project_id: &str,
-    _execution_id: &str,
-) -> Result<Phase3Result, PhaseError> {
+/// 源树解析与装载得到的事实（不含 Registry 链，供单元用例直接复用）。
+pub struct PackageFacts {
+    pub mapping: PrototypeMapping,
+    pub manifest: PrototypeManifest,
+    /// 源树上的装载结果：此处没有登记值可比对，阶段 3 只能自行计算摘要。
+    pub source_context: PrototypeContext,
+    pub warnings: Vec<String>,
+    pub templates: Vec<String>,
+    pub technology: TechnologyProfile,
+    pub model_compatibility: ModelCompatibility,
+    pub compatibility: CompatibilityResult,
+    pub category: PrototypeCategory,
+    pub vocabulary: Vec<String>,
+}
+
+/// 权威装载证据：Registry 版本记录 + 按该记录取包后的装载结果。
+pub struct AuthorityEvidence {
+    pub outcome: RegistryOutcome,
+    pub context: PrototypeContext,
+    /// 包入库后在包根下数到的模板数（与源树一致才说明入库没丢文件）。
+    pub staged_template_count: usize,
+}
+
+/// 解析 Mapping / Manifest，并在源码资产根上走一遍平台装载器。
+fn parse_facts() -> Result<PackageFacts, PhaseError> {
     // 1) Mapping：平台解析器读正式映射，解析失败即阶段失败。
     let mapping = MappingParser::parse_yaml(MAPPING_YAML)
         .map_err(|e| format!("prototype/mapping.yaml 未被平台解析器接受: {e}"))?;
@@ -164,14 +192,11 @@ pub fn execute(
     // 3) 平台装载器（MLT-ARCH-008 §8.2 九阶段）：Manifest 字段/路径/依赖环/§6.4 版本
     //    约束/§10.2 能力词表由 `ManifestValidator` 在此内部执行，资产入口存在性、分类
     //    映射与身份派生也在这一层完成——业务侧不再自建同构门禁（历史上此处是双轨）。
+    //    注意这一遍只用于取得派生身份与包内容摘要；GP-E09 报告的装载证据取自
+    //    Registry 记录解析出的包（见 `execute`），否则「装载」与「发布」是两轨。
     let asset_root = prototype_dir();
-    let context = PrototypeLoader::load(manifest.clone(), &asset_root, None)
+    let source_context = PrototypeLoader::load(manifest.clone(), &asset_root, None)
         .map_err(|e| format!("prototype 包未被平台 PrototypeLoader 装载: {e}"))?;
-    let loader_stages = context
-        .steps
-        .iter()
-        .map(|s| format!("{} {}", s.stage, s.detail))
-        .collect::<Vec<_>>();
     let validation = ManifestValidator::validate(&manifest);
     let warnings = validation
         .diagnostics
@@ -180,10 +205,7 @@ pub fn execute(
         .map(|d| format!("{}: {}", d.path, d.message))
         .collect::<Vec<_>>();
 
-    // 4) §9.5：装载阶段 8 已逐个入口核对存在性，此处只取回证据供报告使用。
-    let resolved_assets = context.resolved_assets.clone();
-
-    // 5) 扩展命名空间取值必须是平台枚举认可的词（防止自造 architectureType）。
+    // 4) 扩展命名空间取值必须是平台枚举认可的词（防止自造 architectureType）。
     let extension = manifest
         .extensions
         .get(TASKFLOW_NS)
@@ -215,7 +237,7 @@ pub fn execute(
         )?,
     ];
 
-    // 6) 兼容结论由声明的 modelLayers 真实计算，不写死 COMPATIBLE。
+    // 5) 兼容结论由声明的 modelLayers 真实计算，不写死 COMPATIBLE。
     let compatibility = manifest.check_compatibility(REQUIRED_MODEL_LAYERS);
     if !compatibility.allows_generation() {
         return Err(format!(
@@ -231,19 +253,85 @@ pub fn execute(
         )
     })?;
 
-    // 7) 模板资产数取磁盘真实清单（与 mapping/渲染器交叉断言在测试中）。
+    // 6) 模板资产数取磁盘真实清单（与 mapping/渲染器交叉断言在测试中）。
     let templates = template_files_on_disk()?;
     let technology = manifest.to_technology_profile()?;
     let model_compatibility = manifest.to_model_compatibility()?;
 
-    let manifest_report = serde_json::json!({
+    Ok(PackageFacts {
+        mapping,
+        manifest,
+        source_context,
+        warnings,
+        templates,
+        technology,
+        model_compatibility,
+        compatibility,
+        category,
+        vocabulary: parsed_vocabulary,
+    })
+}
+
+/// 装载阶段 3 的原文（§8.6 的比对结论就落在这里）。
+fn hash_stage(context: &PrototypeContext) -> String {
+    context
+        .steps
+        .iter()
+        .find(|step| step.stage == "Verify Package Hash")
+        .map(|step| step.detail.clone())
+        .unwrap_or_else(|| "MISSING：装载未产出阶段 3 摘要核对".to_string())
+}
+
+/// 组装 GP-E09 / GP-E10 两份报告。
+///
+/// `authority` 存在时，装载证据一律取自 **Registry 记录解析出的包**：资产根是
+/// `package_ref` 指向的目录，阶段 3 是「比对通过」而不是「仅计算」，
+/// `lifecycle_status` 是服务端权威状态而不是 Manifest 自述（MLT-08-02 §12.3）。
+/// `None` 只用于单元用例检查源树事实，E2E 主链必须带权威（见 [`execute`]）。
+fn build_reports(
+    facts: &PackageFacts,
+    authority: Option<&AuthorityEvidence>,
+    project_id: &str,
+) -> (serde_json::Value, serde_json::Value) {
+    let manifest = &facts.manifest;
+    let mapping = &facts.mapping;
+    let technology = &facts.technology;
+    let model_compatibility = &facts.model_compatibility;
+    let authoritative = authority.map(|e| e.outcome.authoritative_status.as_str());
+    let (context, loaded_from, template_count, registry) = match authority {
+        Some(evidence) => (
+            &evidence.context,
+            format!("registry:{}", evidence.outcome.record.package_ref),
+            evidence.staged_template_count,
+            Some(
+                evidence
+                    .outcome
+                    .facts(manifest, &evidence.context.package_hash, &hash_stage(&evidence.context)),
+            ),
+        ),
+        None => (
+            &facts.source_context,
+            "prototype/manifest.yaml".to_string(),
+            facts.templates.len(),
+            None,
+        ),
+    };
+    let loader_stages = context
+        .steps
+        .iter()
+        .map(|s| format!("{} {}", s.stage, s.detail))
+        .collect::<Vec<_>>();
+
+    let mut manifest_report = serde_json::json!({
         "prototype_id": manifest.prototype.id,
         "version": manifest.prototype.version,
         "name": manifest.prototype.name,
         "category": manifest.prototype.category,
-        "category_resolved": category.as_str(),
+        "category_resolved": facts.category.as_str(),
         "manifest_version": manifest.manifest_version,
-        "lifecycle_status": manifest.lifecycle.status,
+        // 报告口径的生命周期状态：权威成立后取服务端状态，而不是 Manifest 自述。
+        "lifecycle_status": authoritative.unwrap_or(manifest.lifecycle.status.as_str()),
+        "lifecycle_manifest_status": manifest.lifecycle.status,
         "lifecycle_resolved": manifest.lifecycle_status().map(|s| format!("{s:?}")),
         "technology": {
             "profile": manifest.technology.profile,
@@ -260,18 +348,22 @@ pub fn execute(
         "model_types": model_compatibility.model_types,
         "generation_entrypoint": manifest.generation.entrypoint,
         "generation_capabilities": manifest.generation.capabilities,
-        "template_assets_count": templates.len(),
-        "resolved_assets": resolved_assets,
-        "extension_vocabulary": parsed_vocabulary,
-        "loaded_from": "prototype/manifest.yaml",
+        "template_assets_count": template_count,
+        "resolved_assets": context.resolved_assets,
+        "extension_vocabulary": facts.vocabulary,
+        "loaded_from": loaded_from,
         "loaded_by": "modlattice_prototype::PrototypeLoader",
         "loader_stages": loader_stages,
         "package_hash": context.package_hash,
         "entity_id": context.definition.prototype_id().to_text(),
-        "validation_warnings": warnings,
+        "validation_warnings": facts.warnings,
         "validated_by": "modlattice_prototype::ManifestValidator",
         "timestamp": Timestamp::now_utc().to_string(),
     });
+    // BASE-04 §13 的 18 类基线不扩容：Registry 事实并进 GP-E09，而不是另造一类证据。
+    if let Some(registry) = registry {
+        manifest_report["registry"] = registry;
+    }
 
     let compatibility_report = serde_json::json!({
         "prototype_id": manifest.prototype.id,
@@ -279,7 +371,7 @@ pub fn execute(
         "required_model_layers": REQUIRED_MODEL_LAYERS,
         "dimensions": {
             "model_type": {
-                "status": compatibility_label(compatibility),
+                "status": compatibility_label(facts.compatibility),
                 "detail": format!("{:?}", manifest.compatibility.model_types),
             },
             "schema": {
@@ -294,7 +386,7 @@ pub fn execute(
                 "detail": format!("{} / {}", manifest.technology.profile, technology.language),
             },
         },
-        "overall": compatibility_label(compatibility),
+        "overall": compatibility_label(facts.compatibility),
         "mapping_loaded": true,
         "mapping_id": mapping.mapping_id,
         "mapping_rules_count": mapping.rules.len(),
@@ -302,6 +394,69 @@ pub fn execute(
         "timestamp": Timestamp::now_utc().to_string(),
     });
 
+    (manifest_report, compatibility_report)
+}
+
+/// Phase 3 主链（§十一 A7）：源树解析 → Registry 注册/验证/发布 → 按登记记录取包装载。
+pub fn execute(
+    host: &CoreHost,
+    data_dir: &Path,
+    project_id: &str,
+    _execution_id: &str,
+) -> Result<Phase3Result, PhaseError> {
+    let facts = parse_facts()?;
+
+    // Registry 链：包入库 → 注册 → 八层权威验证 → 发布 → 以库为准回读。
+    let outcome = phase3_registry::register_and_publish(
+        host,
+        data_dir,
+        &facts.manifest,
+        &facts.source_context.definition,
+        &facts.source_context.package_hash,
+        &prototype_dir(),
+    )?;
+
+    // 取包装载：资产根由 `package_ref` 解析，摘要取 Registry 登记值（§8.6 走比对）。
+    let context = PrototypeLoader::load(
+        facts.manifest.clone(),
+        &outcome.package_root,
+        Some(&outcome.record.package_hash),
+    )
+    .map_err(|e| {
+        format!(
+            "按 Registry 记录 {}@{} 取包装载失败: {}",
+            outcome.record.prototype_id,
+            outcome.record.version.as_str(),
+            e.message
+        )
+    })?;
+    if context.asset_root != outcome.package_root {
+        return Err(format!(
+            "装载入口 {} 不是 Registry 解析出的包根 {}，Registry 未成为权威",
+            context.asset_root.display(),
+            outcome.package_root.display()
+        )
+        .into());
+    }
+    let staged = template_files_under(&outcome.package_root)?;
+    if staged.len() != facts.templates.len() {
+        return Err(format!(
+            "包入库后模板数不一致：源树 {}，包内 {}（入库丢文件或源树漂移）",
+            facts.templates.len(),
+            staged.len()
+        )
+        .into());
+    }
+
+    let (manifest_report, compatibility_report) = build_reports(
+        &facts,
+        Some(&AuthorityEvidence {
+            outcome,
+            context,
+            staged_template_count: staged.len(),
+        }),
+        project_id,
+    );
     Ok(Phase3Result {
         manifest: manifest_report,
         compatibility_report,
@@ -322,19 +477,19 @@ mod tests {
 
     #[test]
     fn phase3_loads_manifest() {
-        let dir = tempfile::tempdir().unwrap();
-        let result = execute(dir.path(), "test-project", "exec-1").unwrap();
+        let facts = parse_facts().unwrap();
+        let (manifest_report, _) = build_reports(&facts, None, "test-project");
         assert_eq!(
-            result.manifest["prototype_id"],
+            manifest_report["prototype_id"],
             "taskflow-react-rust-sqlite"
         );
     }
 
     #[test]
     fn phase3_compatibility_is_compatible() {
-        let dir = tempfile::tempdir().unwrap();
-        let result = execute(dir.path(), "test-project", "exec-1").unwrap();
-        assert_eq!(result.compatibility_report["overall"], "COMPATIBLE");
+        let facts = parse_facts().unwrap();
+        let (_, compatibility_report) = build_reports(&facts, None, "test-project");
+        assert_eq!(compatibility_report["overall"], "COMPATIBLE");
     }
 
     /// Mapping 资产必须能被平台解析器读成 `PrototypeMapping`。
@@ -689,13 +844,17 @@ mod tests {
         );
 
         // 阶段报告里必须带上装载证据，而不是只写“已验证”。
-        let dir = tempfile::tempdir().unwrap();
-        let result = execute(dir.path(), "test-project", "exec-1").unwrap();
+        let facts = parse_facts().unwrap();
+        let (manifest_report, _) = build_reports(&facts, None, "test-project");
         assert_eq!(
-            result.manifest["loader_stages"].as_array().unwrap().len(),
+            manifest_report["loader_stages"].as_array().unwrap().len(),
             9
         );
-        assert_eq!(result.manifest["package_hash"].as_str().unwrap().len(), 64);
+        assert_eq!(manifest_report["package_hash"].as_str().unwrap().len(), 64);
+        // 源树那一遍没有登记值，阶段 3 只能是「仅计算」；比对通过必须由 Registry
+        // 链证明（见 tests/prototype_registry.rs），这里断言未带权威证据以免伪装。
+        assert!(manifest_report["registry"].is_null());
+        assert!(hash_stage(&facts.source_context).contains("无登记值"));
     }
 
     /// 负例注入：声明一个平台词表外的生成能力，装载必须失败（守门已进平台）。
