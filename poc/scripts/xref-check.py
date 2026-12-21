@@ -204,7 +204,8 @@ for fn in ADR_FILES:
         else:
             adr_status[aid.group(1)] = (st.group(1), fn)
 for fn in sorted(os.listdir(REPORTS)):
-    if not (fn.startswith("poc0") and fn.endswith(".md")):
+    # FVP1-05: 双位数纳入——旧 poc0 前缀会静默跳过 poc10-* 报告造成假绿，改用 poc\d{2} 匹配。
+    if not (re.match(r"poc\d{2}", fn) and fn.endswith(".md")):
         continue
     checked_files += 1
     text = load(os.path.join(REPORTS, fn))
@@ -250,7 +251,7 @@ for fn in sorted(os.listdir(REPORTS)):
     st = fields.get("结论状态", "")
     if not any(k in st for k in ("已结论", "待验证", "候选")):
         problems.append(f"reports/{fn}: 结论状态不在三态词表 → {st}")
-    m = re.search(r"POC-0?(\d)", fields.get("poc", ""))
+    m = re.search(r"POC-(\d+)", fields.get("poc", ""))
     if not m:
         problems.append(f"reports/{fn}: poc 字段未含 POC-0N")
         continue
@@ -267,7 +268,8 @@ for fn in sorted(os.listdir(REPORTS)):
     # 分级纪律
     if n <= 3 and "已结论" not in st:
         problems.append(f"reports/{fn}: 出口必须项应为「已结论」→ {st}")
-    if n >= 4 and "待验证" not in st:
+    # FVP1-05: 放宽限定在 4<=n<=6，放行 POC-07~10 置「已结论」，同时保留 POC-04~06 预研保护。
+    if 4 <= n <= 6 and "待验证" not in st:
         problems.append(f"reports/{fn}: 预研项应为「待验证」→ {st}")
     if n >= 4 and "后续验证计划" not in text:
         problems.append(f"reports/{fn}: 预研项缺「后续验证计划」段")
@@ -408,12 +410,18 @@ for m in re.finditer(
             problems.append(f"index.md {aid}: 证据 commit {h} 在 git 历史中不存在")
 
 res = load(os.path.join(ROOT, "POC-RESULTS.md"))
-if len(report_adr) != 6:
-    problems.append(f"报告数 {len(report_adr)} != 6")
+# FVP1-05: 去硬编码 !=6，改为报告集合 ↔ POC-RESULTS 行集合双向相等（有行无报告 / 有报告无行皆红）。
+declared = {int(x) for x in re.findall(r"^\|\s*POC-(\d+)\s", res, re.M)}
+missing_reports = sorted(declared - set(report_adr))
+extra_reports = sorted(set(report_adr) - declared)
+if missing_reports or extra_reports:
+    problems.append(
+        f"报告集与 POC-RESULTS 行集不一致：有行无报告 {missing_reports}；有报告无行 {extra_reports}"
+    )
 for n, (st, adrs, rfn) in sorted(report_adr.items()):
-    row = next((l for l in res.splitlines() if l.startswith(f"| POC-0{n} ")), None)
+    row = next((l for l in res.splitlines() if l.startswith(f"| POC-{n:02d} ")), None)
     if row is None:
-        problems.append(f"POC-RESULTS.md: 缺 POC-0{n} 行")
+        problems.append(f"POC-RESULTS.md: 缺 POC-{n:02d} 行")
         continue
     want = next((kind for kind in ("已结论", "待验证", "候选") if kind in st), None)
     if want is None:
@@ -421,14 +429,14 @@ for n, (st, adrs, rfn) in sorted(report_adr.items()):
         continue
     cols = [c.strip() for c in row.split("|")]
     if want not in row:
-        problems.append(f"POC-RESULTS.md POC-0{n}: 结论状态与报告不一致（报告={want}）")
+        problems.append(f"POC-RESULTS.md POC-{n:02d}: 结论状态与报告不一致（报告={want}）")
     if rfn not in row:
-        problems.append(f"POC-RESULTS.md POC-0{n}: 未指向 {rfn}")
+        problems.append(f"POC-RESULTS.md POC-{n:02d}: 未指向 {rfn}")
     for a in adrs:
         if a not in adrs_in(row):
-            problems.append(f"POC-RESULTS.md POC-0{n}: 未列 {a}")
+            problems.append(f"POC-RESULTS.md POC-{n:02d}: 未列 {a}")
         if a not in idx_rows:
-            problems.append(f"index.md: 未出现 {a}（POC-0{n} 声明关联）")
+            problems.append(f"index.md: 未出现 {a}（POC-{n:02d} 声明关联）")
         else:
             mapped = {"已结论": "ACCEPTED", "待验证": "DEFERRED", "候选": "PROPOSED"}[want]
             shown = history_status(a) if a in adr_status else idx_rows[a].rstrip("*")
@@ -502,7 +510,7 @@ if os.path.isdir(FV_DIR):
                 problems.append(f"{whence}: {doc_id} §{sec} 章节不存在")
 
 # ---------------------------------------------------------------- 输出
-print(f"交叉引用校验：检查 {checked_files} 个文件（6 份报告 + {len(adr_status)} 份 ADR 记录 + 台账）")
+print(f"交叉引用校验：检查 {checked_files} 个文件（{len(report_adr)} 份报告 + {len(adr_status)} 份 ADR 记录 + 台账）")
 print(
     "ADR 状态："
     + ", ".join(f"{a}={adr_status[a][0]}" for a in sorted(adr_status))

@@ -221,6 +221,58 @@ class XrefTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("ADR-FV-777", output)
 
+    # -------------------------------------------------- FVP1-05: 门禁解锁
+    def add_probe_report(self, number, status="已结论"):
+        """向 tmp 夹具追加一份 poc{NN} 报告 + POC-RESULTS 行 + README 索引，保持三向一致。"""
+        name = f"poc{number:02d}-probe.md"
+        (self.root / "poc/reports" / name).write_text(
+            f"---\npoc: POC-{number:02d}\n结论状态: {status}\n关联规范:\n关联 ADR:\n"
+            "crate: poc/fixture\n测试: poc/fixture/tests\ncommit: 待回填\n---\n"
+            "## 已知限制\n探针夹具\n## 后续验证计划\nFV-P4 接线\n")
+        results = self.root / "poc/POC-RESULTS.md"
+        results.write_text(results.read_text() + f"\n| POC-{number:02d} | {status} | {name} | 无 |")
+        readme = self.root / "poc/reports/README.md"
+        readme.write_text(readme.read_text() + f"\n{name}")
+        return name
+
+    def test_poc10_two_digit_is_scanned_and_counted(self):
+        # 双位数回归锁：POC-10 报告必须被扫描并纳入集合校验；未修 :207/:253/:414 则会被静默跳过（假绿）。
+        for number in (7, 8, 9, 10):
+            self.add_probe_report(number)
+        code, output = self.run_check()
+        self.assertEqual(code, 0, output)
+
+    def test_preresearch_poc04_must_stay_pending(self):
+        # 放宽限定在 4<=n<=6：POC-04 仍须「待验证」，误置「已结论」必红（证明未越界放开 POC-04~06）。
+        src = self.root / "poc/reports/poc04-fixture.md"
+        src.write_text(src.read_text().replace("结论状态: 待验证", "结论状态: 已结论"))
+        results = self.root / "poc/POC-RESULTS.md"
+        results.write_text(results.read_text().replace("| POC-04 | 待验证", "| POC-04 | 已结论"))
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("预研项应为「待验证」", output)
+
+    def test_set_equality_orphan_row_turns_red(self):
+        # 集合相等变异必红（§12 道闸③）：POC-RESULTS 多一行无对应报告 → 有行无报告。
+        results = self.root / "poc/POC-RESULTS.md"
+        results.write_text(results.read_text() + "\n| POC-07 | 已结论 | poc07-nonexistent.md | 无 |")
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("有行无报告", output)
+
+    def test_orphan_report_turns_red(self):
+        # 集合相等变异必红（反向）：报告存在但 POC-RESULTS 无对应行 → 有报告无行。
+        name = "poc07-probe.md"
+        (self.root / "poc/reports" / name).write_text(
+            "---\npoc: POC-07\n结论状态: 已结论\n关联规范:\n关联 ADR:\n"
+            "crate: poc/fixture\n测试: poc/fixture/tests\ncommit: 待回填\n---\n"
+            "## 已知限制\n探针夹具\n## 后续验证计划\nFV-P4 接线\n")
+        readme = self.root / "poc/reports/README.md"
+        readme.write_text(readme.read_text() + f"\n{name}")
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("有报告无行", output)
+
 
 if __name__ == "__main__":
     unittest.main()
