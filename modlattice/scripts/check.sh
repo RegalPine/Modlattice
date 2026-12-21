@@ -52,6 +52,9 @@ run_step clippy-desktop 'desktop 默认 features clippy -D warnings' \
 desktop_status=$(python3 scripts/desktop-gate.py --field status)
 desktop_reason=$(python3 scripts/desktop-gate.py --field reason)
 python3 scripts/desktop-gate.py > target/gate/desktop-gate.json
+# desktop 开关由 scripts/desktop-gate.py 消费（MODLATTICE_GATE_DESKTOP=1 ⇒ 强制 status=EXECUTED）：
+# 它强制的是「真去编译」而不是「算作通过」——声称具备桌面环境的 job 若实际缺依赖，下面
+# 的 clippy 会真实失败并由 run_step 记 FAILED 退出，不会静默走 BLOCKED 分支变绿。
 if [[ ${desktop_status} == EXECUTED ]]; then
     echo "-- desktop feature（Tauri）门禁：EXECUTED（${desktop_reason}）--"
     run_step desktop-feature 'Tauri feature 编译与 lint 已执行' \
@@ -95,7 +98,9 @@ fi
 
 if [[ ${desktop_status} == EXECUTED ]]; then
     echo "-- desktop feature 单测（Tauri）--"
-    cargo test -p modlattice-desktop --features desktop
+    # 单测结果同样落账：不记录的话 steps.tsv 里的 desktop-feature 只覆盖到 clippy。
+    run_step desktop-feature-test 'desktop features cargo test 退出码 0' \
+        cargo test -p modlattice-desktop --features desktop
 fi
 
 echo "== 4/6 check =="
@@ -108,6 +113,36 @@ run_step doc 'cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings）' \
 
 echo "== 6/6 deps =="
 run_step deps '依赖双锁与边界' python3 scripts/deps-check.py
+
+# 环境专项（台账 B12-T7a）：这三项属计划 §五 B12 实施项 7「CI 按真实环境划分」。
+# 默认不跑也不记录 ⇒ 总验收保持 BLOCKED（不得拿「没跑」当通过）；CI 在对应 runner 上
+# 显式开启开关。宿主不具备该能力时记 **BLOCKED 并给出原因**，绝不把跳过记成 PASSED。
+if [[ ${MODLATTICE_GATE_LINUX_SANDBOX:-0} == 1 ]]; then
+    echo "-- Linux 真隔离专项（MODLATTICE_GATE_LINUX_SANDBOX=1）--"
+    if [[ "$(uname -s)" != Linux ]]; then
+        record linux-sandbox BLOCKED "宿主非 Linux（uname=$(uname -s)），bwrap 隔离无从验证"
+    else
+        # 带 REQUIRE 开关跑：未就绪时用例直接报红，不接受「打印一句 NOT_EXECUTED 就算 ok」。
+        run_step linux-sandbox 'Server＋bwrap 真隔离用例已执行' \
+            env MODLATTICE_REQUIRE_LINUX_SANDBOX=1 cargo test -p modlattice-runtime --test linux_sandbox_isolation
+    fi
+fi
+if [[ ${MODLATTICE_GATE_NODE22_BROWSER:-0} == 1 ]]; then
+    echo "-- Node 22 浏览器基线专项（MODLATTICE_GATE_NODE22_BROWSER=1）--"
+    node_major=$(node --version 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || echo none)
+    if [[ "${node_major:-none}" != 22 ]]; then
+        record node22-browser-baseline BLOCKED "基线是 Node 22，当前 node 为 ${node_major:-未安装}"
+    else
+        run_step node22-browser-baseline '生成工程前端四步＋浏览器维度在 Node 22 下真跑' \
+            env MODLATTICE_TASKFLOW_REAL_BUILD=1 MODLATTICE_TASKFLOW_REAL_FRONTEND=1 \
+                MODLATTICE_TASKFLOW_REAL_UI=1 cargo test -p taskflow --test phase5_frontend_dimension
+    fi
+fi
+if [[ ${MODLATTICE_GATE_TASKFLOW_REAL_RUN:-0} == 1 ]]; then
+    echo "-- TaskFlow 真实构建链专项（MODLATTICE_GATE_TASKFLOW_REAL_RUN=1）--"
+    run_step taskflow-real-run 'golden-project E2E 入口 bin 带真实构建跑通' \
+        env MODLATTICE_TASKFLOW_REAL_BUILD=1 cargo run -p taskflow --bin taskflow-golden-project-e2e
+fi
 
 if [[ ${desktop_status} == EXECUTED ]]; then
     echo "本地核心门禁通过：fixtures / xref / fmt / clippy / test / check / doc / deps；desktop feature 编译/lint/单测已执行；不等于完整 P0 验收，也不等于原生窗口验收。"

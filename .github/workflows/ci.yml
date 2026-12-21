@@ -8,8 +8,21 @@
 # 设计原则：workflow 不重复实现任何检查步骤，只调用仓库内的既有脚本 ——
 # 这样本地与 CI 的行为差异只可能来自平台本身，不可能来自命令清单漂移。
 #
+# 作业划分（计划 §五 B12 实施项 7，台账 B12-T7a）：
+#   check              核心＋Local：三平台矩阵（默认不开环境开关）
+#   linux-sandbox      Server／bubblewrap 真隔离：仅 Linux（MODLATTICE_GATE_LINUX_SANDBOX=1）
+#   desktop-native     Tauri 树构建／lint／单测：三平台（MODLATTICE_GATE_DESKTOP=1）
+#   web-taskflow-browser  生成工程前端与浏览器维度：Node 22 基线（MODLATTICE_GATE_NODE22_BROWSER=1）
+#                     并带 TaskFlow 真实构建链（MODLATTICE_GATE_TASKFLOW_REAL_RUN=1）
+#   governance         规范／ADR／报告／crate 四向对账
+# 四个产品链 job 都只跑 `bash scripts/check.sh`，差异全在环境变量开关；开关关闭时该专项
+# 根本不写入 steps.tsv，总验收保持 BLOCKED（见 `modlattice/scripts/acceptance-manifest.py`）。
+# 仍未取得的证据不因这些 job 而消失：无图形会话的 runner 不证原生窗口启动，本文件在
+# 真正看到远端绿色作业前也不声称 CI 已执行。
+#
 # 注入面约束：本文件**不得**把 `github.event.*`（issue/PR/commit/ref 等外部可控字段）
-# 内插进 run 脚本或 checkout 参数；仅使用 matrix.os / runner.os 这两个作业内定义量。
+# 内插进 run 脚本或 checkout 参数；只用矩阵／平台变量（matrix.os／runner.os）、
+# github.workspace 与 hashFiles() 这类非外部可控量。
 name: CI
 
 on:
@@ -81,7 +94,166 @@ jobs:
           name: evidence-${{ matrix.os }}
           path: |
             modlattice/docs/implementation/CI-evidence.md
+            modlattice/docs/implementation/RUN-LEDGER.md
             modlattice/target/gate/
+          if-no-files-found: error
+
+  # ── 环境专项（计划 §五 B12 实施项 7「CI 按真实环境划分」；台账 B12-T7a）─────
+  # 三个 job 各自只声明自己那一类环境能力，命令一律走 scripts/check.sh 的显式开关，
+  # 不在 workflow 里重复实现检查 —— 本地与 CI 的行为差异只可能来自平台本身。
+  # 共同纪律：宿主不具备时 check.sh 记 BLOCKED 并给出原因；具备但用例没真跑到时用例自身
+  # fail-closed 报红。两条路径都不会把「没跑」写成「跑过」。
+  linux-sandbox:
+    name: linux server + bwrap isolation
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 开启后 check.sh 会带 MODLATTICE_REQUIRE_LINUX_SANDBOX=1 跑隔离用例：
+      # runner 若不提供 bwrap 或非特权 user namespace，该 job 直接报红而不是跳过。
+      MODLATTICE_GATE_LINUX_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            modlattice/target
+          key: linux-bwrap-cargo-${{ hashFiles('modlattice/Cargo.lock') }}
+          restore-keys: linux-bwrap-cargo-
+      - name: Run gate with the Linux isolation专项
+        working-directory: modlattice
+        run: bash scripts/check.sh
+      - name: Show what the environment专项 recorded
+        if: always()
+        working-directory: modlattice
+        run: |
+          grep -E '^(linux-sandbox|desktop-feature|node22-browser-baseline|taskflow-real-run)[[:space:]]' target/gate/steps.tsv || true
+          test -s target/gate/acceptance.log
+      - name: Upload gate records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-linux-sandbox
+          path: |
+            modlattice/target/gate/
+            modlattice/docs/implementation/CI-evidence.md
+          if-no-files-found: error
+
+  # Desktop 专项：三平台实际构建／lint／单测（计划 §五 B12 实施项 7）。
+  # 边界（必须写清）：本 job 只证明 Tauri 树能编译与跑完单测；runner 无图形会话，
+  # 「原生窗口启动、连接、真实操作与退出」仍属未取证（acceptance 里 tauri-native-window BLOCKED）。
+  desktop-native:
+    name: desktop build/lint/test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 强制开启 desktop 门禁：desktop-gate.py 会把 status 压成 EXECUTED 而去**真编译** Tauri 树，
+      # 依赖缺失时报红而非静默跳过（不拿「没跑」当 Desktop 已验证）。
+      MODLATTICE_GATE_DESKTOP: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tauri system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            modlattice/target
+          key: desktop-${{ runner.os }}-cargo-${{ hashFiles('modlattice/Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-cargo-
+      - name: Run gate with the Desktop专项
+        working-directory: modlattice
+        run: bash scripts/check.sh
+      - name: Declare what this job does NOT prove
+        if: always()
+        run: echo "仅构建／lint／单测；无图形会话 ⇒ 原生窗口启动与真实操作仍未取证。"
+      - name: Upload gate records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-desktop-${{ matrix.os }}
+          path: |
+            modlattice/target/gate/
+            modlattice/docs/implementation/CI-evidence.md
+          if-no-files-found: error
+
+  # Web／TaskFlow 浏览器专项：基线是 Node 22（本机 v24 不算基线证据）。
+  # 真跑前置（渲染后的生成工程＋npm install）由用例自身完成，缺任一即如实失败，不降级为跳过。
+  web-taskflow-browser:
+    name: taskflow frontend on node 22
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      MODLATTICE_GATE_NODE22_BROWSER: "1"
+      # TaskFlow golden-project E2E 入口 bin 的真实构建链也放在这个 job：它是唯一同时
+      # 具备 Linux＋Node 22＋完整工具链缓存的环境专项（本机曾因此项踩盘满，不在本地默认跑）。
+      MODLATTICE_GATE_TASKFLOW_REAL_RUN: "1"
+      MODLATTICE_TASKFLOW_REAL_BUILD: "1"
+      # 指向 phase4 渲染输出（`<data_dir>/generated-taskflow`）；用例先渲染再核对其一致性，
+      # 不拿旧产物交差。
+      MODLATTICE_TASKFLOW_GT_GEN_DIR: ${{ github.workspace }}/modlattice/target/ci-frontend/generated-taskflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Assert the Node baseline is actually 22
+        run: node --version
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            modlattice/target
+          key: browser-node22-cargo-${{ hashFiles('modlattice/Cargo.lock') }}
+          restore-keys: browser-node22-cargo-
+      - name: Run gate with the Node 22 browser专项
+        working-directory: modlattice
+        run: bash scripts/check.sh
+      - name: Show what the environment专项 recorded
+        if: always()
+        working-directory: modlattice
+        run: grep -E '^(node22-browser-baseline|taskflow-real-run|linux-sandbox)[[:space:]]' target/gate/steps.tsv || true
+      - name: Upload gate records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-browser-node22
+          path: |
+            modlattice/target/gate/
+            modlattice/docs/implementation/CI-evidence.md
           if-no-files-found: error
 
   # 治理一致性：ADR 台账 / 报告 front-matter / 规范章节 / crate 路径四向对账。

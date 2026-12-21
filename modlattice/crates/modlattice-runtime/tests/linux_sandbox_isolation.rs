@@ -16,6 +16,25 @@ use modlattice_runtime::worker::linux_sandbox::{LinuxSandbox, SandboxPlan, Sandb
 use modlattice_runtime::worker::process::CancelToken;
 use modlattice_runtime::worker::{ProgramId, ResourceLimits, SanitizedInvocation, WorkerError};
 
+/// 要求「必须真跑到真实隔离」的环境开关（台账 B12-T7a）。
+///
+/// 背景：本文件在非 Linux 上把真实隔离用例整片 `cfg` 排除，而 Linux 上缺 bwrap 时
+/// 又是「打印一句 NOT_EXECUTED 后 return」——两种情况 cargo 都报 `ok`。因此单看退出码
+/// 无法区分「真验证了隔离」与「什么都没跑」，CI 的 Linux job 若只记录退出码就会假绿。
+/// 设 `MODLATTICE_REQUIRE_LINUX_SANDBOX=1` 后，未就绪直接断言失败，使「要求真跑」与
+/// 「真跑到了」必须同时成立；默认不设，核心门禁行为不变。
+const REQUIRE_ENV: &str = "MODLATTICE_REQUIRE_LINUX_SANDBOX";
+
+/// 开关取值：只认 `1`／`true`（去空白）；其余一律视为不要求，避免 `0`／空串被当成开启。
+fn isolation_required_from(raw: Option<&str>) -> bool {
+    matches!(raw.map(str::trim), Some("1") | Some("true"))
+}
+
+/// 读当前环境的开关值。
+fn isolation_required() -> bool {
+    isolation_required_from(std::env::var(REQUIRE_ENV).ok().as_deref())
+}
+
 fn sample(root: &std::path::Path) -> SanitizedInvocation {
     SanitizedInvocation {
         program: ProgramId::new("cargo").expect("合法裸名"),
@@ -77,6 +96,12 @@ fn tenant_cannot_read_other_tenant_secret() {
 
     let sandbox = LinuxSandbox::detect();
     if !sandbox.is_ready() {
+        // 门禁显式要求真实隔离时，「没就绪」就是失败，不得打印一句跳过算作 ok。
+        assert!(
+            !isolation_required(),
+            "{REQUIRE_ENV}=1 要求真跑到 bwrap 隔离，但环境未就绪：{:?}",
+            sandbox.status()
+        );
         eprintln!("bwrap 未就绪，跳过真实隔离（NOT_EXECUTED）");
         return;
     }
@@ -112,5 +137,44 @@ fn tenant_cannot_read_other_tenant_secret() {
         outcome.stdout.digest,
         modlattice_kernel::ContentDigest::of_bytes(captured.as_bytes()),
         "沙箱不应读到跨租户秘密"
+    );
+}
+
+/// 开关解析自身的 hermetic 用例（任何平台都跑，证明「要求真跑」不会被空值误开启）。
+#[test]
+fn isolation_required_flag_accepts_only_1_and_true() {
+    for raw in [Some("1"), Some("true"), Some(" 1 "), Some("1\n")] {
+        assert!(isolation_required_from(raw), "{raw:?} 应视为要求真实隔离");
+    }
+    for raw in [
+        None,
+        Some(""),
+        Some("0"),
+        Some("false"),
+        Some("yes"),
+        Some("trueish"),
+    ] {
+        assert!(
+            !isolation_required_from(raw),
+            "{raw:?} 不得视为要求真实隔离"
+        );
+    }
+}
+
+/// 不靠 `cfg` 的一层 fail-closed：在**任何**宿主上，只要显式要求真跑而环境不满足就报红。
+///
+/// 上方隔离用例在 macOS 上根本不参与编译，故那条断言只能由 Linux job 执行；本用例则可在
+/// 本机直接取证（带 `MODLATTICE_REQUIRE_LINUX_SANDBOX=1` 跑应当 FAILED）。
+#[test]
+fn required_flag_fails_closed_on_any_host() {
+    if !isolation_required() {
+        // 默认核心门禁不要求真跑：本用例不下任何结论。
+        return;
+    }
+    let sandbox = LinuxSandbox::detect();
+    assert!(
+        sandbox.is_ready(),
+        "{REQUIRE_ENV}=1 要求真跑到 bwrap 隔离，但环境未就绪：{:?}",
+        sandbox.status()
     );
 }
