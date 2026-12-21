@@ -334,6 +334,31 @@ pub struct PrototypeDetailView {
     pub versions: Vec<PrototypeVersionView>,
 }
 
+/// Prototype 包描述符（MLT-14-02 §7.2「查询版本／查询发布状态／查询资产」）。
+///
+/// 只回 Registry 已登记的权威事实：包引用、Manifest 引用与内容摘要。**不**在此
+/// 返回包正文——模板内容按 §7.5 走对象引用或受控内容接口，把整包塞进检索响应
+/// 会让一次查询变成搬运，也把路径安全交给读侧端口去兼顾。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PrototypePackageView {
+    /// Prototype ID。
+    pub prototype_id: String,
+    /// 版本号（SemVer）。
+    pub version: String,
+    /// Manifest 引用（包内相对路径）。
+    pub manifest_ref: String,
+    /// 包引用（资产包相对路径或 URL）。
+    pub package_ref: String,
+    /// 包内容摘要（装载时必须比对，MLT-ARCH-008 §8.6）。
+    pub package_hash: String,
+    /// 发布状态（服务端权威状态，不是 Manifest 自述）。
+    pub release_status: String,
+    /// 发布时间（未发布为 `None`，RFC 3339）。
+    pub published_at: Option<String>,
+    /// 是否可作为生成输入（ARCH-008 §6.3：只有 `PUBLISHED` 可以）。
+    pub usable_for_generation: bool,
+}
+
 /// 生成记录摘要视图。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct GenerationSummaryView {
@@ -430,6 +455,16 @@ pub trait AssetQueryPort: Send + Sync {
     /// 读取 Prototype 详情。
     fn prototype(&self, prototype_id: &str)
     -> Result<Option<PrototypeDetailView>, CapabilityError>;
+
+    /// 检索指定版本的包描述符（Registry 侧包检索与获取的读侧落点）。
+    ///
+    /// `version` 必须是确切 SemVer：「最新已发布」属于版本解析（ARCH-008 §6.2
+    /// 规则 5，结果需可追溯），不在读侧端点上隐式猜版本。
+    fn prototype_package(
+        &self,
+        prototype_id: &str,
+        version: &str,
+    ) -> Result<Option<PrototypePackageView>, CapabilityError>;
 
     /// 列出生成记录（`project` 为 `None` 时由实现方决定是否拒绝——不得静默全表扫）。
     fn list_generations(

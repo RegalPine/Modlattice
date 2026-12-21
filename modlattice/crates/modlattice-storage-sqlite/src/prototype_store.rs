@@ -292,6 +292,108 @@ impl PrototypeRegistryRepository for SqliteStore {
             .find(PrototypeVersionRecord::is_published))
     }
 
+    fn publish_version(
+        &self,
+        prototype_id: &str,
+        version: &str,
+        at: modlattice_kernel::Timestamp,
+    ) -> RepositoryResult<PrototypeVersionRecord> {
+        let mut guard = self.conn()?;
+        let rows = window(
+            &guard,
+            &format!(
+                "SELECT {VERSION_COLUMNS} FROM prototype_versions \
+                 WHERE prototype_id = ?1 AND version = ?2"
+            ),
+            &[
+                &prototype_id.to_string() as &dyn rusqlite::ToSql,
+                &version.to_string() as &dyn rusqlite::ToSql,
+            ],
+        )?;
+        let cells = rows.first().ok_or_else(|| {
+            RepositoryError::not_found(
+                AssetKind::Prototype,
+                format!("{prototype_id}@{version}"),
+                "版本记录未登记，无从发布",
+            )
+        })?;
+        let record = parse_version(cells)?;
+        // 迁移判定唯一入口（ARCH-008 §6.3）：起点不是 VALIDATED 即冲突，
+        // 已 PUBLISHED 的发布重放同样冲突——发布不是幂等覆盖。
+        let mut next = record.release_status;
+        if next
+            .transition_to(PrototypeLifecycleStatus::Published)
+            .is_err()
+        {
+            return Err(RepositoryError::conflict(
+                detached_model_id(),
+                None,
+                None,
+                ConflictKind::PrototypeState,
+            ));
+        }
+        // 权威前置（MLT-08-02 §12.3）：定义行才是验证事实的落点，它没走到
+        // VALIDATED 就说明服务端验证未成立，此时发布版本行等于绕过权威判定。
+        // 读定义走 `read_definition`：库里的字节不是可信输入，投影列不符即 Integrity。
+        let definitions = window(
+            &guard,
+            &format!(
+                "SELECT {DEFINITION_COLUMNS} FROM prototype_definitions WHERE prototype_id = ?1"
+            ),
+            &[&prototype_id.to_string() as &dyn rusqlite::ToSql],
+        )?;
+        let authority = match definitions.first() {
+            Some(cells) => read_definition(cells)?,
+            None => {
+                return Err(RepositoryError::not_found(
+                    AssetKind::Prototype,
+                    prototype_id.to_string(),
+                    "Prototype 未登记",
+                ));
+            }
+        };
+        if !matches!(
+            authority.status(),
+            PrototypeLifecycleStatus::Validated | PrototypeLifecycleStatus::Published
+        ) {
+            return Err(RepositoryError::conflict(
+                detached_model_id(),
+                None,
+                None,
+                ConflictKind::PrototypeState,
+            ));
+        }
+        let tx = guard.transaction().map_err(map_sql)?;
+        // 条件里钉住原状态：并发下两个发布者只有一个能改到行，另一个得到行数异常
+        // 而不是「重复发布成功」。
+        let changed = tx
+            .execute(
+                "UPDATE prototype_versions SET release_status = ?3, published_at = ?4 \
+                 WHERE prototype_id = ?1 AND version = ?2 AND release_status = ?5",
+                params![
+                    prototype_id,
+                    version,
+                    next.as_str(),
+                    stamp(&at),
+                    record.release_status.as_str(),
+                ],
+            )
+            .map_err(map_sql)?;
+        if changed != 1 {
+            return Err(RepositoryError::integrity(
+                AssetKind::Prototype,
+                format!("{prototype_id}@{version}"),
+                format!("发布影响行数异常（{changed}）"),
+            ));
+        }
+        tx.commit().map_err(map_sql)?;
+        Ok(PrototypeVersionRecord {
+            release_status: next,
+            published_at: Some(at),
+            ..record
+        })
+    }
+
     fn update_lifecycle_status(
         &self,
         prototype_id: &str,
@@ -368,6 +470,36 @@ mod tests {
         let dir = crate::test_util::unique_data_dir("proto-store");
         let store = SqliteStore::open(&dir).unwrap();
         (store, dir)
+    }
+
+    fn version_record(
+        prototype_id: &str,
+        version: &str,
+        status: PrototypeLifecycleStatus,
+    ) -> PrototypeVersionRecord {
+        PrototypeVersionRecord {
+            prototype_id: prototype_id.to_string(),
+            version: PrototypeVersion::parse(version).unwrap(),
+            manifest_ref: "manifest.yaml".into(),
+            package_ref: "package".into(),
+            package_hash: format!("hash-{version}"),
+            release_status: status,
+            published_at: matches!(status, PrototypeLifecycleStatus::Published)
+                .then(Timestamp::now_utc),
+            created_at: Timestamp::now_utc(),
+        }
+    }
+
+    /// 把定义行推到 VALIDATED：服务端验证事实的唯一落点（MLT-08-02 §12.3）。
+    fn advance_to_validated(store: &SqliteStore, id: &str) {
+        for next in [
+            PrototypeLifecycleStatus::Validating,
+            PrototypeLifecycleStatus::Validated,
+        ] {
+            store
+                .update_lifecycle_status(id, next, Timestamp::now_utc())
+                .unwrap();
+        }
     }
 
     fn make_definition(id_text: &str) -> PrototypeDefinition {
@@ -489,6 +621,100 @@ mod tests {
         assert_eq!(latest.version.as_str(), "1.2.0");
         let listed = store.list_definitions(Page::first()).unwrap();
         assert_eq!(listed.items.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 正常发布路径：VALIDATED 版本行 → PUBLISHED，并重放拦截与重启回读。
+    #[test]
+    fn publish_version_advances_row_and_rejects_replay() {
+        let (store, dir) = temp_store();
+        let def = make_definition("com.example.web");
+        let id = def.prototype_id().to_text();
+        store.save_definition(&def).unwrap();
+        advance_to_validated(&store, &id);
+        store
+            .save_version(&version_record(
+                &id,
+                "1.0.0",
+                PrototypeLifecycleStatus::Validated,
+            ))
+            .unwrap();
+        let published = store
+            .publish_version(&id, "1.0.0", Timestamp::now_utc())
+            .unwrap();
+        assert_eq!(
+            published.release_status,
+            PrototypeLifecycleStatus::Published
+        );
+        assert!(published.published_at.is_some());
+        // 回读以库为准，不是以返回值内存态为准。
+        assert_eq!(
+            store
+                .find_version(&id, "1.0.0")
+                .unwrap()
+                .unwrap()
+                .release_status,
+            PrototypeLifecycleStatus::Published
+        );
+        assert!(store.resolve_latest_published(&id).unwrap().is_some());
+        // 发布重放不能被评为成功（已发布行不可原位改动）。
+        let err = store
+            .publish_version(&id, "1.0.0", Timestamp::now_utc())
+            .expect_err("已发布的版本不得重复发布");
+        assert_eq!(err.as_str(), "Conflict");
+        // Registry 是权威：重开库后发布状态仍在。
+        drop(store);
+        let reopened = SqliteStore::open(&dir).unwrap();
+        assert_eq!(
+            reopened
+                .find_version(&id, "1.0.0")
+                .unwrap()
+                .unwrap()
+                .release_status,
+            PrototypeLifecycleStatus::Published
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 负例：未通过验证就没有发布资格，且「未登记」与「不可发布」在错码上可区分。
+    #[test]
+    fn publish_version_refuses_unvalidated_authority() {
+        let (store, dir) = temp_store();
+        let def = make_definition("com.example.api");
+        let id = def.prototype_id().to_text();
+        store.save_definition(&def).unwrap();
+        // 定义行仍是 DRAFT：即使版本行自称 VALIDATED 也不能发布。
+        store
+            .save_version(&version_record(
+                &id,
+                "1.0.0",
+                PrototypeLifecycleStatus::Validated,
+            ))
+            .unwrap();
+        let err = store
+            .publish_version(&id, "1.0.0", Timestamp::now_utc())
+            .expect_err("服务端验证未成立不得发布");
+        assert_eq!(err.as_str(), "Conflict");
+        // 定义行已 VALIDATED，但版本行停在 VALIDATING：迁移判定仍拒。
+        advance_to_validated(&store, &id);
+        store
+            .save_version(&version_record(
+                &id,
+                "2.0.0",
+                PrototypeLifecycleStatus::Validating,
+            ))
+            .unwrap();
+        let err = store
+            .publish_version(&id, "2.0.0", Timestamp::now_utc())
+            .expect_err("未通过验证的版本行不得发布");
+        assert_eq!(err.as_str(), "Conflict");
+        // 未登记的版本行：NotFound 而非 Conflict，两类事实不得混为一份证据。
+        let err = store
+            .publish_version(&id, "9.9.9", Timestamp::now_utc())
+            .expect_err("未登记的版本无从发布");
+        assert_eq!(err.as_str(), "NotFound");
+        // 发布未成功就不能留下“已发布”的假象。
+        assert!(store.resolve_latest_published(&id).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

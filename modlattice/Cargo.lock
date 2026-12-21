@@ -2379,6 +2379,7 @@ dependencies = [
  "modlattice-cli",
  "modlattice-kernel",
  "modlattice-mcp",
+ "modlattice-prototype",
  "modlattice-repository",
  "modlattice-requirement",
  "modlattice-rest",

@@ -431,6 +431,17 @@ mod tests {
         ) -> modlattice_repository::RepositoryResult<Option<PrototypeVersionRecord>> {
             Ok(None)
         }
+        fn publish_version(
+            &self,
+            _id: &str,
+            _ver: &str,
+            _at: Timestamp,
+        ) -> modlattice_repository::RepositoryResult<PrototypeVersionRecord> {
+            // 内存假件不建模发布：真实语义只由 SQLite 权威实现承担。
+            Err(modlattice_repository::RepositoryError::storage(
+                "内存注册表不支持版本发布",
+            ))
+        }
         fn update_lifecycle_status(
             &self,
             _id: &str,

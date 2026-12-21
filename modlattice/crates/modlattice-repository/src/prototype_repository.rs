@@ -151,6 +151,28 @@ pub trait PrototypeRegistryRepository: Send + Sync {
         prototype_id: &str,
     ) -> RepositoryResult<Option<PrototypeVersionRecord>>;
 
+    /// 发布一个已登记的版本记录：`VALIDATED → PUBLISHED`（ARCH-008 §6.3、
+    /// MLT-14-02 §7.7「发布前必须通过正式验证」）。
+    ///
+    /// 这是版本行进入 `PUBLISHED` 的**唯一入口**：[`Self::save_version`] 只能插入新行
+    /// （§6.2 规则 1 已发布版本不可原位修改），所以「发布」必须是显式动作而不能靠
+    /// 重写一行。前置条件逐条判定，任一不满足即失败，不得静默降级为成功：
+    /// 1. 版本行必须已登记，否则 `NotFound`；
+    /// 2. 版本行当前状态必须能经 [`PrototypeLifecycleStatus::transition_to`] 进入
+    ///    `Published`：`DRAFT`／`VALIDATING`（验证未通过）与 `Published`（发布重放）
+    ///    一律 `Conflict(PrototypeState)`；
+    /// 3. 定义聚合的**服务端权威状态**必须已确认验证通过（`VALIDATED` 或 `PUBLISHED`）。
+    ///    MLT-08-02 §12.3 明确 Manifest 自述状态不替代服务端权威状态：验证事实没落到
+    ///    定义行上，就没有发布资格。
+    ///
+    /// 成功返回推进后的记录（`release_status = Published`、`published_at = Some(at)`）。
+    fn publish_version(
+        &self,
+        prototype_id: &str,
+        version: &str,
+        at: Timestamp,
+    ) -> RepositoryResult<PrototypeVersionRecord>;
+
     /// 生命周期状态推进（ARCH-008 §6.3）。
     ///
     /// 实现方必须走 [`PrototypeLifecycleStatus::transition_to`]，非法迁移返回
@@ -251,6 +273,14 @@ mod tests {
                 _id: &str,
             ) -> RepositoryResult<Option<PrototypeVersionRecord>> {
                 Ok(None)
+            }
+            fn publish_version(
+                &self,
+                _id: &str,
+                _ver: &str,
+                _at: Timestamp,
+            ) -> RepositoryResult<PrototypeVersionRecord> {
+                Err(RepositoryError::storage("probe"))
             }
             fn update_lifecycle_status(
                 &self,

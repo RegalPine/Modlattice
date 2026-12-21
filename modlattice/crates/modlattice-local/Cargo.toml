@@ -38,3 +38,5 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "blo
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # 测试构造合法 Requirement 规格 JSON（HOSTS 层可依赖 DOMAIN）。
 modlattice-requirement = { path = "../modlattice-requirement" }
+# §十一 A7：测试需登记 Prototype 定义与版本行，取证 Registry 侧包检索端点。
+modlattice-prototype = { path = "../modlattice-prototype" }

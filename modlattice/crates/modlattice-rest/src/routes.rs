@@ -222,6 +222,10 @@ pub fn build_router_with_state_and_origins(state: AppState, allowed_origins: &[S
         .route("/prototypes", get(prototypes::list_prototypes))
         .route("/prototypes/{id}", get(prototypes::get_prototype))
         .route(
+            "/prototypes/{id}/versions/{version}/package",
+            get(prototypes::get_prototype_package),
+        )
+        .route(
             "/prototypes/{id}/validate",
             post(prototypes::validate_prototype),
         )
@@ -413,6 +417,7 @@ mod tests {
             "executions/id/logs",
             "prototypes",
             "prototypes/id",
+            "prototypes/id/versions/1.0.0/package",
             "generations",
             "generations/id",
             "generations/id/diff",

@@ -29,8 +29,8 @@ use modlattice_adapter_common::query_ports::{
     AssetQueryPort, ExecutionListQuery, ExecutionLogView, ExecutionQueryPort, ExecutionSummaryView,
     GenerationDetailView, GenerationDiffView, GenerationFileEntry, GenerationSummaryView,
     ModelDetailView, ModelSummaryView, PageEnvelope, PageQuery, ProjectDetailView,
-    ProjectSummaryView, PrototypeDetailView, PrototypeSummaryView, PrototypeVersionView, ReadScope,
-    SchemaDetailView, SchemaSummaryView,
+    ProjectSummaryView, PrototypeDetailView, PrototypePackageView, PrototypeSummaryView,
+    PrototypeVersionView, ReadScope, SchemaDetailView, SchemaSummaryView,
 };
 use modlattice_capability::{CapabilityError, CapabilityErrorKind, ExecutionStatus};
 use modlattice_kernel::{ExecutionId, ModelId, ProjectId, SchemaId, Timestamp};
@@ -592,6 +592,31 @@ impl AssetQueryPort for RuntimeAssetQueryPort {
             updated_at: definition.updated_at().to_canonical_text(),
             tags: definition.tags().to_vec(),
             versions,
+        }))
+    }
+
+    fn prototype_package(
+        &self,
+        prototype_id: &str,
+        version: &str,
+    ) -> Result<Option<PrototypePackageView>, CapabilityError> {
+        // 只转调版本行：包摘要与发布状态都以 Registry 登记值为，不回 Manifest 取自述值。
+        let record = self
+            .prototypes
+            .find_version(prototype_id, version)
+            .map_err(storage)?;
+        Ok(record.map(|record| {
+            let usable_for_generation = record.is_published();
+            PrototypePackageView {
+                prototype_id: record.prototype_id,
+                version: record.version.as_str().to_string(),
+                manifest_ref: record.manifest_ref,
+                package_ref: record.package_ref,
+                package_hash: record.package_hash,
+                release_status: record.release_status.as_str().to_string(),
+                published_at: record.published_at.map(|at| at.to_canonical_text()),
+                usable_for_generation,
+            }
         }))
     }
 

@@ -21,7 +21,12 @@ use std::net::SocketAddr;
 
 use modlattice_kernel::TenantId;
 use modlattice_local::assembly::{LocalAssemblyConfig, LocalInstance};
-use modlattice_repository::{ApprovalRecord, ApprovalRepository};
+use modlattice_prototype::category::PrototypeCategory;
+use modlattice_prototype::identity::definition::PrototypeName;
+use modlattice_prototype::{PrototypeDefinition, PrototypeLifecycleStatus, PrototypeVersion};
+use modlattice_repository::{
+    ApprovalRecord, ApprovalRepository, PrototypeRegistryRepository, PrototypeVersionRecord,
+};
 use modlattice_requirement::{
     AcceptanceCriterion, AcceptancePriority, AcceptanceStatus, Actor, ActorKind, Behavior,
     RequirementCategory, RequirementId, RequirementSpec, RequirementStatement, Traceability,
@@ -709,4 +714,154 @@ async fn execution_reads_stop_at_the_tenant_boundary() {
     assert_eq!(resp.status(), 200, "宿主权威不因自报头而收窄成他租");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// §十一 A7：Registry 侧包检索与获取经真实 HTTP 回读服务端权威状态。
+///
+/// 三段判据缺一就回到「Manifest 自述冒充权威」的老路：
+/// 1. 未发布（VALIDATED）的版本行检索得到，但 `usable_for_generation=false`——
+///    端点不把「已验证」美化成「已发布」（ARCH-008 §6.3：只有 PUBLISHED 可作生成输入）；
+/// 2. `publish_version` 后同一坐标回读为 PUBLISHED，`package_hash` 与登记值逐字符
+///    一致——调用方拿到的就是可用于摘要比对的凭据（MLT-ARCH-008 §8.6）；
+/// 3. 详情端点与包端点必须给同一份权威事实，未登记的坐标回 404 契约体。
+#[tokio::test]
+async fn prototype_package_readback_reports_registry_authority() {
+    let (dir, instance) = assembled("prototype-package");
+    let store = SqliteStore::open(&dir).unwrap();
+    let now = modlattice_kernel::Timestamp::now_utc();
+    let definition = PrototypeDefinition::create(
+        modlattice_kernel::PrototypeId::generate(),
+        PrototypeName::new("com.example.rest-proto").unwrap(),
+        "REST 包检索取证用",
+        PrototypeCategory::Application,
+        now,
+    );
+    let id = definition.prototype_id().to_text();
+    store.save_definition(&definition).unwrap();
+    let digest = format!("{:0>64}", "cafe1234");
+    store
+        .save_version(&prototype_version(
+            &id,
+            "1.0.0",
+            PrototypeLifecycleStatus::Validated,
+            &digest,
+        ))
+        .unwrap();
+
+    let addr = serve(&instance).await;
+    let client = reqwest::Client::new();
+    let package_path = format!("/api/v1/prototypes/{id}/versions/1.0.0/package");
+
+    // 1. 定义行还停在 DRAFT：权威验证未成立，发布入口必须拦下。
+    let err = store
+        .publish_version(&id, "1.0.0", now)
+        .expect_err("服务端验证未成立不得发布");
+    assert_eq!(err.as_str(), "Conflict");
+    let body: serde_json::Value = client
+        .get(format!("http://{addr}{package_path}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(body["data"]["release_status"], "VALIDATED", "{body}");
+    assert_eq!(
+        body["data"]["usable_for_generation"], false,
+        "未发布的版本不得被报成可用于生成"
+    );
+    assert!(
+        body["data"]["published_at"].is_null(),
+        "未发布不应有发布时间：{body}"
+    );
+
+    // 2. 先把验证事实落到定义行，再发布版本行，最后推进定义行到 PUBLISHED。
+    for next in [
+        PrototypeLifecycleStatus::Validating,
+        PrototypeLifecycleStatus::Validated,
+    ] {
+        store.update_lifecycle_status(&id, next, now).unwrap();
+    }
+    let published = store.publish_version(&id, "1.0.0", now).unwrap();
+    assert_eq!(
+        published.release_status,
+        PrototypeLifecycleStatus::Published
+    );
+    store
+        .update_lifecycle_status(&id, PrototypeLifecycleStatus::Published, now)
+        .unwrap();
+
+    let body: serde_json::Value = client
+        .get(format!("http://{addr}{package_path}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(body["data"]["prototype_id"], id, "{body}");
+    assert_eq!(body["data"]["version"], "1.0.0", "{body}");
+    assert_eq!(body["data"]["release_status"], "PUBLISHED", "{body}");
+    assert_eq!(
+        body["data"]["package_hash"], digest,
+        "包摘要必须是 Registry 登记值，否则装载无从比对"
+    );
+    assert_eq!(body["data"]["usable_for_generation"], true, "{body}");
+    assert!(
+        body["data"]["published_at"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()),
+        "发布后须回读出发布时间：{body}"
+    );
+
+    // 3. 详情端点与包端点不得互相矛盾。
+    let detail: serde_json::Value = client
+        .get(format!("http://{addr}/api/v1/prototypes/{id}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(detail["data"]["status"], "PUBLISHED", "{detail}");
+    assert_eq!(
+        detail["data"]["versions"][0]["package_hash"], digest,
+        "{detail}"
+    );
+    assert_eq!(
+        detail["data"]["versions"][0]["release_status"], "PUBLISHED",
+        "同一版本在两个端点上必须是同一权威状态"
+    );
+
+    // 4. 未登记的版本坐标：404 契约体，不回空对象。
+    let resp = client
+        .get(format!(
+            "http://{addr}/api/v1/prototypes/{id}/versions/9.9.9/package"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_contract_error(resp, 404, "RESOURCE_NOT_FOUND", "包记录").await;
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 构造一条版本行（包引用与 Manifest 引用均为包内相对路径）。
+fn prototype_version(
+    prototype_id: &str,
+    version: &str,
+    status: PrototypeLifecycleStatus,
+    package_hash: &str,
+) -> PrototypeVersionRecord {
+    let now = modlattice_kernel::Timestamp::now_utc();
+    PrototypeVersionRecord {
+        prototype_id: prototype_id.to_string(),
+        version: PrototypeVersion::parse(version).unwrap(),
+        manifest_ref: "manifest.yaml".to_string(),
+        package_ref: "package".to_string(),
+        package_hash: package_hash.to_string(),
+        release_status: status,
+        published_at: matches!(status, PrototypeLifecycleStatus::Published).then(|| now),
+        created_at: now,
+    }
 }

@@ -6,7 +6,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 
-use modlattice_adapter_common::query_ports::{PrototypeDetailView, PrototypeSummaryView};
+use modlattice_adapter_common::query_ports::{
+    PrototypeDetailView, PrototypePackageView, PrototypeSummaryView,
+};
 
 use crate::error_handler::{ApiResponse, RestError, require_found};
 use crate::pagination::{PaginatedResponse, PaginationParams, paged};
@@ -51,6 +53,23 @@ pub async fn get_prototype(
         &format!("Prototype {prototype_id}"),
     )?;
     Ok(Json(ApiResponse::success(detail)))
+}
+
+/// `GET /api/v1/prototypes/:id/versions/:version/package` — 检索已登记版本的包描述符。
+///
+/// 这是 MLT-14-02 §7.2「查询版本／查询发布状态／查询资产」在 REST 侧的落点：调用方
+/// 拿到的 `package_hash` 是 Registry 登记的权威摘要（不来自 Manifest 自述），装载方
+/// 据此比对包内容（MLT-ARCH-008 §8.6）。版本必须写确切：不替调用方猜版本。
+pub async fn get_prototype_package(
+    Path((prototype_id, version)): Path<(String, String)>,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<PrototypePackageView>>, RestError> {
+    let port = state.assets().cloned().ok_or_else(RestError::unavailable)?;
+    let view = require_found(
+        port.prototype_package(&prototype_id, &version)?,
+        &format!("Prototype {prototype_id}@{version} 的包记录"),
+    )?;
+    Ok(Json(ApiResponse::success(view)))
 }
 
 /// `POST /api/v1/prototypes/:id/validate` — 验证 Prototype。
