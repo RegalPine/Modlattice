@@ -1720,7 +1720,8 @@ fn read_state_registry() -> String {
         .join("fv")
         .join("registries")
         .join("state-registry.yaml");
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("读 state-registry 失败 {}: {e}", path.display()))
+    fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("读 state-registry 失败 {}: {e}", path.display()))
 }
 
 /// 抽 formal 五台状态机 YAML 的 states 并集（文件枚举，零依赖）。
@@ -1779,17 +1780,15 @@ fn fv_and_platform_state_vocabularies_stay_separated() {
     );
 
     // ① 白名单同词异义：FV 与平台合法共享集恰为五词，任何新增共享即红（防误并态）。
-    let shared: BTreeSet<String> = fv_all.iter().filter(|w| platform.contains(*w)).cloned().collect();
-    let whitelist: BTreeSet<String> = [
-        "PENDING",
-        "RUNNING",
-        "SUCCEEDED",
-        "CANCELLED",
-        "FAILED",
-    ]
-    .into_iter()
-    .map(String::from)
-    .collect();
+    let shared: BTreeSet<String> = fv_all
+        .iter()
+        .filter(|w| platform.contains(*w))
+        .cloned()
+        .collect();
+    let whitelist: BTreeSet<String> = ["PENDING", "RUNNING", "SUCCEEDED", "CANCELLED", "FAILED"]
+        .into_iter()
+        .map(String::from)
+        .collect();
     assert_eq!(
         shared, whitelist,
         "FV↔平台同词异义集必须恰为白名单五词；出现新增/缺失即词表越界或误并态"
@@ -1818,14 +1817,10 @@ fn fv_and_platform_state_vocabularies_stay_separated() {
     );
 
     // ③ FV 引擎尝试专有态不得泄入平台（TIMEOUT vs TIMED_OUT 是关键区分符）。
-    let attempt_exclusive: BTreeSet<String> = [
-        "TIMEOUT",
-        "RESOURCE_EXHAUSTED",
-        "INTERRUPTED",
-    ]
-    .into_iter()
-    .map(String::from)
-    .collect();
+    let attempt_exclusive: BTreeSet<String> = ["TIMEOUT", "RESOURCE_EXHAUSTED", "INTERRUPTED"]
+        .into_iter()
+        .map(String::from)
+        .collect();
     for w in &attempt_exclusive {
         assert!(
             fv_machines.contains(w),
@@ -1873,7 +1868,10 @@ fn fv_and_platform_state_vocabularies_stay_separated() {
         .join("src");
     let mut formal_files = Vec::new();
     collect_rs(&formal_src, &mut formal_files);
-    assert!(!formal_files.is_empty(), "formal src 扫描为空（路径失效？）");
+    assert!(
+        !formal_files.is_empty(),
+        "formal src 扫描为空（路径失效？）"
+    );
     for (path, text) in &formal_files {
         assert!(
             !text.contains("ExecutionStatus"),
@@ -1887,7 +1885,10 @@ fn fv_and_platform_state_vocabularies_stay_separated() {
         .join("src");
     let mut capability_files = Vec::new();
     collect_rs(&capability_src, &mut capability_files);
-    assert!(!capability_files.is_empty(), "capability src 扫描为空（路径失效？）");
+    assert!(
+        !capability_files.is_empty(),
+        "capability src 扫描为空（路径失效？）"
+    );
     for (path, text) in &capability_files {
         assert!(
             !text.contains("\"PROVED\""),
@@ -1908,7 +1909,8 @@ fn fv_platform_isolation_catches_injected_leak() {
         .copied()
         .map(|s| s.as_str().to_string())
         .collect();
-    let platform_exclusive: BTreeSet<String> = ["TIMED_OUT"].into_iter().map(String::from).collect();
+    let platform_exclusive: BTreeSet<String> =
+        ["TIMED_OUT"].into_iter().map(String::from).collect();
 
     // 基线：真实 FV 机器 states 与平台专有态零交集。
     let clean = fv_machine_states_union();
