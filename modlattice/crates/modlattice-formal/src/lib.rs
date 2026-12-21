@@ -42,3 +42,9 @@ pub mod state_machine;
 
 /// 结果语义引擎：数据驱动读 3 份 `result-mapping-*.yaml`，产出 §5.2 逻辑结论/§9.3 错误码（FVP3-03）。
 pub mod result_semantics;
+
+/// 聚合引擎：数据驱动读 2 份 `aggregation-*.yaml`，§10.3 九场景 + §10.4 确定性（FVP3-04）。
+pub mod aggregation;
+
+/// 契约校验编排 + 审计事件（§10.5 形态）+ 幂等去重口径（FVP3-05）。
+pub mod audit;
