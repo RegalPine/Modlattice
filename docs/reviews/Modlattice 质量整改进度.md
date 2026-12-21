@@ -15,7 +15,7 @@
   不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
   `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
 - **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：GP-E01～18 与 `M8-evidence.md`（A6）；
-  A2～A4 已闭合（见下面三行），B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
+  A2～A5 已闭合（见下面四行），B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
   恢复用例、P0 验收结论）仍未做。
 - **A2 已闭合（2026-12-21）**：Local 宿主的 `GET /executions`、`/executions/{id}/logs`、projects／models／schemas／
   prototypes／generations 列表与详情、approvals 均已接真实读侧端口（不再回 503），非法查询参数改走统一
@@ -31,8 +31,15 @@
   `stats.expected=9`）；取证见 `modlattice/docs/implementation/B12-evidence.md` 追加节。
   **诚实保留**：真跑靠环境开关驱动（默认核心门禁只产 NOT_EXECUTED 口径），且取证一度被本机磁盘写满
   （ENOSPC）卡住，需先清理可再生 `target` 才能复跑。
+- **A5 已闭合（2026-12-21）**：生成工程前端四步（`tsc --noEmit`／`vitest run`／`vite build`／`playwright test`）
+  已经 `LocalWorker` 受控执行，VERIFIED 改为**后端＋前端全维度**判定（缺任一步即不产 VERIFIED／Project Baseline）；
+  旧摘要的权威来源换成平台持久 `GenerationJournal`（JSONL 主记录 ＋ `generation_records` DB 索引），
+  驱动侧 `.render-record.json` 摘要通道退役；真跑已取得四步全 0 ＋ Playwright `stats.expected=9` ＋
+  Journal 26→52 行与三类拒绝现场（取证目录已移到任何 cargo workspace 之外的仓库根 `.verify-taskflow/`）；
+  取证见 `modlattice/docs/implementation/B12-evidence.md` 追加节。**诚实保留**：前端真跑仍靠环境开关驱动，
+  且 Playwright 自提的 `cargo run`／`npm run dev` 属策略外孙进程。
 - **证据文件**：`B01-evidence.md` 与 `B03-evidence.md` 已于 2026-12-21 补建为**汇总索引**
-  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4 追加；
+  （归档既有结论的落点与用例，不新造证据）；`B12-evidence.md` 已于 2026-12-21 建档并随 A2／A3／A4／A5 追加；
   `M8-evidence.md` 仍缺，随 A6 产出。
 
 ### 历史段落（B02 期间事实，保留不回写）

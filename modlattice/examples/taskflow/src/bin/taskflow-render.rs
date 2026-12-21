@@ -1,13 +1,17 @@
-//! 生成工程渲染驱动（B11 §3 真实验证入口）。
+//! 生成工程渲染驱动（B11 §3 真实验证入口，A5 起接平台 Journal）。
 //!
-//! 把 Prototype 模板经**正式生成入口**（`phase4_generation::execute`）渲染到指定
+//! 把 Prototype 模板经**正式生成入口**（`phase4_generation::execute_indexed`）渲染到指定
 //! 目录（实际落在 `<输出目录>/generated-taskflow/`）并打印产物清单，供外部真实执行
-//! `cargo build/test` 与 `npm run typecheck/test` 取证。没有这个入口，验证只能靠
+//! `cargo build/test` 与前端 `tsc/vitest/vite/playwright` 取证。没有这个入口，验证只能靠
 //! 测试里的临时目录（跑完即删），证据不可复现。
 //!
-//! 每次成功渲染都会把结果（含逐文件摘要，GP-E13 口径）落到 `<输出目录>/.render-record.json`。
-//! `--reuse` 读取该记录中的**上次生成摘要**做原地再生成，用于取证「重复生成确定性」
-//! 与「用户编辑冲突」——摘要来源是上一轮生成记录，不是当前磁盘字节。
+//! ## 摘要来源：平台 Journal，不再是驱动侧临时文件
+//!
+//! 每轮成功生成都把逐文件摘要追写进平台 `GenerationJournal` 主记录
+//! （`<输出目录>/.modlattice/generation-journal.jsonl`），并在 SQLite `generation_records`
+//! 留一条指向同一文件的索引。`--reuse` 的旧摘要**只**从该主记录回读——历史上的
+//! `<输出目录>/.render-record.json` 已被退役：驱动侧一个可随手删改的 JSON 既不是平台
+//! 事实，也无法证明「旧摘要来自上一轮生成」而不是来自当前磁盘字节。
 //!
 //! ```text
 //! cargo run -p taskflow --bin taskflow-render -- /tmp/taskflow-generated
@@ -16,11 +20,12 @@
 
 #![allow(clippy::expect_used)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
-use taskflow::e2e::phase4_generation::Phase4Result;
+use taskflow::e2e::phase4_generation::{self, GenerationIndex, JOURNAL_REL, Phase4Result};
 
-const RECORD: &str = ".render-record.json";
+/// 驱动侧索引归属项目的固定名称（幂等键：同名复用既有行，不每轮长出一个孤儿项目）。
+const DRIVER_PROJECT: &str = "taskflow-render 生成索引归属项目";
 
 fn print_files(result: &Phase4Result) -> usize {
     let files = result.generated_files["files"]
@@ -37,21 +42,20 @@ fn print_files(result: &Phase4Result) -> usize {
     files.len()
 }
 
-fn persist(out: &Path, result: &Phase4Result) -> Result<(), Box<dyn std::error::Error>> {
-    let json = serde_json::to_string_pretty(result)?;
-    std::fs::write(out.join(RECORD), json)?;
-    Ok(())
+/// 确保驱动索引挂在一行真实 Project 上（`generation_records.project_id` 受 FK 约束）。
+fn ensure_driver_project(
+    repos: &modlattice_runtime::assembly::RepositorySet,
+) -> Result<modlattice_kernel::ProjectId, Box<dyn std::error::Error>> {
+    phase4_generation::ensure_index_project(repos.projects().as_ref(), DRIVER_PROJECT)
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1);
-    let Some(target) = args.next() else {
+    let Some(target) = std::env::args().nth(1) else {
         eprintln!("用法: taskflow-render <输出目录> [--reuse]");
         return ExitCode::FAILURE;
     };
-    let reuse = args.any(|a| a == "--reuse");
-    let out = PathBuf::from(target);
-    if let Err(err) = run(&out, reuse) {
+    let reuse = std::env::args().skip(2).any(|a| a == "--reuse");
+    if let Err(err) = run(Path::new(&target), reuse) {
         eprintln!("渲染失败: {err}");
         return ExitCode::FAILURE;
     }
@@ -60,32 +64,44 @@ fn main() -> ExitCode {
 
 fn run(out: &Path, reuse: bool) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
+    // 平台持久化句柄：与 E2E 同一套 SQLite 仓储端口，索引与主记录同源。
+    let repos = modlattice_runtime::assembly::RepositorySet::open_local(out)?;
+    let project_id = ensure_driver_project(&repos)?;
+    let generations = repos.generations();
+    let index = GenerationIndex {
+        repository: generations.as_ref(),
+        project_id,
+    };
+
     let result = if reuse {
-        let raw = std::fs::read_to_string(out.join(RECORD))?;
-        let previous: Phase4Result = serde_json::from_str(&raw)?;
-        let result = taskflow::e2e::phase4_generation::regenerate(
+        phase4_generation::regenerate_from_journal(
             out,
             "render-driver",
             "render-reuse",
-            &previous,
-        )?;
-        persist(out, &result)?;
-        println!(
-            "原地再生成 {} 个产物（消费 {} 登记的上次生成摘要）",
-            print_files(&result),
-            out.join(RECORD).display()
-        );
-        return Ok(());
+            Some(&index),
+        )?
     } else {
-        taskflow::e2e::phase4_generation::execute(out, "render-driver", "render-1")?
+        phase4_generation::execute_indexed(out, "render-driver", "render-1", Some(&index))?
     };
 
     let count = print_files(&result);
-    persist(out, &result)?;
     println!(
-        "总计 {count} 个文件 → {}（记录: {}）",
+        "总计 {count} 个文件 → {}（{}）",
         result.output_dir,
-        out.join(RECORD).display()
+        if reuse {
+            "原地再生成"
+        } else {
+            "首轮渲染"
+        }
+    );
+    println!(
+        "Journal 主记录: {}（本轮登记 {} 条 / 累计 {} 条 / 摘要 {} / 回读 {} 路径 / DB 索引 {}）",
+        JOURNAL_REL,
+        result.journal["entries_recorded"],
+        result.journal["entries_total"],
+        result.journal["journal_digest"].as_str().unwrap_or("?"),
+        result.journal["readback_paths"],
+        result.journal["db_indexed"],
     );
     Ok(())
 }

@@ -324,13 +324,39 @@ impl GoldenProjectE2E {
     fn run_phase4(&mut self) -> Result<PhaseResult, Box<dyn std::error::Error>> {
         let project_id = self.run.project_id.clone();
         let execution_id = self.run.execution_id.clone();
-        let result = phase4_generation::execute(&self.data_dir, &project_id, &execution_id)?;
+        // GP-E13 的主记录必须是平台持久事实：JSONL 之外还要有一条指向它的
+        // `generation_records` 索引，而索引受 FK 约束、得挂在真实 Project 行上。
+        let host = self
+            .host
+            .as_ref()
+            .ok_or("核心宿主未装配，Phase 4 无平台仓储可登记生成索引")?;
+        let index_project = phase4_generation::ensure_index_project(
+            host.runtime().projects().as_ref(),
+            &format!("GP-E13 生成索引归属 {project_id}"),
+        )?;
+        let generations = host.runtime().generations();
+        let index = phase4_generation::GenerationIndex {
+            repository: generations.as_ref(),
+            project_id: index_project,
+        };
+        let result = phase4_generation::execute_indexed(
+            &self.data_dir,
+            &project_id,
+            &execution_id,
+            Some(&index),
+        )?;
         self.evidence
             .collect("GP-E11", &project_id, &result.generation_plan)?;
         self.evidence
             .collect("GP-E12", &project_id, &result.execution_record)?;
-        self.evidence
-            .collect("GP-E13", &project_id, &result.generated_files)?;
+        // GP-E13（BASE-04 §13「生成产物」证据）：A5 起旧摘要的权威来源换成平台持久
+        // Journal 主记录，故同一条证据同时携带产物清单与 Journal 落点事实。
+        // 证据 ID 基线保持 18 类不扩容——新增事实并进既有 ID，而不是造新 ID 绕开基线校验。
+        let gp_e13 = serde_json::json!({
+            "artifacts": result.generated_files,
+            "journal": result.journal,
+        });
+        self.evidence.collect("GP-E13", &project_id, &gp_e13)?;
         Ok(PhaseResult {
             phase: "phase4_generation".into(),
             success: true,

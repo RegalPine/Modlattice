@@ -152,6 +152,23 @@
 > 一度因**本机磁盘写满**（`df` 可用 238 MiB、panic `Os { code: 28, StorageFull }`）而 RED（属环境阻塞，
 > 不是假通过：平台将空报告判为 13 条 NOT_EXECUTED），经授权清理可再生 `target` 后已取到
 > **7 passed／EXIT=0 ＋ 双维度 13/13 PASSED**（见 `B12-evidence.md` §A4-7）。
+>
+> **2026-12-21 再追加（计划 §十一 A5）**：生成工程**前端四步已接 `LocalWorker` 受控执行**，且 VERIFIED
+> 改为**全维度判定**（`verified_scope=backend-cargo-and-frontend`，后端 build／test ＋ 前端
+> typecheck／vitest／build／playwright 六类真实退出码全 0，缺任一步即不产 VERIFIED 也不产 Project Baseline）；
+> **旧摘要的权威来源换成平台持久 `GenerationJournal`**（JSONL 主记录 ＋ `generation_records` DB 索引），
+> 驱动侧 `.render-record.json` 摘要通道退役并由结构门禁守住（18 类证据基线未扩容，Journal 事实并入 GP-E13）。
+> 取证为实跑：Journal 侧 26→52 行（26 `CREATED` ＋ 26 `UPDATED`）与三类拒绝现场（外部编辑／删主记录／回填后
+> 仍拦，且**失败轮次不登记**）；前端侧四步全 0 ＋ Playwright `stats.expected=9` ＋ 注入类型错误后
+> `frontend-typecheck` 退 2 拉低全维度判定（见 `B12-evidence.md` 追加节）。
+> **本批新增四条残余（均 OPEN）**：① 前端真跑仍靠环境开关驱动，默认核心门禁只产「不产出结论」；
+> ② **Worker 放行面按首参而非语义**，`npx` 已收窄为四个子命令但子命令参数仍自由，且 Playwright 自提的
+> `cargo run`／`npm run dev` 属策略外**孙进程**，不受 `LocalWorker` 白名单约束；
+> ③ Journal 主记录与产物同处一个数据目录，防的是驱动侧旁路而非已持有仓库写权限的实体；
+> ④ `generation_records` 仅为索引，备份恢复与跨实例回读属 A6。另记两次现场修正：取证目录一度误建在
+> `modlattice/.verify-taskflow/`（cargo workspace 之内），导致生成工程 `cargo` 报「believes it's in a
+> workspace when it's not」与 Playwright `webServer … Exit code: 101`；以及三个门控用例共用同一份磁盘工程
+> 并发跑时被变异注入互相污染——两者都按真实成因修正（移出 workspace ／ 加串行锁＋RAII 清理）而非改判定口径。
 
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；

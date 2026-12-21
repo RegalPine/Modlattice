@@ -250,3 +250,116 @@ real8 本轮事实（均从取证件直读，非引用旧值）：
 - **本批只闭合 B12 实施项 3**：不推进 B12 VERIFIED，不对 §六 最终验收矩阵下结论；无 git remote／未部署
   外部服务，因此不声称 GitHub Actions 运行过，CI 证据仅为同次 `check.sh` 本地日志。
 
+## 追加（2026-12-21，计划 §十一 A5）：前端四步接入 LocalWorker 受控执行 ＋ 旧摘要改由平台 Journal 承载
+
+### 本批结论
+
+出口判据两项均已立住：**VERIFIED 同时覆盖后端 cargo 与前端 typecheck／vitest／build／playwright**
+（`verify_generated_project` 全维度入口，六类真实退出码（后端 build／test ＋ 前端四步）全 0），**旧摘要来源为平台持久 Journal**
+（`<数据目录>/.modlattice/generation-journal.jsonl` 主记录 ＋ SQLite `generation_records` 索引，
+驱动侧 `.render-record.json` 摘要通道退役）。取证目录已按 B11 §1 纪律移到**任何 cargo workspace 之外**
+（仓库根 `.verify-taskflow/`）；现场件：`a5-evidence/{journal-facts.txt,journal-first.log,journal-reuse.log,conflict.log,
+nojournal.log,restore.log,frontend-steps.json,frontend-mutant.json,frontend-full.json,frontend-full-baseline.json,
+frontend-playwright-report.json,all-in-one-real.log,probe-summary.log}`。
+
+### A5-1 落点（逐文件）
+
+| 文件 | 改动 | 承担的事实 |
+|---|---|---|
+| `src/e2e/phase4_generation.rs` | 生成结果逐文件摘要追写平台 `GenerationJournal`（JSONL 主记录）＋ `generation_records` DB 索引；`regenerate_from_journal` 的旧摘要**只**从主记录回读 | 摘要来源可持久、可回读、可复核；不再是驱动侧一个可随手删改的 JSON |
+| 同上（tests 模块） | 双向变异反证 2 例 ＋ 结构门禁 `phase4_driver_side_render_record_is_fully_retired` | 证明判定读的是主记录而非磁盘字节，且旧通道无残留 |
+| `src/e2e/phase5_verification.rs` | `FRONTEND_STEPS` 四步经 `LocalWorker` 受控执行；`frontend_prerequisites` 点名缺项；`install_frontend_dependencies` 把 `npm install` 也纳入受控；`verify_generated_project` 全维度入口 | VERIFIED 的依据是真实退出码，缺前置时诚实拒绝而不是降级放行 |
+| `src/bin/taskflow-render.rs` | 打印 Journal 落点与本轮／累计登记数、DB 索引状态 | 外部取证有可复现入口，不靠测试内临时目录 |
+| `src/e2e/mod.rs` | GP-E13 证据体改为 `{artifacts, journal}` | 产物清单与摘要主记录落在同一条既有证据 ID 上，**18 类基线不扩容** |
+| `tests/phase5_frontend_dimension.rs`（新建） | 3 例 hermetic 生成链前置 ＋ 3 例环境门控真跑 | 「平台该产出的」与「环境该具备的」分面；真跑层逐步留退出码 |
+
+### A5-2 Journal 侧逐条真跑事实（目录 `.verify-taskflow/a5-j2`，21:26）
+
+| 步骤 | 真实退出码 | 观测事实 |
+|---|---|---|
+| A) 首轮渲染 | **0** | 26 产物；本轮登记 26／累计 26／journal_digest `54212d9923f771bd…`／回读 26 路径／`db_indexed=true` |
+| B) `--reuse` | **0** | 累计 **52** 行，`result` 分类 = 26 `CREATED` ＋ 26 `UPDATED`；两个 `operation_id` 各 26 行；两轮 `README.md` 摘要同为 `0f9c81e20b6e…`（与 B11-evidence gen9／gen10 记的 README 摘要一致 ⇒ 模板未漂移） |
+| B) DB 索引回读 | **0** | `sqlite3 repo.db` → 2 行 `generation_records`：同一 `project_id`、`success=1`、`journal_ref=.modlattice/generation-journal.jsonl`、`written_paths` 各 26 项（含 `README.md`） |
+| C) 产物被外部编辑后 `--reuse` | **1** | `ArtifactWriter: 旧摘要与磁盘现状不符，疑似被外部编辑，保留现场`；用户字节存活；**Journal 仍 52 行 ⇒ 失败轮次不登记** |
+| D) 删掉主记录后 `--reuse` | **1** | `平台 Journal 不存在：…/a5-j2/.modlattice/generation-journal.jsonl`；产物目录与 DB 未被删（无静默回退到磁盘摘要） |
+| E) 主记录回填后 `--reuse` | **1** | 同一份磁盘现状下仍拦住被改过的 `README.md` ⇒ 判定读的是主记录，不是磁盘 |
+
+### A5-3 前端维度逐条真跑事实（目录 `.verify-taskflow/a5-frontend`，node v24.13.0／npm 11.6.2）
+
+清跑 `EXEC-A5-REAL`（`frontend-steps.json`，`all_succeeded=true`，`ui_report_present=true`）：
+
+| 步骤 | 命令 | 真实退出码 | 耗时 | stdout 摘要 |
+|---|---|---|---|---|
+| frontend-typecheck | `npx tsc --noEmit` | **0** | 1022 ms | `e3b0c44298fc1c14…`（0 B，成功即空输出） |
+| frontend-unit | `npx vitest run` | **0** | 1140 ms | `9c5b429440b43c97…`（390 B） |
+| frontend-build | `npx vite build` | **0** | 561 ms | `a8a784629923f854…`（328 B） |
+| frontend-e2e | `npx playwright test --reporter=json` | **0** | 6897 ms | `8a59b9e9da9b74c0…`（1052 B）；Playwright 1.49.1 报告 `stats={expected:9, skipped:0, unexpected:0, flaky:0}`／6364 ms |
+
+上表逐字段直读最后一轮（21:32，`--test-threads=1`，`all-in-one-real.log`）的 `frontend-steps.json`；此前
+三轮（21:27 三个用例各自 `--exact` 单跑、见 `probe-summary.log`；21:28 单例复跑取回写报告；
+21:31 默认并发）**均 `all_succeeded=true`**。退出码四轮稳定，但 **stdout 摘要会变**——
+vitest／Playwright 把耗时打进了输出，因此可复核的是退出码与用例条数，不是文本摘要常量。
+
+全维度入口 `EXEC-A5-FULL`（`frontend-full.json` ＋ `frontend-full-baseline.json`）：
+`status=VERIFIED`、`verified_scope=backend-cargo-and-frontend`、`build_exit_code=0`、`test_exit_code=0`、
+`elapsed_ms=10046`；Project Baseline 候选自报 `kind=project-baseline-candidate`、
+`frozen_only_after_verified=true`，内容含 `verified_scope`、`build_test_results_digest`
+（`build_stdout e3b0c442…`／`build_stderr 19eafe80…`／`test_stdout 39f71689…`）＋
+`frontend_stdout_digests` 四条逐步摘要（`e3b0c442…／ab8ddc0a…／47cb2fbb…／cd47cbe3…`）。后端单维度入口
+`verify_project` 仍保留，但报告自标 `verified_scope=backend-cargo-only`，避免把半维度读成全维度。
+
+### A5-4 变异反证（证明判定读运行结果而非文件存在）
+
+- **前端维度**：向 `frontend/src/a5_mutation_probe.ts` 注入 `export const broken: number = "not a number";`
+  → `EXEC-A5-MUTANT` 的 `frontend-typecheck` 真实退出码 **2**（1020 ms／stdout 96 B，摘要 `a674f800b913678a…`），
+  `all_succeeded` 由 `true` 翻为 **false**，而另外三步仍为 0（判定按步骤而非一刀切）；注入文件由
+  `InjectedProbe` 在离开作用域时删除并断言不残留。
+- **Journal 侧双向反证**（`phase4_generation` 单测）：方向一改磁盘＋Journal 不动 → 拦；方向二把主记录那行
+  追认成磁盘现状 → 同一份磁盘字节下判定翻转 → 证伪「旧摘要取自磁盘」。
+  此处有一次**认知修正**：首版单向用例（只篡改／删除主记录）竟然 regenerate 成功——回 `modlattice-generation`
+  `writer/mod.rs` 查明 `SafeUpdate` 在「渲染结果与磁盘现状相同」时直接返回 `Unchanged`、**根本不看旧摘要**，
+  这是设计而非漏检；任何「篡改旧摘要」类反证都必须先造出真实内容变化。
+- **结构门禁**：`phase4_driver_side_render_record_is_fully_retired` 扫 bin／mod／incremental 的**非注释行**，
+  确保 `.render-record.json` 没有第二条读写通道（注释点名退役文件是防人退回去，不算通道）。
+
+### A5-5 门禁复跑
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/check.sh` | **CHECK_EXIT=0**：六步全绿（fmt／clippy／test／check／doc／deps ＋ fixtures／xref），159 套件 `test result: ok`，**2177 passed / 0 failed / 1 ignored**，`execution_id=EXEC-5cbfd3a-12899-134050`（本批连跑两次均绿，第二次在文档追写之后） |
+| `python3 ../poc/scripts/xref-check.py` | XREF_EXIT=0：四向交叉引用可解析（仅 ADR-023／024 的 `commit_id` 待回填提示） |
+| `cargo test -p taskflow --lib` | **102 passed / 0 failed** |
+| `cargo test -p taskflow --test phase5_frontend_dimension`（**不开**开关） | **6 passed**（3 例 hermetic ＋ 3 例门控 early-return 打印「不产出结论」，0.43 s）：**默认核心门禁不产出前端通过结论** |
+| 同文件＋`MODLATTICE_TASKFLOW_REAL_FRONTEND=1 --test-threads=1` | **6 passed / 29.85 s / EXIT=0**（`all-in-one-real.log`）：四步与全维度真跑全绿 |
+| `cargo test -p taskflow --test e2e_golden_project` | **9 passed / 0 failed** |
+| `cargo test -p taskflow --test functional_tests_gt` | **7 passed / 0 failed** |
+| `cargo clippy -p taskflow --all-targets --all-features -- -D warnings` | **CLIPPY_EXIT=0** |
+
+### A5-6 本批过程中的三次 RED（成因与处置，均未删校验）
+
+| RED | 现象 | 根因 | 定性 |
+|---|---|---|---|
+| 新增 `collect("GP-E13-journal", …)` 后 `e2e_golden_project` 3 例失败 | phase5 变 `NOT_EXECUTED`、`evidence_count 13≠10`、GP-E17 缺失 | `evidence.rs::collect()` 白名单只接受 `GP-E01…GP-E18`，新 ID 被判非法 → `?` 上抛 → phase4 FAILED 短路下游 | **基线校验按设计咬人**：不把证据 ID 扩容（BASE-04 §13 是规范基线），改为把 Journal 事实并进既有 GP-E13 |
+| 前端真跑首轮两用例失败 | `frontend-e2e` 退 1（820 ms）、全维度入口 `build 退出码 101` | 取证目录当时放在 `modlattice/.verify-taskflow/`（**在 workspace 之内**），生成工程 `cargo` 报 `current package believes it's in a workspace when it's not`，Playwright 侧表现为 `Process from config.webServer was not able to start. Exit code: 101` | **取证方法错误**（B11 §1 早已记录该纪律）：整体移到仓库根 `.verify-taskflow/` 后复跑取到全绿，未改任何判定口径 |
+| 三个门控用例并发跑时假红 | `frontend-typecheck` 真实退出码 2 出现在**非变异**用例里 | 用例共用同一份磁盘工程，变异注入与并发用例互相污染（默认 `--test-threads`） | **测试设计缺陷**：加 `REAL_RUN_LOCK` 串行 ＋ `InjectedProbe` RAII 清理；`--test-threads=1` 与默认并发各复跑一次均 **6 passed** |
+
+## A5 诚实边界
+
+- **默认核心门禁不做前端真跑**：不开 `MODLATTICE_TASKFLOW_REAL_FRONTEND=1` 时门控用例只打印「不产出结论」，
+  「四步全 0」只在带开关的 `all-in-one-real.log` 与取证件里成立。
+- **放行面按首参而非语义**：`CommandPolicy` 只校验首参是否在 `AllowedProgram` 子命令表内，故 `npx` 被收窄为
+  `tsc／vitest／vite／playwright` 四个子命令，但每个子命令的**参数**仍自由（禁 shell 元字符，cwd 收敛在受控根内）。
+- **Playwright 的 webServer 不受策略**：`cargo run`／`npm run dev` 由 Playwright 自己拉起，属受控 `npx` 的**孙进程**，
+  不经 `LocalWorker` 白名单；本轮取证结束时 `lsof` 确认端口 3000／5173 无残留监听，故 UI 事实读的是本轮构建产物，
+  但 `reuseExistingServer: true` 意味着他人复跑时残留服务会影响结果。
+- **防的是旁路而非仓库级攻击**：主记录与产物同处一个数据目录、同一权限域——能写 Journal 就等于持有覆盖授权，
+  因此该设计的价值在于把摘要来源收进平台持久层（可回读、可入库索引），而不是抵御已持有仓库写权限的实体。
+- **DB 只是索引**：`generation_records.journal_ref` 指向同一 JSONL，`written_paths` 是路径清单而非第二份摘要；
+  备份恢复（`VACUUM INTO`）与跨实例回读属 A6，本批未证。
+- **依赖安装属环境前置**：`npm install` 已纳入受控执行但不参与 VERIFIED 判定，其结果是网络与 `package-lock.json`
+  的产物；他人复跑需自备 Node 工具链，且本机 Node 24 非 22 仍使 `environment-check.py` 的 Node 项判 BLOCKED。
+- **取证产物不入库**：`.verify-taskflow/` 由根 `.gitignore` 排除（本批曾误建在 `modlattice/.verify-taskflow/`，
+  该路径不在忽略列表内，已整体移出并清空）。
+- **本批只闭合 A5 出口判据**：不推进 B12 VERIFIED；GP-E01～18 全量证据与 `M8-evidence.md` 属 A6，
+  Prototype Registry 检索接线属 A7。
+

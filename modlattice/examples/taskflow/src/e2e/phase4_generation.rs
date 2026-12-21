@@ -9,18 +9,38 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use modlattice_generation::{
-    GenerationEngine, GenerationOutput, GenerationPlanner, GenerationRequest, InputSelector,
-    MappingRule, MiniJinjaEngine, OverwritePolicy, PrototypeMapping, RootedFs, TargetType,
-    TemplateEngine, WriteGrant,
+    GenerationEngine, GenerationJournal, GenerationOutput, GenerationPlanner, GenerationRequest,
+    InputSelector, JournalEntry as GenerationJournalEntry, JournalResult, MappingRule,
+    MiniJinjaEngine, OverwritePolicy, PrototypeMapping, RootedFs, TargetType, TemplateEngine,
+    WriteGrant,
 };
-use modlattice_kernel::{EntityId, Timestamp};
+use modlattice_kernel::{ContentDigest, EntityId, ProjectId, Timestamp};
+use modlattice_repository::{GenerationRecord, GenerationRepository};
 use serde::{Deserialize, Serialize};
+
+/// GP-E13 主记录相对数据目录的落点（平台 `GenerationJournal` 的追加式 JSONL）。
+///
+/// 它是「上一轮生成摘要」的**唯一权威来源**：再生成只能从这里取旧摘要，既不取当前
+/// 磁盘字节（会让外部编辑识别变成空转），也不取驱动侧临时文件（§十一 A5 退役口径）。
+pub const JOURNAL_REL: &str = ".modlattice/generation-journal.jsonl";
+
+/// 平台持久化索引句柄（B06 §10 分工：JSONL 是主记录，`generation_records` 仅是可回读索引）。
+///
+/// `project_id` 受 FK 约束，必须是库里真实存在的 Project——索引不能指向虚构归属。
+pub struct GenerationIndex<'a> {
+    /// `generation_records` 端口（宿主注入的 SQLite 实现）。
+    pub repository: &'a dyn GenerationRepository,
+    /// 索引归属的真实 Project 身份。
+    pub project_id: ProjectId,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Phase4Result {
     pub generation_plan: serde_json::Value,
     pub execution_record: serde_json::Value,
     pub generated_files: serde_json::Value,
+    /// Journal 主记录事实：落点、本轮登记数、文件字节摘要、DB 索引状态与回读条数。
+    pub journal: serde_json::Value,
     pub output_dir: String,
 }
 
@@ -176,50 +196,133 @@ pub fn execute(
     project_id: &str,
     execution_id: &str,
 ) -> Result<Phase4Result, Box<dyn std::error::Error>> {
-    generate(data_dir, project_id, execution_id, &BTreeMap::new())
+    execute_indexed(data_dir, project_id, execution_id, None)
 }
 
-/// 原地再生成（增量演进入口）：用上一次 GP-E13 登记的产物摘要作为 `trusted_digest`。
-///
-/// 摘要必须来自**上一轮生成记录**，不能取当前磁盘字节：后者会让 `ArtifactWriter`
-/// 的外部编辑检测变成空转。用户改过的产物会报冲突并保留现场，本函数随之返回错误。
-///
-/// # Errors
-///
-/// 渲染或写盘失败（含目标被外部编辑）时返回错误，已写入的产物不回滚。
-pub fn regenerate(
+/// 带平台 DB 索引的生成入口：`Some` 时把本轮事实登记进 `generation_records`，
+/// 其 `journal_ref` 指回同一份 JSONL 主记录（索引与主记录同源，不各写一套）。
+pub fn execute_indexed(
     data_dir: &Path,
     project_id: &str,
     execution_id: &str,
-    previous: &Phase4Result,
+    index: Option<&GenerationIndex<'_>>,
 ) -> Result<Phase4Result, Box<dyn std::error::Error>> {
-    let trusted = previous_digests(previous)?;
-    generate(data_dir, project_id, execution_id, &trusted)
+    generate(data_dir, project_id, execution_id, &BTreeMap::new(), index)
 }
 
-/// 从上一轮生成结果抽出 `路径 → 内容摘要`（GP-E13 清单口径）。
-fn previous_digests(
-    previous: &Phase4Result,
+/// 原地再生成（增量演进入口）：旧摘要**只**取自平台 Journal 主记录。
+///
+/// 摘要来源换成 Journal 是为了让「上一轮生成事实」由平台持久化承载，而不是驱动侧
+/// 一个可随手删改的临时文件。Journal 缺失或没有可信任行时直接失败：回落去读磁盘
+/// 字节等于让 `ArtifactWriter` 的外部编辑检测变成空转。
+///
+/// # Errors
+///
+/// Journal 缺失／坏行、渲染或写盘失败（含目标被外部编辑）时返回错误，已写入的产物不回滚。
+pub fn regenerate_from_journal(
+    data_dir: &Path,
+    project_id: &str,
+    execution_id: &str,
+    index: Option<&GenerationIndex<'_>>,
+) -> Result<Phase4Result, Box<dyn std::error::Error>> {
+    let trusted = journal_digests(data_dir)?;
+    if trusted.is_empty() {
+        return Err(format!(
+            "平台 Journal 没有可信任的上一轮摘要（{JOURNAL_REL} 缺失或只含未提交行），\
+             拒绝以磁盘字节冒充旧摘要"
+        )
+        .into());
+    }
+    generate(data_dir, project_id, execution_id, &trusted, index)
+}
+
+/// 从 Journal 主记录回读 `路径 → 上次生成摘要`（追加式序列，同一路径取最后一条）。
+///
+/// 只信任真实提交的结果（`Created`／`Updated`）：`Skipped` 表示写盘被短路、该行不代表
+/// 新事实，`Failed` 表示未提交，两者都不得充当旧摘要。坏行一律 fail-closed——半读半跳
+/// 会让被污染的行悄悄决定覆盖授权。
+pub fn journal_digests(
+    data_dir: &Path,
 ) -> Result<BTreeMap<String, String>, Box<dyn std::error::Error>> {
-    let files = previous.generated_files["files"]
-        .as_array()
-        .ok_or("上一轮生成结果缺少 files 数组，无法构造可信旧摘要")?;
-    let mut trusted = BTreeMap::new();
-    for entry in files {
-        let path = entry["path"]
-            .as_str()
-            .ok_or("生成产物记录缺少 path 字段")?
-            .to_string();
-        let digest = entry["content_hash"]
-            .as_str()
-            .ok_or_else(|| format!("产物 {path} 缺少 content_hash"))?
-            .to_string();
-        trusted.insert(path, digest);
+    Ok(trusted_digests_of(&journal_entries(data_dir)?))
+}
+
+/// 从已读回的条目抽出可信摘要（与 [`journal_digests`] 同一口径，避免两处过滤漂移）。
+fn trusted_digests_of(entries: &[GenerationJournalEntry]) -> BTreeMap<String, String> {
+    entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.result,
+                JournalResult::Created | JournalResult::Updated
+            )
+        })
+        .map(|entry| (entry.path.clone(), entry.content_hash.clone()))
+        .collect()
+}
+
+/// 逐行读回 Journal 主记录（含 `Skipped`／`Failed`），供证据核对与摘要抽取共用。
+fn journal_entries(
+    data_dir: &Path,
+) -> Result<Vec<GenerationJournalEntry>, Box<dyn std::error::Error>> {
+    let fs = RootedFs::open(data_dir)?;
+    let raw = fs
+        .read(Path::new(JOURNAL_REL))
+        .map_err(|error| format!("平台 Journal 读取失败：{error}"))?
+        .ok_or_else(|| {
+            format!(
+                "平台 Journal 不存在：{}",
+                data_dir.join(JOURNAL_REL).display()
+            )
+        })?;
+    let text =
+        String::from_utf8(raw).map_err(|error| format!("平台 Journal 不是合法 UTF-8：{error}"))?;
+    let mut entries = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let entry: GenerationJournalEntry = serde_json::from_str(line).map_err(|error| {
+            format!(
+                "平台 Journal 第 {} 行不可解析（完整性受损，拒绝半读）：{error}",
+                index + 1
+            )
+        })?;
+        entries.push(entry);
     }
-    if trusted.len() != files.len() {
-        return Err("生成产物清单存在重复路径，摘要来源不可信".into());
+    Ok(entries)
+}
+
+/// 为 `generation_records` 索引确保一条真实 Project 行（按名称幂等）。
+///
+/// `generation_records.project_id` 受 FK 约束，而示例侧的项目标识是一个展示用字符串：
+/// 与其把索引做成指向不存在 Project 的悬空行，不如先落一行真 Project 再登记。
+/// 同名复用既有行，避免每轮取证长出一个孤儿项目。
+pub fn ensure_index_project(
+    projects: &dyn modlattice_repository::ProjectRepository,
+    name: &str,
+) -> Result<ProjectId, Box<dyn std::error::Error>> {
+    if let Some(existing) = projects
+        .list_all()?
+        .into_iter()
+        .find(|record| record.name == name)
+    {
+        return Ok(existing.project_id);
     }
-    Ok(trusted)
+    let now = Timestamp::now_utc();
+    let inserted = projects.insert(&modlattice_repository::ProjectRecord {
+        project_id: ProjectId::generate(),
+        name: name.to_string(),
+        description: "GP-E13 generation_records 索引归属（示例侧）".into(),
+        lifecycle_status: modlattice_repository::ProjectLifecycleStatusRecord::Active,
+        primary_model_id: None,
+        active_baseline_id: None,
+        workspace_id: None,
+        created_at: now,
+        updated_at: now,
+    })?;
+    Ok(inserted.project_id)
 }
 
 fn generate(
@@ -227,6 +330,7 @@ fn generate(
     project_id: &str,
     execution_id: &str,
     trusted_digests: &BTreeMap<String, String>,
+    index: Option<&GenerationIndex<'_>>,
 ) -> Result<Phase4Result, Box<dyn std::error::Error>> {
     let output_dir = data_dir.join("generated-taskflow");
     // 根目录本身是 IO 前置，不属于被生成产物：先建根，再由 RootedFs 约束内部写入。
@@ -330,6 +434,71 @@ fn generate(
         })
         .collect();
 
+    // 失败轮次绝不登记 Journal：未提交的事实一旦进入主记录，下一轮就会拿它当旧摘要放行覆盖。
+    if !result.success {
+        return Err(format!("正式生成入口报告失败：{:?}", result.errors).into());
+    }
+
+    // GP-E13 主记录（§十一 A5）：本轮真实落盘摘要交给平台 `GenerationJournal`。
+    let mut journal = GenerationJournal::new();
+    for written in &result.written_files {
+        journal.record(GenerationJournalEntry {
+            operation_id: request.request_id.clone(),
+            path: written.path.clone(),
+            content_hash: written.content_hash.clone(),
+            // 带旧摘要的目标是「更新」，其余是本轮新建：口径与 WriteGrant 一致。
+            result: if trusted_digests.contains_key(&written.path) {
+                JournalResult::Updated
+            } else {
+                JournalResult::Created
+            },
+        });
+    }
+    // `skipped_files` 不登记：内容未变时写盘被短路，其摘要由更早的一行继续有效，
+    // 追写重复行只会让主记录长出没有事实增量的条目。
+    let journal_root = RootedFs::open(data_dir)?;
+    let recorded = journal
+        .flush_to(&journal_root, Path::new(JOURNAL_REL))
+        .map_err(|error| format!("Generation Journal 落盘失败：{}", error.message))?;
+    if !journal.all_flushed() {
+        return Err("Generation Journal 未全部落盘，不得宣称 GP-E13 已持久化".into());
+    }
+    // 回读自检：主记录必须真能从平台侧读回并给出摘要，而不是写完就宣称成功。
+    let journal_bytes = journal_root
+        .read(Path::new(JOURNAL_REL))
+        .map_err(|error| format!("Generation Journal 回读失败：{error}"))?
+        .ok_or("Generation Journal 回读为空")?;
+    let entries = journal_entries(data_dir)?;
+    let readback = trusted_digests_of(&entries);
+    if readback.is_empty() {
+        return Err(format!("Generation Journal 回读不到任何可信摘要：{JOURNAL_REL}").into());
+    }
+
+    // DB 侧仅是指向同一主记录的索引（B06 §10）：没拿到宿主端口时如实记 false，
+    // 绝不把「本地有 JSONL」冒充成「平台已登记」。
+    let mut indexed = false;
+    if let Some(handle) = index {
+        handle
+            .repository
+            .save_record(&GenerationRecord {
+                request_id: request.request_id.clone(),
+                project_id: handle.project_id,
+                plan_hash: plan.plan_hash.clone(),
+                success: result.success,
+                written_paths: result
+                    .written_files
+                    .iter()
+                    .map(|written| written.path.clone())
+                    .collect(),
+                skipped_paths: result.skipped_files.clone(),
+                errors: result.errors.clone(),
+                journal_ref: Some(JOURNAL_REL.to_string()),
+                recorded_at: Timestamp::now_utc(),
+            })
+            .map_err(|error| format!("generation_records DB 索引写入失败：{error}"))?;
+        indexed = true;
+    }
+
     // Generation Plan (GP-E11)
     let generation_plan = serde_json::json!({
         "plan_id": plan.plan_hash,
@@ -351,6 +520,7 @@ fn generate(
         "errors": result.errors,
         "output_dir": output_dir.to_string_lossy(),
         "deterministic": result.success,
+        "journal_ref": JOURNAL_REL,
         "timestamp": Timestamp::now_utc().to_string(),
     });
 
@@ -361,14 +531,23 @@ fn generate(
         "total_files": generated.len(),
     });
 
-    if !result.success {
-        return Err(format!("正式生成入口报告失败：{:?}", result.errors).into());
-    }
+    // Journal 主记录事实：落点、本轮登记数、字节摘要、回读条数与 DB 索引状态。
+    let journal_evidence = serde_json::json!({
+        "ref": JOURNAL_REL,
+        "request_id": request.request_id,
+        "entries_recorded": recorded,
+        "entries_total": entries.len(),
+        "journal_bytes": journal_bytes.len(),
+        "journal_digest": ContentDigest::of_bytes(&journal_bytes).to_hex(),
+        "readback_paths": readback.len(),
+        "db_indexed": indexed,
+    });
 
     Ok(Phase4Result {
         generation_plan,
         execution_record,
         generated_files,
+        journal: journal_evidence,
         output_dir: output_dir.to_string_lossy().to_string(),
     })
 }
@@ -378,6 +557,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+    use modlattice_repository::{ProjectLifecycleStatusRecord, ProjectRecord};
 
     #[test]
     fn phase4_generates_files_via_official_entry() {
@@ -524,7 +704,7 @@ mod tests {
         );
     }
 
-    /// 原地再生成：携带上一轮摘要后必须能写完所有产物，且字节集合与首轮一致。
+    /// 原地再生成：旧摘要取自平台 Journal，写完后产物字节集合与首轮一致。
     ///
     /// 这一条把历史缺陷（复用输出目录重渲染被 `ArtifactWriter` 以「旧摘要与磁盘
     /// 现状不符」拦下）从「诚实边界」变成正向证据。
@@ -532,7 +712,7 @@ mod tests {
     fn phase4_regeneration_completes_in_place_and_is_deterministic() {
         let dir = tempfile::tempdir().unwrap();
         let first = execute(dir.path(), "p1", "e1").unwrap();
-        let second = regenerate(dir.path(), "p1", "e2", &first).unwrap();
+        let second = regenerate_from_journal(dir.path(), "p1", "e2", None).unwrap();
 
         let digest_map = |r: &Phase4Result| -> BTreeMap<String, String> {
             r.generated_files["files"]
@@ -563,13 +743,13 @@ mod tests {
     #[test]
     fn phase4_regeneration_reports_external_edit_and_preserves_it() {
         let dir = tempfile::tempdir().unwrap();
-        let first = execute(dir.path(), "p1", "e1").unwrap();
+        execute(dir.path(), "p1", "e1").unwrap();
         let readme = dir.path().join("generated-taskflow").join("README.md");
         let user_bytes = b"# user edited readme, must survive\n";
         std::fs::write(&readme, user_bytes).unwrap();
 
-        let err =
-            regenerate(dir.path(), "p1", "e2", &first).expect_err("被外部编辑的产物必须拦下来");
+        let err = regenerate_from_journal(dir.path(), "p1", "e2", None)
+            .expect_err("被外部编辑的产物必须拦下来");
         assert!(
             err.to_string().contains("旧摘要"),
             "失败原因必须说明旧摘要不符，实际: {err}"
@@ -579,5 +759,297 @@ mod tests {
             user_bytes,
             "冲突时必须保留用户现场"
         );
+    }
+
+    /// A5 正向：每份真实落盘产物都要在 Journal 里有一条可回读摘要，且摘要等于磁盘字节。
+    #[test]
+    fn phase4_journal_records_every_committed_artifact_with_disk_matching_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = execute(dir.path(), "p1", "e1").unwrap();
+        assert_eq!(first.journal["ref"], JOURNAL_REL);
+        assert_eq!(
+            first.journal["entries_recorded"].as_u64().unwrap() as usize,
+            TEMPLATES.len(),
+            "本轮每条落盘产物都要登记，不得静默少行"
+        );
+        // 未注入宿主端口时如实记 false：不得把「本地有 JSONL」冒充成「平台已登记」。
+        assert_eq!(first.journal["db_indexed"], serde_json::json!(false));
+
+        let digests = journal_digests(dir.path()).unwrap();
+        assert_eq!(digests.len(), TEMPLATES.len());
+        for (path, digest) in &digests {
+            let bytes = std::fs::read(Path::new(&first.output_dir).join(path)).unwrap();
+            assert_eq!(
+                *digest,
+                ContentDigest::of_bytes(&bytes).to_hex(),
+                "{path} 的 Journal 摘要与磁盘现状不符"
+            );
+        }
+    }
+
+    /// A5 正向：Journal 是追加式主记录——第二轮只追写新行，且旧摘要真被消费（行记 Updated）。
+    #[test]
+    fn phase4_journal_is_append_only_across_rounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = execute(dir.path(), "p1", "e1").unwrap();
+        let second = regenerate_from_journal(dir.path(), "p1", "e2", None).unwrap();
+
+        assert_eq!(
+            second.journal["entries_total"].as_u64().unwrap() as usize,
+            TEMPLATES.len() * 2,
+            "第二轮应追写同样条数，而不是覆写或清空主记录"
+        );
+        assert!(
+            second.journal["journal_bytes"].as_u64().unwrap()
+                > first.journal["journal_bytes"].as_u64().unwrap(),
+            "追加式主记录只能增长"
+        );
+        // 两轮属于不同生成请求：主记录得能区分是谁写的。
+        assert_ne!(
+            first.journal["request_id"].as_str().unwrap(),
+            second.journal["request_id"].as_str().unwrap()
+        );
+    }
+
+    /// A5 诚实边界：产物还在磁盘上但 Journal 没了，也必须拒绝再生成。
+    ///
+    /// 旧口径会从驱动侧记录或磁盘字节重建摘要，等于让外部编辑检测变成空转；
+    /// 现在摘要来源失去就是失去，绝不伪造。
+    #[test]
+    fn phase4_refuses_regeneration_without_journal_even_when_products_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        execute(dir.path(), "p1", "e1").unwrap();
+        std::fs::remove_file(dir.path().join(JOURNAL_REL)).unwrap();
+
+        let err = regenerate_from_journal(dir.path(), "p1", "e2", None).unwrap_err();
+        assert!(
+            err.to_string().contains("Journal"),
+            "拒绝理由要点名摘要来源：{err}"
+        );
+        // 拒绝的是摘要来源缺失，不是把生成工程删掉。
+        assert!(dir.path().join("generated-taskflow/Cargo.toml").exists());
+    }
+
+    /// A5 反污染：未提交行不得当旧摘要，坏行不得半读半跳。
+    #[test]
+    fn phase4_journal_ignores_uncommitted_rows_and_rejects_corrupt_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = execute(dir.path(), "p1", "e1").unwrap();
+        let journal = dir.path().join(JOURNAL_REL);
+        let committed = journal_digests(dir.path()).unwrap()["README.md"].clone();
+        assert_eq!(
+            committed,
+            first.generated_files["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["path"] == "README.md")
+                .unwrap()["content_hash"]
+                .as_str()
+                .unwrap()
+        );
+
+        // 伪造一条「未提交」行声称 README 换了内容：不得被信任。
+        let mut raw = std::fs::read_to_string(&journal).unwrap();
+        raw.push_str(
+            "{\"operation_id\":\"op-forged\",\"path\":\"README.md\",\
+             \"content_hash\":\"deadbeef\",\"result\":\"FAILED\"}\n",
+        );
+        std::fs::write(&journal, &raw).unwrap();
+        assert_eq!(journal_digests(dir.path()).unwrap()["README.md"], committed);
+
+        // 中部坏行：完整性受损时 fail-closed，不能跳过坏行继续拿剩下的当事实。
+        raw.push_str("{这不是合法的 JSON 行\n");
+        std::fs::write(&journal, &raw).unwrap();
+        let err = journal_digests(dir.path()).unwrap_err();
+        assert!(
+            err.to_string().contains("不可解析"),
+            "应报 Journal 完整性失败：{err}"
+        );
+    }
+
+    /// A5 平台接线：`generation_records` 索引与 Journal 主记录同源（真库往返回读）。
+    #[test]
+    fn phase4_registers_generation_record_pointing_at_the_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = modlattice_runtime::assembly::RepositorySet::open_local(dir.path()).unwrap();
+        let project = ProjectId::generate();
+        let now = Timestamp::now_utc();
+        repos
+            .projects()
+            .insert(&ProjectRecord {
+                project_id: project,
+                name: "A5 生成索引归属项目".into(),
+                description: "generation_records 索引的 FK 前置".into(),
+                lifecycle_status: ProjectLifecycleStatusRecord::Active,
+                primary_model_id: None,
+                active_baseline_id: None,
+                workspace_id: None,
+                created_at: now,
+                updated_at: now,
+            })
+            .unwrap();
+        let generations = repos.generations();
+        let index = GenerationIndex {
+            repository: generations.as_ref(),
+            project_id: project,
+        };
+
+        let first = execute_indexed(dir.path(), "p1", "e1", Some(&index)).unwrap();
+        assert_eq!(first.journal["db_indexed"], serde_json::json!(true));
+
+        let request_id = first.journal["request_id"].as_str().unwrap();
+        let record = repos
+            .generations()
+            .latest_record_for_request(request_id)
+            .unwrap()
+            .expect("索引必须可回读");
+        assert_eq!(record.project_id, project);
+        assert!(record.success);
+        assert_eq!(record.journal_ref.as_deref(), Some(JOURNAL_REL));
+        assert_eq!(record.written_paths.len(), TEMPLATES.len());
+
+        // 索引指向的主记录必须真能读出同一集合：两层不是各写一套事实。
+        let digests = journal_digests(dir.path()).unwrap();
+        for path in &record.written_paths {
+            assert!(digests.contains_key(path), "{path} 在索引里但主记录读不到");
+        }
+    }
+
+    /// 把主记录内某路径的已提交摘要改写成给定值（保留其余行原样）。
+    ///
+    /// 只用于变异用例模拟主记录被篡改／被追认，生产代码从不这样写 Journal。
+    fn rewrite_journal_digest(data_dir: &Path, path: &str, replacement: &str) -> String {
+        let journal = data_dir.join(JOURNAL_REL);
+        let original = journal_digests(data_dir).unwrap()[path].clone();
+        let raw = std::fs::read_to_string(&journal).unwrap();
+        let rewritten: Vec<String> = raw
+            .lines()
+            .map(|line| {
+                if line.contains(&format!("\"{path}\"")) && line.contains(&original) {
+                    line.replace(&original, replacement)
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect();
+        assert!(
+            rewritten.iter().any(|line| line.contains(replacement)),
+            "{path} 的摘要改写未生效，用例没有建立前置"
+        );
+        std::fs::write(&journal, format!("{}\n", rewritten.join("\n"))).unwrap();
+        original
+    }
+
+    /// A5 变异反证（双向）：授权判读的是 Journal 说什么，而不是磁盘是什么。
+    ///
+    /// 方向一：磁盘被改、主记录没跟着改 → 拦住。若旧摘要其实取自磁盘现状，它会跟着
+    /// 变成改后的摘要，覆盖就会被放行，外部编辑检测成了空转。
+    /// 方向二：把主记录那行追认成磁盘现状 → 同一份磁盘字节下判定翻转。两方向合起来
+    /// 才能定位到「判定读的确实是主记录」。
+    ///
+    /// 诚实边界：能写 Journal 就等于持有覆盖授权，所以上一轮摘要必须由平台侧持久化
+    /// 承载（受仓储与权限边界保护），而不是驱动侧一个可随手删改的临时文件。
+    #[test]
+    fn phase4_authorization_reads_the_digest_the_journal_records() {
+        let dir = tempfile::tempdir().unwrap();
+        execute(dir.path(), "p1", "e1").unwrap();
+        let readme = dir.path().join("generated-taskflow").join("README.md");
+        let generated = std::fs::read(&readme).unwrap();
+        // 造出真实内容变化：同内容重渲染直接判 `Unchanged`、不查旧摘要（设计如此，
+        // 不是漏检），只有真要覆盖时授权分支才会被触及。
+        let user_bytes = b"# user edited readme\n".to_vec();
+        std::fs::write(&readme, &user_bytes).unwrap();
+        let user_digest = ContentDigest::of_bytes(&user_bytes).to_hex();
+
+        let err = regenerate_from_journal(dir.path(), "p1", "e2", None)
+            .expect_err("磁盘与主记录不符时必须拒绝覆盖");
+        assert!(err.to_string().contains("旧摘要"), "应报旧摘要不符：{err}");
+        assert_eq!(
+            std::fs::read(&readme).unwrap(),
+            user_bytes,
+            "拦住时必须保留现场"
+        );
+
+        rewrite_journal_digest(dir.path(), "README.md", &user_digest);
+        let second = regenerate_from_journal(dir.path(), "p1", "e3", None)
+            .expect("主记录追认的现状应可作为旧摘要");
+        assert_eq!(
+            std::fs::read(&readme).unwrap(),
+            generated,
+            "追认后按生成结果覆盖"
+        );
+        assert_eq!(
+            second.journal["entries_recorded"].as_u64().unwrap() as usize,
+            TEMPLATES.len(),
+            "追认轮次同样要逐条登记，不得静默少行"
+        );
+    }
+
+    /// A5 变异反证：删掉某条已提交行后，该产物没有回落通道，不得凭磁盘现状放行覆盖。
+    ///
+    /// 其余产物仍在主记录里，因此走的不是「Journal 空」分支，而是逐路径缺旧摘要分支。
+    #[test]
+    fn phase4_missing_journal_row_leaves_no_fallback_for_that_artifact() {
+        let dir = tempfile::tempdir().unwrap();
+        execute(dir.path(), "p1", "e1").unwrap();
+        let readme = dir.path().join("generated-taskflow").join("README.md");
+        let user_bytes = b"# user edited readme, must survive\n".to_vec();
+        std::fs::write(&readme, &user_bytes).unwrap();
+
+        let journal = dir.path().join(JOURNAL_REL);
+        let raw = std::fs::read_to_string(&journal).unwrap();
+        let kept: Vec<&str> = raw
+            .lines()
+            .filter(|line| !line.contains("\"README.md\""))
+            .collect();
+        assert!(
+            kept.len() + 1 == raw.lines().count(),
+            "未找到 README.md 的已提交行，用例没有建立前置"
+        );
+        std::fs::write(&journal, format!("{}\n", kept.join("\n"))).unwrap();
+        let digests = journal_digests(dir.path()).unwrap();
+        assert!(
+            !digests.is_empty() && !digests.contains_key("README.md"),
+            "其余路径的摘要应保持可用"
+        );
+
+        let err = regenerate_from_journal(dir.path(), "p1", "e2", None)
+            .expect_err("缺旧摘要不得凭磁盘现状放行覆盖");
+        assert!(err.to_string().contains("旧摘要"), "应报旧摘要缺失：{err}");
+        assert_eq!(
+            std::fs::read(&readme).unwrap(),
+            user_bytes,
+            "拦住时必须保留现场"
+        );
+    }
+
+    /// A5 结构门禁：驱动侧 `render-record` 摘要通道必须彻底退役。
+    ///
+    /// 留着它就等于有第二条摘要来源，「平台 Journal 是唯一权威来源」只是说法而不是事实。
+    /// 只扫非注释行：注释里点名被退役的文件是历史说明（正是为了防人退回去），不算第二
+    /// 条通道；但任何代码路径重新碰它都应抓住。
+    #[test]
+    fn phase4_driver_side_render_record_is_fully_retired() {
+        let drivers = [
+            (
+                "bin/taskflow-render.rs",
+                include_str!("../bin/taskflow-render.rs"),
+            ),
+            ("e2e/mod.rs", include_str!("mod.rs")),
+            ("e2e/incremental.rs", include_str!("incremental.rs")),
+        ];
+        for (name, source) in drivers {
+            for line in source
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+            {
+                assert!(
+                    !line.contains("render-record") && !line.contains("render_record"),
+                    "{name} 仍在读写驱动侧摘要记录：{}",
+                    line.trim()
+                );
+            }
+        }
     }
 }
