@@ -621,6 +621,32 @@ detail: "0001_init：table models already exists" })`：
 其余增量来自 HEAD 之间并行的 FVP0 批次提交，本文件不为其归因。
 门禁全绿不等于 B12 可判 VERIFIED：A7 只闭合计划 §十一 的两条装载／发布判据，§十一 A7 残余六条（RISK-LEDGER）仍 OPEN。
 
+## 追加（2026-12-21，计划 §五 B12）：实施项 1～9 逐条对表
+
+动机：§十一 A 组是按「出口判据」列的七个切片，**不等于** §五 B12 九个实施项的逐条状态。
+本轮把九项逐条对到已存在的真实用例／脚本上：闭合项给出可核对的测试名与文件，未闭合项按事实留在 OPEN。
+对表方式只读与交叉引用（本轮不新增代码），因此下表里的用例名均已 `grep` 确认存在于当前工作树。
+
+| 实施项 | 判定 | 现场／落点 | 未闭合部分 |
+|---|---|---|---|
+| 1 E2E 按真实资产依赖运行、固定夹具、确定性不被随机 plan_id／时间戳破坏 | **已闭合** | `crates/modlattice-generation/src/template/mod.rs::deterministic_render`、`modlattice-runtime/tests/prototype_engineering_e2e.rs::engineering_plan_executes_deterministically_through_coordinator`、`modlattice-workspace/tests/project_baseline_freeze.rs::frozen_digest_is_deterministic_across_freeze_calls`；执行 ID 每次不同由 `e2e_golden_project.rs::e2e_execution_id_is_unique` 守住 | — |
+| 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论** |
+| 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4） | 见上面 A4 节（变异注入均真实报红） | 逐条 GT 事件仍未入平台侧链路（A4 残余） |
+| 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09 | 十八份证据仍不落 `execution_evidence` 表（A6 残余①） |
+| 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **部分** | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension` | **「增量后重跑原有 GT」无任何用例**：`incremental_evolution.rs` 全文不出现 `GT-`／`functional_tests` 引用——本机可闭合的真实缺口 |
+| 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **部分** | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5 | `cargo doc` **未加 `-D warnings`**，本轮实测仍有 **7 个目标共 23 条 rustdoc 警告**（`modlattice-mcp` 14、`taskflow` 4、desktop／security／schema／repository／cli 各 1）但不阻断——所以「断链已收口」不成立，不得笼统写成「六步全绿含 rustdoc」 |
+| 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
+| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **部分** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查 | 计划点名的新增件 `scripts/tests/test_acceptance_manifest.py` **不存在**；`evidence.py` 无「必需 job／资产缺失 ⇒ 总验收判 BLOCKED」的机制，缺项只是不报错 |
+| 9 无 remote 时只声明本地门禁 | **已闭合（纪律）** | 本文件与 B11／M8／进度各节逐次写明「未推送、无 remote、不声称 GitHub Actions 运行过」 | — |
+
+对表结论（三处新登记，均为本机可闭合，不再笼统写「A 组已清」）：
+
+- **T-1**：增量后重跑原有 GT 无用例覆盖（实施项 5 后半句）；
+- **T-2**：rustdoc 断链未入门禁（23 条现存警告不阻断，实施项 6 的「rustdoc broken links」）；
+- **T-3**：验收清单与「必需 job／资产缺失⇒BLOCKED」判定缺失（实施项 8 后半句）。
+
+其余未闭合项（实施项 7、以及 2／4 的后半句边界）分别归 B 组环境阻塞与 A4／A6 既有残余，不重复登记。
+
 
 
 

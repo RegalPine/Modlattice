@@ -18,11 +18,14 @@
   不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
   `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
 - **§十一 A 组已清空**（顺序与出口判据见交付计划 §十一 A 组）：A1 治理对齐＋A2～A7 **全部闭合**
-  （A2～A7 见下面六行，A1 取证见 `modlattice/docs/implementation/B12-evidence.md` 开头节），
-  本机可闭合的缺口已无余留；余下只有 B 组环境阻塞项（Linux＋bubblewrap、Tauri 原生窗口、
-  Node 22 基线、远端 CI）与 B12 实施项 1／2／4／5／6（全链路端点、用户文档、
-  多租户强制与审批审计、恢复用例、P0 验收结论）。A7 另登记**六条残余**
-  （RISK-LEDGER「计划 §十一 A7」节）：发布无写侧治理端点、
+  （A2～A7 见下面六行，A1 取证见 `modlattice/docs/implementation/B12-evidence.md` 开头节）。
+  **但 A 组清空不等于本机可闭合缺口已清**：计划 §五 B12 的九个实施项已逐条对表（见
+  `B12-evidence.md` 「实施项 1～9 逐条对表」节），实施项 1／2／3／4／9 已闭合，5／6／8 仅部分闭合，
+  新暴露三处本机可闭合缺口（登记为 B12-T1～T3）：标签增量后**重跑原有 GT 无任何用例**、
+  `cargo doc` 未加 `-D warnings` 使 **23 条 rustdoc 警告不阻断**、验收清单与「必需 job／资产缺失
+  ⇒总验收 BLOCKED」判定缺失（`scripts/tests/test_acceptance_manifest.py` 不存在）；
+  实施项 7（CI 按环境划分并真跑）归 B 组环境阻塞（Linux＋bubblewrap、Tauri 原生窗口、
+  Node 22 基线、远端 CI）。A7 另登记**六条残余**（RISK-LEDGER「计划 §十一 A7」节）：发布无写侧治理端点、
   包正文不入内容寻址存储、`prototype-packages/` 落在 A6 快照范围之外、登记后包目录的外部改动未巡检、
   `PrototypeLoader` 未接远程拉取、测试一次性目录唯一性未收敛为共享夹具（A7-6 已修
   `taskflow::support::DataDir` 的跨进程争用，但约定仍是各测试自实现）。

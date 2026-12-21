@@ -222,6 +222,21 @@
 > `modlattice-runtime/tests/contract_validation.rs` 的 `modlattice-f6-contract-` 同样不带 pid（当前前缀全仓唯一
 > 且仅单个测试二进制使用，故属潜在而非现实冲突）；未收敛为共享夹具前，`cargo test --workspace` 并行下仍可能重演。
 
+> **2026-12-21 再追加（计划 §五 B12 实施项 1～9 逐条对表）**：§十一 A 组七片已全部闭合，
+> 但 A 组是按出口判据列的切片，**不等于 §五 B12 九个实施项的逐条状态**。本轮把九项逐条对到
+> 已存在的真实用例（落点见 `modlattice/docs/implementation/B12-evidence.md` 对表节）：
+> 1／2／3／4／9 已闭合，7 属 B 组环境阻塞，5／6／8 **仅部分闭合**，新暴露三处本机可闭合缺口（均 OPEN）：
+> **B12-T1 标签增量后未重跑原有 GT**——`incremental_evolution.rs` 全文不引用 `GT-`／`functional_tests`，
+> 而 §五 B12 实施项 5 后半句明确要求「增量后重跑原有 GT 并确认旧数据仍存在」；现只有
+> `tag_incremental_runs_thirteen_steps_and_preserves_prior_data` 守住了后半句的旧数据部分；
+> **B12-T2 rustdoc 断链未入门禁**——`scripts/check.sh` 的 `cargo doc --workspace --no-deps` 未加
+> `-D warnings`，本轮实测仍有 7 个目标共 **23 条警告**（`modlattice-mcp` 14、`taskflow` 4、
+> desktop／security／schema／repository／cli 各 1）不阻断，所以历史上「六步全绿」的说法
+> **不包含** rustdoc 断链已收口；
+> **B12-T3 验收清单与必需项判定缺失**——计划点名的新增件 `scripts/tests/test_acceptance_manifest.py`
+> 不存在，`evidence.py` 无「必需 job／资产缺失 ⇒ 总验收 BLOCKED／FAILED」机制（只能逐份人工对表）。
+> 三者不得由「A 组已清」推断已覆盖；B12 整批仍不达 VERIFIED。
+
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；
 **2026-12-21 更正**：原句把「原生窗口与 Remote MCP 生命周期」并列为尚未实现已失真——
