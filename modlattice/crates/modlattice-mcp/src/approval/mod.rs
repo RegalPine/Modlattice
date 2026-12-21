@@ -11,7 +11,7 @@
 //!
 //! ## 阶段 3 状态
 //!
-//! M5 定义 trait 骨架与数据模型。M4 的 [`RiskBasedAuthorizationPolicy`] 已实现
+//! M5 定义 trait 骨架与数据模型。M4 的 [`crate::authorization::RiskBasedAuthorizationPolicy`] 已实现
 //! 风险分级授权（ARCH-007 §10.3），本 trait 是其在工作流维度的补充。
 
 mod gate;

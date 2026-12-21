@@ -634,7 +634,7 @@ detail: "0001_init：table models already exists" })`：
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4） | 见上面 A4 节（变异注入均真实报红） | 逐条 GT 事件仍未入平台侧链路（A4 残余） |
 | 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09 | 十八份证据仍不落 `execution_evidence` 表（A6 残余①） |
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
-| 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **部分** | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5 | `cargo doc` **未加 `-D warnings`**，本轮实测仍有 **7 个目标共 23 条 rustdoc 警告**（`modlattice-mcp` 14、`taskflow` 4、desktop／security／schema／repository／cli 各 1）但不阻断——所以「断链已收口」不成立，不得笼统写成「六步全绿含 rustdoc」 |
+| 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc` 只跑默认 features：`modlattice-desktop --features desktop` 的 Tauri 树文档未入门禁（属边界，不是已验） |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
 | 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（23 例）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 清单本身只能证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿：仍有 **18 份早期证据文档未绑定 `execution_id`／`commit_id`**（判 `OPEN_LEGACY`），需逐份补写或明确归档豁免 |
 | 9 无 remote 时只声明本地门禁 | **已闭合（纪律）** | 本文件与 B11／M8／进度各节逐次写明「未推送、无 remote、不声称 GitHub Actions 运行过」 | — |
@@ -642,7 +642,7 @@ detail: "0001_init：table models already exists" })`：
 对表结论（三处新登记）：
 
 - **T-1**：增量后重跑原有 GT 无用例覆盖（实施项 5 后半句）——**本批已承接**，见下面 T-1 节；
-- **T-2**：rustdoc 断链未入门禁（23 条现存警告不阻断，实施项 6 的「rustdoc broken links」）；
+- **T-2**：rustdoc 断链未入门禁（23 条现存警告不阻断，实施项 6 的「rustdoc broken links」）——**本批已承接**，见下面 T-2 节；
 - **T-3**：验收清单与「必需 job／资产缺失⇒BLOCKED」判定缺失（实施项 8 后半句）——**本批已承接**，见下面 T-3 节。
 
 其余未闭合项（实施项 7、以及 2／4 的后半句边界）分别归 B 组环境阻塞与 A4／A6 既有残余，不重复登记。
@@ -786,6 +786,72 @@ ACC_EXIT=2
 与上面「尚无 `steps.tsv`」那次现场的区别已被门禁记录本身说明：核心 12 步真跑后 `NOT_RECORDED`
 从 12 降为 0、`PASSED` 从 16 升到 28，而剩下的 6 项环境／外部阻塞＋18 份未绑定早期证据仍把
 总验收扣在 BLOCKED——**这正是 T-3 要的效果：核心门禁绿不等于总验收绿**。
+
+## 追加（2026-12-21，B12-T2）：rustdoc 断链入门禁，23 条警告逐条修除
+
+### 修除清单（逐条对应原警告位置，不靠 `#[allow]` 压成静音）
+
+改法只有两种：**路径写对了就补全链接**（19 条），**目标本就不可达（feature 门控、
+私有项／`pub(crate)`、rustdoc 不支持的 glob）就改成纯代码文本**（4 条），
+没有任何一处靠关掉 lint 过关；20 个源文件共 22 行变更全为文档注释，无代码行改动。
+
+| 位置 | 原链 | 现链 | 原因 |
+|---|---|---|---|
+| `examples/taskflow/src/e2e/gt_report.rs:13` | `phase5_verification` | `super::phase5_verification` | 同父兄弟模块，模块内 `//!` 不自动包同名项 |
+| `examples/taskflow/src/e2e/phase5_verification.rs:7～8` | `BuildTestEvidence`／`::succeeded` | `modlattice_runtime::worker::BuildTestEvidence`／`::succeeded` | 类型在另一 crate 且本模块未 import |
+| `examples/taskflow/src/e2e/run_context.rs:10` | `RunContext::require_*` | `[`RunContext`]` ＋文字 `require_*` 方法族 | rustdoc 不支持 glob 链接 |
+| `crates/modlattice-cli/src/main.rs:3` | `rest_client::RestClient` | `modlattice_cli::rest_client::RestClient` | 该型属于 lib crate，不是 bin 自己的模块 |
+| `crates/modlattice-desktop/src/lib.rs:21` | `[`run`]` | 纯文本 `run` | `run` 由 `#[cfg(feature = "desktop")]` 门控，默认 features 下不存在 |
+| `crates/modlattice-mcp/src/approval/mod.rs:14` | `RiskBasedAuthorizationPolicy` | `crate::authorization::RiskBasedAuthorizationPolicy` | 定义在 `authorization::policy` |
+| `crates/modlattice-mcp/src/protocol/mod.rs:11` | `McpGateway` | `crate::gateway::McpGateway` | 同上，跨模块引用需路径 |
+| `crates/modlattice-mcp/src/protocol/http.rs:3` | `tower_service::Service` | `tower::Service` | `tower_service` 不在本 crate 依赖里，经 `tower` 看得到 |
+| `crates/modlattice-mcp/src/protocol/http.rs:5` | `ExecutionAdmission` | `modlattice_adapter_common::execution_bridge::ExecutionAdmission` | 跨 crate 端口 |
+| `crates/modlattice-mcp/src/record/mod.rs:10` | `ExecutionJournal` | `modlattice_capability::ExecutionJournal` | crate 根已 re-export |
+| `crates/modlattice-mcp/src/resource/mod.rs:16` | `CapabilityDiscoveryService` | `modlattice_application::capability::CapabilityDiscoveryService` | 跨 crate 服务类型 |
+| `crates/modlattice-mcp/src/tool/mod.rs:5` | `CapabilityDescriptor`／`Tool` | `modlattice_capability::CapabilityDescriptor`／`rmcp::model::Tool` | 后者是 rmcp 类型，本模块未 import |
+| `crates/modlattice-mcp/src/tool/categories/{mod,model,requirement}.rs` | `ToolRegistry` | `crate::tool::ToolRegistry` | 子模块不自动继承父模块名字 |
+| `crates/modlattice-mcp/src/tool/registry.rs:27` | `CapabilityDiscoveryService` | `modlattice_application::capability::CapabilityDiscoveryService` | 同 resource |
+| `crates/modlattice-mcp/src/tool/resolver.rs:4` | `ToolRegistry::resolve` | `crate::tool::ToolRegistry::resolve` | 方法存在于 `registry.rs:51` |
+| `crates/modlattice-mcp/src/tool/schema.rs:4` | `CapabilityDefinition` | `modlattice_capability::CapabilityDefinition` | crate 根已 re-export |
+| `crates/modlattice-repository/src/prototype_repository.rs:6` | `CapabilityRegistryRepository` | `crate::CapabilityRegistryRepository` | lib.rs:72 已 re-export |
+| `crates/modlattice-schema/src/resolver/type_resolver.rs:902` | `[`TypeResolver::check_object_at`]` | 纯文本 `check_object_at`（注明私有） | `private_intra_doc_links`：公开文档链到私有项 |
+| `crates/modlattice-security/src/authentication.rs:81` | `[`BearerToken::digest`]` | 纯文本并注明 `pub(crate)` | 同类：`digest` 在 `authentication.rs:89` 是 `pub(crate)` |
+
+### 现场
+
+1. 改前：上一轮门禁日志里 **23 条** rustdoc 警告（`modlattice-mcp` 14、`taskflow` 4、
+   desktop／security／schema／repository／cli 各 1）全部不阻断；
+2. 强制重建全 workspace 文档（先 `touch` 各 crate 根文件避免行级缓存遮住结论）：
+   `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` → **Finished，零警告**；
+3. 逐包复核原来报警的 7 个目标：`cargo doc -p …` 均 **DOC_CLEAN**
+   （desktop／mcp／security／schema／taskflow／local／server）；
+4. 入门禁：`scripts/check.sh` 第 5 步改为
+   `run_step doc … env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`——今后新增断链会直接
+   让 `doc` 步记 `FAILED` 并使门禁退 1，而不是打印一条警告后照旧放行。
+
+### T-2 闭合范围与仍存的边界
+
+- 闭合的是实施项 6 的「rustdoc broken links」：断链与私有项链接现为**阻断级**；
+- **未覆盖**：`cargo doc` 仍只跑默认 features，`modlattice-desktop --features desktop` 的 Tauri 树
+  文档未进 `-D warnings` 范围（feature 门的文档专项属 B 组 Desktop job）；生成工程模板内部的
+  注释不属于 workspace 文档范围；本项只治 rustdoc 警告，与 clippy 的 `-D warnings` 各自独立。
+
+### T-2 门禁复跑（断链入门禁后真实执行，.verify-taskflow/a10-check.log）
+
+| 项 | 现场 |
+|---|---|
+| check.sh 退出码 | CHECK_EXIT=0（六步全走完） |
+| doc 步记录 | target/gate/steps.tsv 第 11 行：doc / PASSED / cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings） |
+| 该轮 rustdoc 警告 | 0 条（日志里既无 unable to resolve／private_intra_doc_links，也不剩任何「generated N warnings」行） |
+| cargo test --workspace | 2167 passed / 0 failed，与上一轮持平（本批只改文档链接，不新增用例） |
+| execution_id／commit_id | EXEC-b7a8ef8-70077-162722／b7a8ef8（CI-evidence.md） |
+| fixtures | Ran 63 / OK（scripts/tests）＋ Ran 24 / OK（poc/scripts/tests） |
+| 总验收判定 | 仍 BLOCKED／退出码 2，{'PASSED': 28, 'BLOCKED': 6, 'OPEN_LEGACY': 18} |
+| xref-check.py | XREF_EXIT=0（.verify-taskflow/a10-xref.log） |
+
+所以本项能声明的只有一条：新断链从现在起会把 `doc` 步跑红并使门禁退 1；「文档内容质
+量」本身不在门禁范围（rustdoc 只校链接可达性，不校描述是否正确），也不得拿
+「2167 passed 未变」当作文档被评审过的说法。
 
 
 

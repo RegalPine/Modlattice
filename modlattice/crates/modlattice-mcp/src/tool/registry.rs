@@ -24,7 +24,7 @@ impl ToolRegistry {
     /// 从能力描述符集合构建 Tool 注册表。
     ///
     /// 重复的 capability_id 会被去重（保留第一个），但正常情况下注册表上游
-    /// （[`CapabilityDiscoveryService`]）已保证唯一性。
+    /// （[`modlattice_application::capability::CapabilityDiscoveryService`]）已保证唯一性。
     pub fn from_descriptors(descriptors: Vec<CapabilityDescriptor>) -> Self {
         let mut tools_by_name = BTreeMap::new();
         for descriptor in descriptors {

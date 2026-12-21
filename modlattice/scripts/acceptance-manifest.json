@@ -17,7 +17,7 @@
     {"id": "test-workspace", "step": "test-workspace", "required": true, "note": "cargo test --workspace 真实退出码"},
     {"id": "evidence", "step": "evidence", "required": true, "note": "evidence.py 生成 CI-evidence.md 且自洽校验通过"},
     {"id": "check", "step": "check", "required": true, "note": "cargo check --workspace --all-targets"},
-    {"id": "doc", "step": "doc", "required": true, "note": "cargo doc --workspace --no-deps（rustdoc 断链尚未纳入 -D warnings，见台账 B12-T2）"},
+    {"id": "doc", "step": "doc", "required": true, "note": "cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings，断链与私有项链接均阻断）"},
     {"id": "deps", "step": "deps", "required": true, "note": "依赖双锁与边界检查"},
     {"id": "taskflow-real-run", "step": "taskflow-real-run", "required": true, "conditional": true, "note": "GT／E2E 真跑属环境门控证据（MODLATTICE_TASKFLOW_REAL_BUILD／_UI），核心门禁不记录即为未执行"},
     {"id": "p0-environment", "step": "p0-environment", "required": true, "conditional": true, "note": "完整 P0 环境预检需 MODLATTICE_REQUIRE_P0_ENV=1"},

@@ -4,8 +4,8 @@
 //!
 //! 本阶段用 [`modlattice_runtime::worker`] 的受控执行底座**真正拉起外部 cargo 进程**做
 //! Build／Test，并把命令、工具版本、退出码、墙钟耗时、stdout／stderr 摘要与截断标记、
-//! execution_id 落成 [`BuildTestEvidence`] 事实。判定 VERIFIED 的**唯一依据是真实退出码**
-//! （[`BuildTestEvidence::succeeded`]）——产物文件是否存在绝不参与成功判定。
+//! execution_id 落成 [`modlattice_runtime::worker::BuildTestEvidence`] 事实。判定 VERIFIED 的**唯一依据是真实退出码**
+//! （[`modlattice_runtime::worker::BuildTestEvidence::succeeded`]）——产物文件是否存在绝不参与成功判定。
 //!
 //! ## 为什么默认门禁仍 fail-closed（诚实边界）
 //!

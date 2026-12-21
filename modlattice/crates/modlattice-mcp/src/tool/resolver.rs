@@ -1,7 +1,7 @@
 //! Tool name → Capability ID 解析器（ARCH-007 §6.3）。
 //!
 //! [`ToolResolver`] 从 MCP Tool name 反查到领域能力标识 + 版本。
-//! 这是 [`ToolRegistry::resolve`] 的薄封装，增加版本解析逻辑。
+//! 这是 [`crate::tool::ToolRegistry::resolve`] 的薄封装，增加版本解析逻辑。
 
 use modlattice_capability::{CapabilityDescriptor, CapabilityVersion};
 

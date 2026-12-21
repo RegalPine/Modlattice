@@ -8,7 +8,7 @@
 //! ## 传输层选择
 //!
 //! 阶段 1 只支持 stdio 传输（ARCH-007 §11.1）。B08 新增 Remote Streamable HTTP
-//! （[`http`]），复用 rmcp 传输与同一 [`McpGateway`]，不手写第二套 JSON-RPC。
+//! （[`http`]），复用 rmcp 传输与同一 [`crate::gateway::McpGateway`]，不手写第二套 JSON-RPC。
 
 pub mod http;
 pub mod transport;

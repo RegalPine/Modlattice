@@ -18,7 +18,7 @@
 //! Tauri 2 原生装配（嵌入式宿主桥接、连接目标、受限 command、主窗口）位于
 //! `host`／`commands` 模块与 `main.rs`，全部由 `desktop` feature 门控：默认构建
 //! 不拉取 Tauri 树，使无图形／无前端产物环境仍能运行核心门禁（B11 §8）。开启
-//! `desktop` 且备齐前端产物后，[`run`] 创建主窗口、注册原生命令，并在退出时回收
+//! `desktop` 且备齐前端产物后，`run` 创建主窗口、注册原生命令，并在退出时回收
 //! 本地宿主。
 
 pub mod agent_panel;

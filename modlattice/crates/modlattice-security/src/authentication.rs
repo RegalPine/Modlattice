@@ -78,7 +78,7 @@ impl fmt::Debug for SessionId {
 /// 不透明 Bearer 令牌的明文载体。
 ///
 /// 只在 [`Authenticator::issue`] / [`Authenticator::rotate`] 的结果中出现一次，交给客户端；
-/// 服务端仓储侧只保存 [`BearerToken::digest`]。`Debug` 对明文脱敏，防止日志泄漏。
+/// 服务端仓储侧只保存 `BearerToken::digest`（`pub(crate)`）。`Debug` 对明文脱敏，防止日志泄漏。
 #[derive(Clone)]
 pub struct BearerToken {
     secret: String,

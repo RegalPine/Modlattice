@@ -93,9 +93,9 @@ echo "== 4/6 check =="
 run_step check 'cargo check --workspace --all-targets' cargo check --workspace --all-targets
 
 echo "== 5/6 doc =="
-# 尚未加 -D warnings：现存 rustdoc 警告不阻断，属台账 B12-T2 的已登记缺口。
-run_step doc 'cargo doc --workspace --no-deps（rustdoc 断链未入门禁，见 B12-T2）' \
-    cargo doc --workspace --no-deps
+# RUSTDOCFLAGS="-D warnings" 把 rustdoc 断链与私有项链接当作真缺陷拦下（台账 B12-T2 已闭合）。
+run_step doc 'cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings）' \
+    env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 echo "== 6/6 deps =="
 run_step deps '依赖双锁与边界' python3 scripts/deps-check.py

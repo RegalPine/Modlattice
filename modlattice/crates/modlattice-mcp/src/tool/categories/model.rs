@@ -11,7 +11,7 @@
 //! | `model.discover` | 按类型搜索模型 |
 //! | `model.element.derive` | 派生元素 |
 //!
-//! Tool 由 [`ToolRegistry`] 从能力描述符自动构建。
+//! Tool 由 [`crate::tool::ToolRegistry`] 从能力描述符自动构建。
 
 /// 模型域 Tool 数量。
 pub const MODEL_TOOL_COUNT: usize = 6;

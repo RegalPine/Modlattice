@@ -241,6 +241,13 @@
 > `-D warnings`，本轮实测仍有 7 个目标共 **23 条警告**（`modlattice-mcp` 14、`taskflow` 4、
 > desktop／security／schema／repository／cli 各 1）不阻断，所以历史上「六步全绿」的说法
 > **不包含** rustdoc 断链已收口；
+> ——**本日已承接**（转 MITIGATED）：23 条警告逐条修除（19 条补全真实可达链接路径、
+> 4 条因目标本就不可达（feature 门控的 `run`、两处链到私有项、一处 rustdoc 不支持的
+> glob 链接）改为纯代码文本），**无一处 `#[allow]` 静音**，且 20 个源文件 22 行全为文档注释；
+> `scripts/check.sh` 第 5 步现为
+> `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`，断链自此阻断而非仅记录；重文档化现场
+> 为零警告（见 `B12-evidence.md` T-2 节）。保留边界：`cargo doc` 只跑默认 features，
+> `modlattice-desktop --features desktop` 的 Tauri 树文档未进 `-D warnings` 范围（属 B 组 Desktop job）；
 > **B12-T3 验收清单与必需项判定缺失**——计划点名的新增件 `scripts/tests/test_acceptance_manifest.py`
 > 不存在，`evidence.py` 无「必需 job／资产缺失 ⇒ 总验收 BLOCKED／FAILED」机制（只能逐份人工对表）。
 > ——**本日已承接**（转 MITIGATED）：新增 `modlattice/scripts/acceptance-manifest.py`＋同名 JSON 清单
@@ -249,7 +256,7 @@
 > PASSED 16`）；判定 BLOCKED 不让核心六步变红，但也不再声称总验收已过；
 > **新登记残余（OPEN，B12-T3b）**：`B02`～`B11`（除 `B12`）、`P2-1`／`2`／`4`／`5`／`6`／`7`、`P4`、`P5` 共
 > **18 份早期证据文档缺 `execution_id`／`commit_id` 绑定**，需逐批回补或明确归档豁免（伪造绑定不算闭合）。
-> 三者不得由「A 组已清」推断已覆盖；T-1／T-3 已于本日承接，T-2 与 T-3b 仍 OPEN，B12 整批仍不达 VERIFIED。
+> 三者不得由「A 组已清」推断已覆盖；T-1／T-2／T-3 已于本日承接，仍 OPEN 的是 **T-3b**，B12 整批仍不达 VERIFIED。
 
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；

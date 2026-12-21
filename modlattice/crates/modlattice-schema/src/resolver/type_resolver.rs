@@ -899,7 +899,7 @@ impl<'a> TypeResolver<'a> {
 
     /// 校验一个对象是否满足具名类型的字段声明（必填 + 逐字段类型）。
     ///
-    /// 公开入口取 depth=0；内部递归走 [`TypeResolver::check_object_at`]，
+    /// 公开入口取 depth=0；内部递归走私有 `check_object_at`，
     /// 这样嵌套对象不会重置深度上限（B05 第 7 条）。
     pub fn check_object(&self, key: &TypeKey, object: &Value, path: &str) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();

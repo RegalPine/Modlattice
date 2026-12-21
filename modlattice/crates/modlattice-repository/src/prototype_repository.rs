@@ -3,7 +3,7 @@
 //! ## 职责
 //!
 //! 定义 Prototype 注册表的 Port trait：注册、查询、版本管理、生命周期推进。
-//! 参考 [`CapabilityRegistryRepository`] 的端口形状纪律。
+//! 参考 [`crate::CapabilityRegistryRepository`] 的端口形状纪律。
 //!
 //! ## 端口签名只出现领域契约类型
 //!

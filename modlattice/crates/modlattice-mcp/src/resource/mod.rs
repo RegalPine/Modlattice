@@ -13,7 +13,7 @@
 //! ## 只读断言
 //!
 //! Resource 接口**不得**产生任何副作用（ARCH-007 §8.1 末句）。所有 Resource 读取
-//! 操作都通过 [`CapabilityDiscoveryService`] 或直接查询端口完成，不经过执行链。
+//! 操作都通过 [`modlattice_application::capability::CapabilityDiscoveryService`] 或直接查询端口完成，不经过执行链。
 //!
 //! ## 当前状态
 //!

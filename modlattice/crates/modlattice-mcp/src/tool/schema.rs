@@ -1,7 +1,7 @@
 //! Input/Output Schema 派生（ARCH-007 §6.3）。
 //!
 //! 领域能力的 input_schema 和 output_schema 已经是 JSON Schema 兼容的
-//! （由 [`CapabilityDefinition`] 构造期保证），因此本模块只做透传和轻量适配。
+//! （由 [`modlattice_capability::CapabilityDefinition`] 构造期保证），因此本模块只做透传和轻量适配。
 //!
 //! 未来扩展点：
 //! - 添加 MCP 特有的 `x-mcp-*` 扩展字段；

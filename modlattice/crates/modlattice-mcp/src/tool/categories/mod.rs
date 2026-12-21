@@ -11,7 +11,7 @@
 //! | Prototype | 4 | 原型发现、检查、验证、解析 |
 //! | Engineering | 6 | 生成、检查、比较、构建、测试、验证 |
 //!
-//! Tool 由 [`ToolRegistry`] 从已注册的能力描述符自动构建。
+//! Tool 由 [`crate::tool::ToolRegistry`] 从已注册的能力描述符自动构建。
 //! 每个类别模块声明常量供架构测试与分类统计使用。
 
 pub mod engineering;

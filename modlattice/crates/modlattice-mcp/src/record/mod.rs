@@ -7,7 +7,7 @@
 //! - 领域执行结果（execution_id、status、output）；
 //! - 身份上下文（actor_id、workspace_id、correlation_id）。
 //!
-//! 记录本身不持久化——持久化由 [`ExecutionJournal`] 端口承载（由 runtime 装配注入）。
+//! 记录本身不持久化——持久化由 [`modlattice_capability::ExecutionJournal`] 端口承载（由 runtime 装配注入）。
 //! 本模块只提供记录结构和关联逻辑。
 
 use modlattice_capability::CapabilityExecutionResult;

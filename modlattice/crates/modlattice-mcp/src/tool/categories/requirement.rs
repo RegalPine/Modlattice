@@ -12,7 +12,7 @@
 //! | `requirement.source.import` | `requirement.source.import` | 导入需求文档 |
 //! | `requirement.structure.extract` | `requirement.structure.extract` | 需求识别与原子化 |
 //!
-//! 这些 Tool 由 [`ToolRegistry`] 从已注册的能力描述符自动构建，无需手动定义。
+//! 这些 Tool 由 [`crate::tool::ToolRegistry`] 从已注册的能力描述符自动构建，无需手动定义。
 
 /// 需求域 Tool 数量。
 pub const REQUIREMENT_TOOL_COUNT: usize = 7;

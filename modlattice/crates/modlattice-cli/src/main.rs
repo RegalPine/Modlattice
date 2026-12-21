@@ -1,6 +1,6 @@
 //! `modlattice` CLI 入口（MLT-ARCH-014 §5 / MLT-14-03）。
 //!
-//! B08 §6／§300：业务命令经 [`rest_client::RestClient`] 作为宿主 REST 的 HTTP 客户端
+//! B08 §6／§300：业务命令经 [`modlattice_cli::rest_client::RestClient`] 作为宿主 REST 的 HTTP 客户端
 //! **真调用／回读**，并以错误模型决定退出码；未知命令由 clap 拒绝（非 0），
 //! 无可达宿主或未接线端点按 `RESOURCE_UNAVAILABLE`（10）退出，绝不伪造成功。
 

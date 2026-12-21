@@ -2,7 +2,7 @@
 //!
 //! 本模块是领域能力与 MCP Tool 之间的唯一转换点：
 //!
-//! - [`registry`]：将 [`CapabilityDescriptor`] 投影为 MCP [`Tool`]；
+//! - [`registry`]：将 [`modlattice_capability::CapabilityDescriptor`] 投影为 MCP [`rmcp::model::Tool`]；
 //! - [`resolver`]：从 Tool name 反查 Capability ID + 版本；
 //! - [`schema`]：领域 input/output schema → JSON Schema 适配；
 //! - [`categories`]：按领域分组的 Tool 分类（Requirement/Model/Schema/Mapping/Prototype/Engineering）。

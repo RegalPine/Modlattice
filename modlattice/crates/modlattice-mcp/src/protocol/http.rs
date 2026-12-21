@@ -1,8 +1,8 @@
 //! Remote MCP Streamable HTTP 传输接线（B08 §8／§9，ARCH-007 §11、ARCH-014）。
 //!
-//! 复用 rmcp 的 [`StreamableHttpService`]（一个 tower [`tower_service::Service`]）
+//! 复用 rmcp 的 [`StreamableHttpService`]（一个 tower [`tower::Service`]）
 //! 经 axum 挂载，**不手写第二套 JSON-RPC**。远端与 stdio、REST、CLI 共享同一
-//! [`McpGateway`]——包括同一可信受理入口 [`ExecutionAdmission`]——因此初始化、
+//! [`McpGateway`]——包括同一可信受理入口 [`modlattice_adapter_common::execution_bridge::ExecutionAdmission`]——因此初始化、
 //! tools／resources／prompts、call 与异步 `execution.accept/status/cancel` 在三处
 //! 投影完全一致。
 //!

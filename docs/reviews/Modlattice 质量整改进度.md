@@ -30,7 +30,10 @@
   `scripts/check.sh` 逐步写 `target/gate/steps.tsv` 并在末尾出总验收判定：无记录时实测
   **BLOCKED／退出码 2**（`NOT_RECORDED 12／BLOCKED 6／OPEN_LEGACY 18／PASSED 16`），
   必需 job／资产缺失不再只是「不报错」；
-  仍开的是 **T-2**（`cargo doc` 未加 `-D warnings`，**23 条 rustdoc 警告不阻断**）与
+  **T-2 也已本日承接**——23 条 rustdoc 警告逐条修除（19 条补全真实可达链接路径、4 条因目标
+  本就不可达（feature 门控、两处链到私有项、一处 glob 链接）改为纯代码文本，无一处 `#[allow]` 静音），`check.sh` 第 5 步改为
+  `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`，断链自此**阻断**而非仅记录；
+  仍开的是
   **T-3b**（`B02`～`B11` 除 `B12`、`P2-1`／`2`／`4`／`5`／`6`／`7`、`P4`、`P5` 共 **18 份早期证据
   文档缺 `execution_id`／`commit_id` 绑定**，需逐批回补或明确归档豁免）；
   实施项 7（CI 按环境划分并真跑）归 B 组环境阻塞（Linux＋bubblewrap、Tauri 原生窗口、
