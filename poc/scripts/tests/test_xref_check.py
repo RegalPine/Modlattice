@@ -164,6 +164,63 @@ class XrefTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("实施补充缺有效主记录", output)
 
+    # -------------------------------------------------- FVP0-09: docs/fv 纳入
+    def make_fv_repo(self):
+        """最小合法 docs/fv 夹具：两份规范 + 一份含可解析 § 引用的计划。"""
+        fv = self.root / "docs/fv"
+        fv.mkdir(parents=True)
+        plans = self.root / "docs/plans"
+        plans.mkdir(parents=True)
+        (fv / "MLT-FV-001：测试规范.md").write_text(
+            "# MLT-FV-001\n| 规范编号 | MLT-FV-001 |\n## 7. 引擎\n### 7.3 门禁\n")
+        (fv / "MLT-FV-002：第二规范.md").write_text(
+            "# MLT-FV-002\n| 文档编号 | MLT-FV-002 |\n## 4. 语义\n")
+        (plans / "plan.md").write_text("引用 MLT-FV-001 §7.3 与 FV-002 §4 均存在。\n")
+        return fv, plans
+
+    def test_fv_checks_are_skipped_when_no_fv_dir(self):
+        # 无 docs/fv 时 FV 段整体静默 skip：即便计划里写了不存在的 FV 引用也不应报错。
+        (self.root / "docs/plans").mkdir(parents=True)
+        (self.root / "docs/plans/plan.md").write_text("引用 MLT-FV-999 §1 与 MLT-FV-001 §7.3。\n")
+        self.assertEqual(self.run_check()[0], 0)
+
+    def test_valid_fv_fixture_passes(self):
+        self.make_fv_repo()
+        code, output = self.run_check()
+        self.assertEqual(code, 0, output)
+
+    def test_fv_broken_section_ref_is_red_without_traceback(self):
+        # 变异用例：把合法 § 引用改指不存在章节 → 必红（脚本不崩溃由 run_check 断言）。
+        self.make_fv_repo()
+        plan = self.root / "docs/plans/plan.md"
+        plan.write_text(plan.read_text().replace("MLT-FV-001 §7.3", "MLT-FV-001 §7.99"))
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("MLT-FV-001 §7.99 章节不存在", output)
+
+    def test_fv_duplicate_doc_id_is_red(self):
+        fv, _ = self.make_fv_repo()
+        (fv / "MLT-FV-001：副本.md").write_text("# 重复编号\n## 1\n")
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("FV 文档编号 MLT-FV-001", output)
+
+    def test_fv_metadata_mismatch_is_red(self):
+        fv, _ = self.make_fv_repo()
+        (fv / "MLT-FV-003：元数据不符.md").write_text(
+            "# MLT-FV-003\n| 规范编号 | MLT-FV-009 |\n## 1\n")
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("元数据编号 MLT-FV-009 与文件名 MLT-FV-003 不一致", output)
+
+    def test_fv_duplicate_adr_fv_number_is_red(self):
+        fv, _ = self.make_fv_repo()
+        (fv / "MLT-FV-004：甲.md").write_text("# 甲\n| 规范编号 | MLT-FV-004 |\n## 1\n### ADR-FV-777：甲决策\n")
+        (fv / "MLT-FV-005：乙.md").write_text("# 乙\n| 规范编号 | MLT-FV-005 |\n## 1\n### ADR-FV-777：乙决策\n")
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("ADR-FV-777", output)
+
 
 if __name__ == "__main__":
     unittest.main()

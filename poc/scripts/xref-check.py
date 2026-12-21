@@ -180,7 +180,8 @@ for fn in sorted(os.listdir(SPEC_DIR)):
 
 
 def check_spec_ref(ref, whence):
-    m = re.search(r"(?:MLT-)?ARCH-(\d{3})\s*§\s*(\d+(?:\.\d+)?)", ref)
+    # (?<!FV-)：MLT-FV-ARCH-001 含 ARCH-001 子串，须挡在平台 ARCH 校验之外，防串味假绿。
+    m = re.search(r"(?<!FV-)(?:MLT-)?ARCH-(\d{3})\s*§\s*(\d+(?:\.\d+)?)", ref)
     if not m:
         return
     num, sec = m.group(1), m.group(2).rstrip(".")
@@ -451,6 +452,54 @@ for aid, (status, fn) in sorted(adr_status.items()):
     for rid in sorted(set(re.findall(r"\*\*(R-[\d]+)\*\*", risks))):
         if rid not in ledger:
             problems.append(f"adr/{fn}: Risks 引用 {rid} 未在 RISK-LEDGER 登记")
+
+# ---------------------------------------------------------------- 5. FV 轨道纳入（FVP0-09）
+# docs/fv 用「完整文档 ID」独立键空间：MLT-FV-ARCH-001 含 ARCH-001 子串，若复用
+# :177 的 ARCH-(\d{3}) 会与平台 MLT-ARCH-* 串味造成假绿，故 FV 单列 FVSPECS，
+# 并在 check_spec_ref 用 (?<!FV-) 负向前缀把 FV 引用挡在平台校验之外。
+# docs/fv 不存在时整段静默 skip（不加 problem），保护无 FV 的 tmp 夹具仓库。
+FV_DIR = os.path.join(REPO, "docs/fv")
+if os.path.isdir(FV_DIR):
+    FVSPECS = {}  # 完整文档 ID → (小节号集合, 文件名)
+    adr_fv_seen = {}  # ADR-FV-* 权威决策段：全局唯一（FV-ARCH-ADR-* 为各文档内独立编号，不并入）
+    for fn in sorted(os.listdir(FV_DIR)):
+        if not fn.endswith(".md"):
+            continue
+        m = re.match(r"^(MLT-FV(?:-[A-Z]+)*-\d{3})", fn)
+        if not m:
+            problems.append(f"docs/fv/{fn}: 文件名未以 MLT-FV 完整文档编号开头")
+            continue
+        doc_id = m.group(1)
+        text = load(os.path.join(FV_DIR, fn))
+        if doc_id in FVSPECS:
+            problems.append(f"docs/fv/{fn}: FV 文档编号 {doc_id} 与 {FVSPECS[doc_id][1]} 重复")
+            continue
+        FVSPECS[doc_id] = (set(re.findall(r"^#{2,3}\s+(\d+(?:\.\d+)?)\b", text, re.M)), fn)
+        meta = re.search(r"\|\s*(?:规范编号|文档编号)\s*\|\s*(MLT-FV[A-Z0-9-]*?\d{3})\s*\|", text)
+        if meta and meta.group(1) != doc_id:
+            problems.append(f"docs/fv/{fn}: 元数据编号 {meta.group(1)} 与文件名 {doc_id} 不一致")
+        for am in re.finditer(r"^#{2,4}\s+(?:MLT-)?ADR-FV-(\d+)\b", text, re.M):
+            if am.group(1) in adr_fv_seen:
+                problems.append(f"docs/fv/{fn}: ADR-FV-{am.group(1)} 与 {adr_fv_seen[am.group(1)]} 重号")
+            else:
+                adr_fv_seen[am.group(1)] = fn
+
+    # FV § 引用可解析：扫描面 = docs/plans/*.md + 新 ADR-025/026 全文
+    # （docs/fv 本体几乎无带前缀的跨文档 § 引用，真正的 § 引用落在计划与新 ADR）。
+    fv_full = re.compile(r"(MLT-FV(?:-[A-Z]+)*-\d{3})\s*§\s*(\d+(?:\.\d+)?)")
+    fv_short = re.compile(r"(?<![A-Za-z-])(FV-\d{3})\s*§\s*(\d+(?:\.\d+)?)")
+    fv_faces = sorted(glob.glob(os.path.join(REPO, "docs/plans/*.md")))
+    fv_faces += sorted(glob.glob(os.path.join(ADR_DIR, "MLT-ADR-025*.md")))
+    fv_faces += sorted(glob.glob(os.path.join(ADR_DIR, "MLT-ADR-026*.md")))
+    for path in fv_faces:
+        whence = os.path.relpath(path, REPO)
+        text = load(path)
+        refs = list(fv_full.findall(text)) + [("MLT-" + b, s) for b, s in fv_short.findall(text)]
+        for doc_id, sec in refs:
+            if doc_id not in FVSPECS:
+                problems.append(f"{whence}: 引用了不存在的 FV 规范 {doc_id}")
+            elif sec not in FVSPECS[doc_id][0]:
+                problems.append(f"{whence}: {doc_id} §{sec} 章节不存在")
 
 # ---------------------------------------------------------------- 输出
 print(f"交叉引用校验：检查 {checked_files} 个文件（6 份报告 + {len(adr_status)} 份 ADR 记录 + 台账）")
