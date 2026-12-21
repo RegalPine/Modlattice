@@ -15,3 +15,5 @@
 # 前端依赖与工具缓存
 /apps/*/node_modules/
 /apps/*/.vite/
+# Python 门禁脚本的字节码缓存（check.sh 已设 PYTHONDONTWRITEBYTECODE）
+__pycache__/

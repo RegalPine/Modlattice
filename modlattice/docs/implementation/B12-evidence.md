@@ -636,14 +636,14 @@ detail: "0001_init：table models already exists" })`：
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **部分** | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5 | `cargo doc` **未加 `-D warnings`**，本轮实测仍有 **7 个目标共 23 条 rustdoc 警告**（`modlattice-mcp` 14、`taskflow` 4、desktop／security／schema／repository／cli 各 1）但不阻断——所以「断链已收口」不成立，不得笼统写成「六步全绿含 rustdoc」 |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
-| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **部分** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查 | 计划点名的新增件 `scripts/tests/test_acceptance_manifest.py` **不存在**；`evidence.py` 无「必需 job／资产缺失 ⇒ 总验收判 BLOCKED」的机制，缺项只是不报错 |
+| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（23 例）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 清单本身只能证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿：仍有 **18 份早期证据文档未绑定 `execution_id`／`commit_id`**（判 `OPEN_LEGACY`），需逐份补写或明确归档豁免 |
 | 9 无 remote 时只声明本地门禁 | **已闭合（纪律）** | 本文件与 B11／M8／进度各节逐次写明「未推送、无 remote、不声称 GitHub Actions 运行过」 | — |
 
 对表结论（三处新登记）：
 
 - **T-1**：增量后重跑原有 GT 无用例覆盖（实施项 5 后半句）——**本批已承接**，见下面 T-1 节；
 - **T-2**：rustdoc 断链未入门禁（23 条现存警告不阻断，实施项 6 的「rustdoc broken links」）；
-- **T-3**：验收清单与「必需 job／资产缺失⇒BLOCKED」判定缺失（实施项 8 后半句）。
+- **T-3**：验收清单与「必需 job／资产缺失⇒BLOCKED」判定缺失（实施项 8 后半句）——**本批已承接**，见下面 T-3 节。
 
 其余未闭合项（实施项 7、以及 2／4 的后半句边界）分别归 B 组环境阻塞与 A4／A6 既有残余，不重复登记。
 
@@ -710,6 +710,83 @@ Project Baseline 真实落库（`baseline_id 01a29952-4e9d-77c2-a06d-0ee8060094c
 只能证明「用例已进套件且默认路径不谎报结论」**；「增量后 GT 仍全过」的结论只来自上一节开关现场。
 同一轮 `cargo doc --workspace --no-deps` 仍产出 23 条 rustdoc 警告（含 `taskflow` lib doc 4 条）
 而不阻断，即台账 B12-T2 仍未闭合。
+
+## 追加（2026-12-21，B12-T3）：验收清单与「必需 job／资产缺失⇒BLOCKED／FAILED」判定
+
+### 落点
+
+- `modlattice/scripts/acceptance-manifest.py`：判定器。核心逻辑是纯函数
+  `parse_steps`／`evaluate_jobs`／`evaluate_assets`／`overall_verdict`／`build_report`，文件读取以
+  `Callable` 注入，所以「缺记录／缺资产」这些现场能在单测里真造出来，不是只测能跑；
+- `modlattice/scripts/acceptance-manifest.json`：**18 个必需 job ＋ 34 项必需资产**（33 份证据文档
+  ＋ `examples/taskflow/src/e2e/evidence_audit.rs` 的 `EVIDENCE_BASELINE: [&str; 18]` GP-E01～E18 清单）；
+- `modlattice/scripts/tests/test_acceptance_manifest.py`：23 例自测（计划点名的新增件）；
+- `modlattice/scripts/check.sh`：新增 `record`／`run_step`，每步真实结果写 `target/gate/steps.tsv`，
+  末尾跑判定器并写 `target/gate/acceptance.json`／`acceptance.log`。
+
+### 判定语义（为什么不是又一个装饰性脚本）
+
+| 现场 | 项状态 | 总验收 | 退出码 |
+|---|---|---|---|
+| 必需 job 在 `steps.tsv` 里没记录 | `NOT_RECORDED` | BLOCKED | 2 |
+| job 被门禁记为 `BLOCKED`／`NOT_EXECUTED` | `BLOCKED` | BLOCKED | 2 |
+| job 被门禁记为失败 | `FAILED` | **FAILED** | 1 |
+| 必需资产文件不存在 | `MISSING` | BLOCKED | 2 |
+| 资产过小／`must_contain` 缺项／声明 `declared` 却查不到身份字段 | `FAILED` | **FAILED** | 1 |
+| 早期文档未绑定执行身份（`legacy-unbound`） | `OPEN_LEGACY` | BLOCKED（不是 FAILED，也不是通过） | 2 |
+
+`--strict` 把任何非 PASSED 统一成退出码 1，供真正的总验收入口使用。`bash scripts/check.sh`
+里 BLOCKED **不**让核心六步变红（核心门禁≠总验收），但会在末尾显式打印
+「核心六步全绿不等于总验收通过」；只有 FAILED 才 `exit 1`。
+
+### 现场
+
+`python3 scripts/acceptance-manifest.py`（本仓库真实执行，尚无 `steps.tsv`）：
+
+```text
+总验收判定：BLOCKED（steps 记录来源 …/modlattice/target/gate/steps.tsv）
+合计：{'NOT_RECORDED': 12, 'BLOCKED': 6, 'PASSED': 16, 'OPEN_LEGACY': 18}
+ACC_EXIT=2
+```
+
+即 12 个核心 job 无记录、6 个环境／外部阻塞（`taskflow-real-run`／`p0-environment`／`linux-sandbox`／
+`tauri-native-window`／`node22-browser-baseline`／`remote-ci`）、18 份早期证据未绑定；
+而 34 项资产里 16 项内容核对**真实通过**（含 `CI-evidence.md` 的 `worktree_digest`、
+`test_status：PASSED` 与命令退出码 0，以及 18 个 GP-E 基线编号）。
+
+自测：`python3 -m unittest discover -s scripts/tests -p 'test_acceptance_manifest.py' -v` →
+**Ran 23 / OK**（逐例断言上面表格里的每种现场都会变红，含「声明已绑定却查不到」与
+「早期文档已补齐仍标 legacy」两个反偷工用例）。
+
+### T-3 闭合范围与仍存的边界
+
+- 闭合的是实施项 8 后半句的**判定机制**本身：缺必需 job／必需资产不再只是「不报错」；
+- **未闭合**（登记为残余）：`B02`～`B11`（除 `B12`）、`P2-1`／`2`／`4`／`5`／`6`／`7`、`P4`、`P5` 共
+  **18 份早期证据文档缺 `execution_id`／`commit_id`**；补写它们需要对应的真实运行记录，
+  手抄伪造等于破坏绑定，因此只能逐批回补或明确归档豁免；
+- 清单只能证明「缺了会变红」，不能证明「记为 PASSED 的步骤真的跑对了业务结论」——
+  后者仍靠 `evidence.py` 的日志自洽校验与各批用例；
+- `steps.tsv` 是本次新增的门禁内部产物，此前的任何一轮门禁（F1～F7、B01～B12、A1～A7）都没写过它，
+  因此旧轮次的总验收判定只能重跑后得到，不得拿旧 GREEN 日志反推当时「必需项齐备」。
+
+### T-3 门禁复跑（接线后真实执行，`.verify-taskflow/a9-check.log`）
+
+接线后的完整 `bash scripts/check.sh` 一轮：
+
+| 项 | 现场 |
+|---|---|
+| `check.sh` 退出码 | `CHECK_EXIT=0`（六步仍全绿） |
+| `target/gate/steps.tsv` | 12 行全部 `PASSED`（fixtures-scripts／fixtures-poc／xref／fmt／clippy-core／clippy-desktop／desktop-feature／test-workspace／evidence／check／doc／deps） |
+| `cargo test --workspace` | **2167 passed / 0 failed**，`execution_id=EXEC-a732247-16954-160858` |
+| fixtures | `Ran 63 / OK`（scripts/tests，本批＋23）＋`Ran 24 / OK`（poc/scripts/tests） |
+| 总验收判定 | `target/gate/acceptance.json`：**BLOCKED／退出码 2**，`{'PASSED': 28, 'BLOCKED': 6, 'OPEN_LEGACY': 18}` |
+| 门禁尾部输出 | 「总验收判定 BLOCKED：…核心六步全绿不等于总验收通过；以上 BLOCKED 项不得被当作已验收」 |
+| `xref-check.py` | `XREF_EXIT=0`（`.verify-taskflow/a9-xref.log`） |
+
+与上面「尚无 `steps.tsv`」那次现场的区别已被门禁记录本身说明：核心 12 步真跑后 `NOT_RECORDED`
+从 12 降为 0、`PASSED` 从 16 升到 28，而剩下的 6 项环境／外部阻塞＋18 份未绑定早期证据仍把
+总验收扣在 BLOCKED——**这正是 T-3 要的效果：核心门禁绿不等于总验收绿**。
+
 
 
 

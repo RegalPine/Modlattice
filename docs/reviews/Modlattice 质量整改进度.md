@@ -20,13 +20,19 @@
 - **§十一 A 组已清空**（顺序与出口判据见交付计划 §十一 A 组）：A1 治理对齐＋A2～A7 **全部闭合**
   （A2～A7 见下面六行，A1 取证见 `modlattice/docs/implementation/B12-evidence.md` 开头节）。
   **但 A 组清空不等于本机可闭合缺口已清**：计划 §五 B12 的九个实施项已逐条对表（见
-  `B12-evidence.md` 「实施项 1～9 逐条对表」节），实施项 1／2／3／4／9 已闭合，5／6／8 仅部分闭合，
-  对表暴露三处本机可闭合缺口（登记为 B12-T1～T3）：**T-1 已本日承接**——新增
+  `B12-evidence.md` 「实施项 1～9 逐条对表」节），实施项 1／2／3／4／9 已闭合，6 仅部分闭合，
+  5 与 8 的后半句由对表后的补件闭合；对表暴露三处本机可闭合缺口（登记为 B12-T1～T3）：
+  **T-1 已本日承接**——新增
   `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental`，真跑现场为增量前后各
   一轮、两轮退出码均 0 且 13／13 `PASSED`（门控下成立，默认核心门禁不产出结论）；
+  **T-3 也已本日承接**——新增 `modlattice/scripts/acceptance-manifest.py`＋同名 JSON 清单
+  （18 个必需 job／34 项必需资产）＋`scripts/tests/test_acceptance_manifest.py` 23 例自测，
+  `scripts/check.sh` 逐步写 `target/gate/steps.tsv` 并在末尾出总验收判定：无记录时实测
+  **BLOCKED／退出码 2**（`NOT_RECORDED 12／BLOCKED 6／OPEN_LEGACY 18／PASSED 16`），
+  必需 job／资产缺失不再只是「不报错」；
   仍开的是 **T-2**（`cargo doc` 未加 `-D warnings`，**23 条 rustdoc 警告不阻断**）与
-  **T-3**（验收清单与「必需 job／资产缺失⇒总验收 BLOCKED」判定缺失，
-  `scripts/tests/test_acceptance_manifest.py` 不存在）；
+  **T-3b**（`B02`～`B11` 除 `B12`、`P2-1`／`2`／`4`／`5`／`6`／`7`、`P4`、`P5` 共 **18 份早期证据
+  文档缺 `execution_id`／`commit_id` 绑定**，需逐批回补或明确归档豁免）；
   实施项 7（CI 按环境划分并真跑）归 B 组环境阻塞（Linux＋bubblewrap、Tauri 原生窗口、
   Node 22 基线、远端 CI）。A7 另登记**六条残余**（RISK-LEDGER「计划 §十一 A7」节）：发布无写侧治理端点、
   包正文不入内容寻址存储、`prototype-packages/` 落在 A6 快照范围之外、登记后包目录的外部改动未巡检、

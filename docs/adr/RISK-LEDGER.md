@@ -243,7 +243,13 @@
 > **不包含** rustdoc 断链已收口；
 > **B12-T3 验收清单与必需项判定缺失**——计划点名的新增件 `scripts/tests/test_acceptance_manifest.py`
 > 不存在，`evidence.py` 无「必需 job／资产缺失 ⇒ 总验收 BLOCKED／FAILED」机制（只能逐份人工对表）。
-> 三者不得由「A 组已清」推断已覆盖；B12 整批仍不达 VERIFIED。
+> ——**本日已承接**（转 MITIGATED）：新增 `modlattice/scripts/acceptance-manifest.py`＋同名 JSON 清单
+> （18 个必需 job／34 项必需资产）＋23 例自测，`scripts/check.sh` 逐步写 `target/gate/steps.tsv` 并在
+> 末尾出判定；本机实测「无记录⇒BLOCKED、退出码 2」（现场 `NOT_RECORDED 12／BLOCKED 6／OPEN_LEGACY 18／
+> PASSED 16`）；判定 BLOCKED 不让核心六步变红，但也不再声称总验收已过；
+> **新登记残余（OPEN，B12-T3b）**：`B02`～`B11`（除 `B12`）、`P2-1`／`2`／`4`／`5`／`6`／`7`、`P4`、`P5` 共
+> **18 份早期证据文档缺 `execution_id`／`commit_id` 绑定**，需逐批回补或明确归档豁免（伪造绑定不算闭合）。
+> 三者不得由「A 组已清」推断已覆盖；T-1／T-3 已于本日承接，T-2 与 T-3b 仍 OPEN，B12 整批仍不达 VERIFIED。
 
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；
