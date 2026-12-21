@@ -209,3 +209,21 @@ Remote MCP 生命周期由 B08 的 `modlattice-mcp/tests/remote_mcp_flow` 真实
 - §四 的「阶段 1 处置」与 §4.1 的「执行进展」同样不等于风险关闭：R-4 仍待阶段 2 裁决，R-11 仍待跨平台矩阵实测，**R-3 已于 F6 按既定处置落地**（不映射、不扩写矩阵 + 专用能力登记 + 待评审清单建档），但**矩阵本身的正式归并仍属阶段 2**；**风险关闭需对应 ADR 推进至 ACCEPTED 且证据齐备**（ADR-017 于 F2、ADR-018 于 F4、ADR-016 于 F6 已达此条件，但三者的 ACCEPTED 各自只覆盖自己的裁决范围：ADR-017 = 规范化摘要口径、ADR-018 = 组件归属 + 类型系统 interim 边界（**不等于 R-4 已关闭**）、ADR-016 = 全同步执行模型与阶段 3 引入 async 的分层（**不等于 IMPL-07 §18 的并发调度与取消已解决**））。
 - R-12 属**升级触发型**风险，无法靠一次测试关闭，只能靠“升级即重跑金标”的纪律持续缓解；R-13 同类（引擎升级即需重跑结构层基线）；R-14 则属**新增即需重跑**的纪律型风险——每加一个内容类持久化实体都要验一遍 `to_value`/`from_value` 往返，否则历史资产不可读；R-15 与 R-13/R-14 同属**依赖形态型**纪律风险（判定基准锁在第三方库的具体错误码/键名/版本行为上，换实现即需重跑正反例）。
 - **阶段 1 的 F2~F7 六个子阶段 VERIFIED，F1 停在 TESTED**（收口于 F7：`cargo test --workspace` 808 passed / 0 failed，62 套件，`bash modlattice/scripts/check.sh` 六项全绿 + TaskFlow Golden Project 真实进程退出码 0；逐阶段证据 `modlattice/docs/implementation/F1~F7-evidence.md`。**F1 未推 VERIFIED 是主动保留而非遗漏**：`.github/workflows/ci.yml` 已就位但仓库无 git remote、从未激活，按计划 §F1 的纪律不得谎报 CI 通过，可重复性由本地 `scripts/check.sh` 保证（见计划 §4.1 F1 行与 `F1-evidence.md`）。M1 出口的判定依据是 MLT-IMPL-01 §11 十条与 MLT-IMPL-08 §14 十二条，两者均不要求 §4.1 状态列取值必须为 VERIFIED，故此差异不影响 M1 达成结论）。但**这不等于上述任何一项风险关闭**：R-16 已于 **M1 评审（2026-12-19）裁决**：选「正式移交阶段 2」而非补进阶段 1，处置件为 IMPL-01 §14 **CH-001**（版本 1.0→1.1）+ 计划 §5 **P2-8**，`F7-evidence.md` 的 §7.7 表与 §11 第 10 项同步更新；但该口径差的**彻底关闭要等到阶段 2 完成 P2-8**（Requirement 类型注册 + 示例 Baseline 场景 + GP 断言重跑），届时才可宣布 IMPL-01 §7.7 十条全部达成；R-010 仅取得**部分缓解**（Golden Project 覆盖 BASE-04 的 16 条、部分 2 条、未触达 7 条，十一维中六维无证据）不得关闭；R-1 / R-4 / R-11 / R-15 本轮未新增证据也不影响其现状，R-13 的影响面因 F7 的十项能力契约而第三次扩大（契约判定仍锁在未冻结的引擎上）。
+
+## FV 承接登记（MLT-FV 轨道）
+
+> 权威定义在 `MLT-PLAN-FV-001` §14；本节仅登记编号与承接落点，**不复述风险正文**（§1.5 零抄录）。编号一律 `FV-R-nn`，前缀隔离使其不被本台账 §441 的 `R-\d+` 抽取与期望集校验捕获，与平台 `R-nn`/`R-0nn` 命名空间不串味；`MLT-ADR-025`/`MLT-ADR-026` 的 Risks 段引用这些编号。
+
+| 编号 | 权威定义指针 | 承接落点 | 状态 |
+|---|---|---|---|
+| FV-R-01 | MLT-PLAN-FV-001 §14 | FVP0-01 入库 + FVP0-09 xref 扩根（同 commit） | 已承接（本批） |
+| FV-R-02 | MLT-PLAN-FV-001 §14 | FVP1-05（报告数动态派生） | OPEN（FV-P1） |
+| FV-R-03 | MLT-PLAN-FV-001 §14 | FVP4-04（求解器子进程接入 + deps-check 禁令） | OPEN（FV-P4） |
+| FV-R-04 | MLT-PLAN-FV-001 §14 | FVP2-07 / FVP3-07（前置硬闸 + disjoint 断言） | OPEN（FV-P2/P3） |
+| FV-R-05 | MLT-PLAN-FV-001 §14 | FVP5-05 四维指标（空实现返 NOT_EXECUTED） | OPEN（FV-P5） |
+| FV-R-06 | MLT-PLAN-FV-001 §14 | FVP5 五元组缓存键（FV-010 §9.5） | OPEN（FV-P5） |
+| FV-R-07 | MLT-PLAN-FV-001 §14 | FVP1 探针定位措辞 + ADR-025 C12 时序声明 | 已承接（本批口径） |
+| FV-R-08 | MLT-PLAN-FV-001 §14 | FVP0 分批 commit + ADR-026 落点隔离 | 部分承接（FV-P0 分组） |
+| FV-R-09 | MLT-PLAN-FV-001 §14 | ADR-025 C13 合并裁决（FV-010 为主，FV-013 降为细化章节） | 已承接（本批） |
+| FV-R-10 | MLT-PLAN-FV-001 §14 | FVP5 VerificationGate 等级判定（UNKNOWN 不冒充） | OPEN（FV-P5） |
+| FV-R-11 | MLT-PLAN-FV-001 §14 | `MLT-FV-008` 状态空间预算要素正文核验 | OPEN（待核验） |
