@@ -30,7 +30,8 @@ class DependencyGateTests(unittest.TestCase):
     def test_every_delivery_member_is_required(self):
         for name in ["modlattice-adapter-common", "modlattice-rest", "modlattice-cli",
                      "modlattice-security", "modlattice-traceability", "modlattice-local",
-                     "modlattice-server", "modlattice-storage-sqlite", "modlattice-desktop"]:
+                     "modlattice-server", "modlattice-storage-sqlite", "modlattice-desktop",
+                     "modlattice-formal"]:
             with self.subTest(name=name):
                 meta = {**self.meta, "workspace_members": [n for n in self.meta["workspace_members"] if n != name]}
                 self.assertIn(name, "\n".join(GATE.validate(meta)))
@@ -88,6 +89,19 @@ class DependencyGateTests(unittest.TestCase):
     def test_taskflow_remains_leaf(self):
         self.add("modlattice-runtime", "taskflow", "dev")
         self.assertIn("反向依赖", self.problems())
+
+    # FV-P2 门禁自变异（MLT-PLAN-FV-001 §12③：门禁自身也要变异）：
+    def test_formal_is_leaf_and_rejects_solvers(self):
+        # 空依赖的 formal 必须绿（叶子契约 crate 基线）。
+        self.assertEqual(self.problems(), "")
+        # 向 formal 注入被禁求解器绑定必须红（§11 FV 禁令）。
+        self.setUp()
+        self.add("modlattice-formal", "z3-solver")
+        self.assertIn("被禁第三方依赖", self.problems())
+        # formal 越界依赖上层 crate 必须被叶子纪律拦下。
+        self.setUp()
+        self.add("modlattice-formal", "modlattice-application")
+        self.assertIn("formal 只依赖 kernel", self.problems())
 
 
 if __name__ == "__main__":

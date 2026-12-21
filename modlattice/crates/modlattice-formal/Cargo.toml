@@ -1,0 +1,23 @@
+[package]
+name = "modlattice-formal"
+description = "FV 机器契约资产（Schema/状态机/规则/夹具/registry）：FV-P2 / MLT-FV-CORE-IMPL-001~005，落点见 MLT-ADR-026"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = true
+
+[lints]
+workspace = true
+
+# 生产 lib 仅依赖 kernel（摘要口径复用 ContentDigest，ADR-017）+ serde。
+# 契约校验栈（jsonschema / serde_yaml）只在 tests/ 使用，故落 dev-dependencies，
+# 保持 FV-P2「只增不改」与最小生产依赖面；执行器/加载器进 src/ 属 FVP3-01 职责。
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+jsonschema = { workspace = true }
+serde_yaml = { workspace = true }
