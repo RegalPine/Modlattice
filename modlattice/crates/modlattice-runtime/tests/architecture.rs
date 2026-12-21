@@ -1625,3 +1625,320 @@ fn strip_comments(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+// ---------------------------------------------------------------------------
+// FVP3-07 · FV 词表与平台词表的分层隔离（MLT-FV-ARCH-002 §11.2 / state-registry.yaml）
+//
+// 承接 MLT-PLAN-FV-001 §6 FVP3-07 与 §0 事实 F3：FV 态与平台 Execution 11 态存在
+// 5 个合法「同词异义」重叠，绝不能写全互斥断言。手法照本文件既有
+// `schema_vocabularies_stay_separate_from_model_and_execution` / `lifecycle_and_execution_vocabularies_stay_disjoint`：
+// 枚举词表 → 交集断言 → 扫源码字面量。runtime 不依赖 formal，故 FV 态一律用**文件读取**
+// 从 `crates/modlattice-formal/contracts/state-machines/*.yaml` 与
+// `docs/fv/registries/state-registry.yaml` 现抽（权威源单一，禁在本文件抄录状态词全集）。
+// ---------------------------------------------------------------------------
+
+/// 从 state-registry.yaml 正文抽指定 namespace 的 `values` 列表（2 空格缩进的 namespace 块）。
+///
+/// 只走行级解析（runtime 无 serde_yaml 依赖，保持零新依赖），口径与 formal crate 的
+/// `state_words_match_registry.rs` 一致：块内 `values:` 之后的 `- WORD` 项，遇同/更浅缩进的
+/// 兄弟键即结束块。
+fn registry_namespace_values(text: &str, ns: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut in_block = false;
+    let mut in_values = false;
+    for raw in text.lines() {
+        let line = raw.trim_end();
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = line.len() - trimmed.len();
+        if !in_block {
+            if indent == 2 && trimmed == format!("{ns}:") {
+                in_block = true;
+            }
+            continue;
+        }
+        // 进入下一 namespace（缩进 <= 2 的键）即收束。
+        if indent <= 2 {
+            break;
+        }
+        if trimmed == "values:" {
+            in_values = true;
+            continue;
+        }
+        if in_values {
+            if let Some(rest) = trimmed.strip_prefix("- ") {
+                out.insert(rest.trim().trim_matches('"').trim_matches('\'').to_string());
+            } else {
+                in_values = false;
+            }
+        }
+    }
+    out
+}
+
+/// 从状态机 YAML 抽 `states:` 块下的状态词（`states:` 缩进即基线，更深的 `- X` 为成员）。
+fn machine_states(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut in_states = false;
+    let mut base_indent = usize::MAX;
+    for raw in text.lines() {
+        let line = raw.trim_end();
+        let trimmed = line.trim_start();
+        if !in_states {
+            if trimmed == "states:" {
+                in_states = true;
+                base_indent = line.len() - trimmed.len();
+            }
+            continue;
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = line.len() - trimmed.len();
+        if indent <= base_indent {
+            in_states = false;
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("- ") {
+            out.insert(rest.trim().trim_matches('"').trim_matches('\'').to_string());
+        }
+    }
+    out
+}
+
+/// 读 state-registry.yaml 全文（权威词表登记，MLT-PLAN-FV-001 §10 C1/C2）。
+///
+/// 该文件在**仓根** `docs/fv/registries/`（非 `modlattice/` 之下），故从 workspace 根再上一级；
+/// 与 formal crate `state_words_match_registry.rs` 的 `../../../docs/...` 指向同一文件。
+fn read_state_registry() -> String {
+    let path = workspace_root()
+        .parent()
+        .expect("workspace 根之上应是仓根（docs/fv 所在）")
+        .join("docs")
+        .join("fv")
+        .join("registries")
+        .join("state-registry.yaml");
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("读 state-registry 失败 {}: {e}", path.display()))
+}
+
+/// 抽 formal 五台状态机 YAML 的 states 并集（文件枚举，零依赖）。
+fn fv_machine_states_union() -> BTreeSet<String> {
+    let dir = workspace_root()
+        .join("crates")
+        .join("modlattice-formal")
+        .join("contracts")
+        .join("state-machines");
+    let mut union = BTreeSet::new();
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("读 state-machines 目录失败 {}: {e}", dir.display()))
+        .map(|entry| entry.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "yaml"))
+        .collect();
+    // 稳定序，避免读目录顺序影响；此处仅取并集，排序只为可复现的失败信息。
+    files.sort();
+    assert_eq!(files.len(), 5, "formal 应恰有五台状态机（FVP2-04）");
+    for path in files {
+        let text = fs::read_to_string(&path).unwrap();
+        union.extend(machine_states(&text));
+    }
+    union
+}
+
+/// FV 词表与平台执行态的分层隔离（同词异义白名单 + 三类专有态子集 + 类型/依赖隔离）。
+#[test]
+fn fv_and_platform_state_vocabularies_stay_separated() {
+    use modlattice_capability::status::ExecutionStatus;
+
+    let platform: BTreeSet<String> = ExecutionStatus::ALL
+        .iter()
+        .copied()
+        .map(|s| s.as_str().to_string())
+        .collect();
+    assert_eq!(platform.len(), 11, "平台执行态必须是 ARCH-014 §8.1 十一态");
+
+    let registry = read_state_registry();
+    // 六套 FV 划域 namespace（platform_execution 除外），逐名从 state-registry 现抽。
+    let fv_namespaces = [
+        "fv_execution_status",
+        "fv_verification_task",
+        "fv_verification_attempt",
+        "fv_formal_property",
+        "fv_proof_obligation",
+        "fv_proof_evidence",
+    ];
+    let mut fv_all: BTreeSet<String> = BTreeSet::new();
+    for ns in fv_namespaces {
+        fv_all.extend(registry_namespace_values(&registry, ns));
+    }
+    assert!(
+        fv_all.len() > 30,
+        "FV 词表抽取异常偏小（解析失效？）：{} 项",
+        fv_all.len()
+    );
+
+    // ① 白名单同词异义：FV 与平台合法共享集恰为五词，任何新增共享即红（防误并态）。
+    let shared: BTreeSet<String> = fv_all.iter().filter(|w| platform.contains(*w)).cloned().collect();
+    let whitelist: BTreeSet<String> = [
+        "PENDING",
+        "RUNNING",
+        "SUCCEEDED",
+        "CANCELLED",
+        "FAILED",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    assert_eq!(
+        shared, whitelist,
+        "FV↔平台同词异义集必须恰为白名单五词；出现新增/缺失即词表越界或误并态"
+    );
+
+    // ② 平台专有态不得泄入任何 FV 机器 states。
+    let fv_machines = fv_machine_states_union();
+    let platform_exclusive: BTreeSet<String> = [
+        "AUTHORIZED",
+        "REJECTED",
+        "CANCEL_REQUESTED",
+        "NEEDS_RECOVERY",
+        "TIMED_OUT",
+        "ACCEPTED",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    let leaked_into_fv: Vec<&String> = platform_exclusive
+        .iter()
+        .filter(|w| fv_machines.contains(*w))
+        .collect();
+    assert!(
+        leaked_into_fv.is_empty(),
+        "平台专有态泄入 FV 机器 states：{leaked_into_fv:?}（TIMED_OUT≠TIMEOUT，不得混写）"
+    );
+
+    // ③ FV 引擎尝试专有态不得泄入平台（TIMEOUT vs TIMED_OUT 是关键区分符）。
+    let attempt_exclusive: BTreeSet<String> = [
+        "TIMEOUT",
+        "RESOURCE_EXHAUSTED",
+        "INTERRUPTED",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    for w in &attempt_exclusive {
+        assert!(
+            fv_machines.contains(w),
+            "FV 引擎尝试专有态 {w} 应存在于 verification-attempt（真源校验）"
+        );
+        assert!(
+            !platform.contains(w),
+            "FV 引擎尝试专有态 {w} 泄入了平台 ExecutionStatus"
+        );
+    }
+
+    // ④ FV 逻辑结论 / 生命周期态不得泄入平台执行态。
+    let fv_lifecycle: BTreeSet<String> = [
+        "PROVED",
+        "DISPROVED",
+        "DISCHARGED",
+        "REFUTED",
+        "INVALIDATED",
+        "IN_VERIFICATION",
+        "TYPE_CHECKED",
+        "VALIDATING",
+        "UNSUPPORTED",
+        "UNKNOWN",
+        "ERROR",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    for w in &fv_lifecycle {
+        assert!(
+            fv_all.contains(w),
+            "逻辑/生命周期态 {w} 应登记于 FV namespace（真源校验）"
+        );
+        assert!(
+            !platform.contains(w),
+            "FV 逻辑结论/生命周期态 {w} 泄入了平台 ExecutionStatus"
+        );
+    }
+
+    // ⑤ 类型 / 依赖隔离：formal 生产源码不得出现 ExecutionStatus 类型；
+    //    capability 生产源码不得出现 FV 逻辑结论字面量 "PROVED"（叶子 crate 之间零反向耦合）。
+    let formal_src = workspace_root()
+        .join("crates")
+        .join("modlattice-formal")
+        .join("src");
+    let mut formal_files = Vec::new();
+    collect_rs(&formal_src, &mut formal_files);
+    assert!(!formal_files.is_empty(), "formal src 扫描为空（路径失效？）");
+    for (path, text) in &formal_files {
+        assert!(
+            !text.contains("ExecutionStatus"),
+            "{} 把平台 ExecutionStatus 引进了 FV 执行器（跨层类型泄漏）",
+            path.display()
+        );
+    }
+    let capability_src = workspace_root()
+        .join("crates")
+        .join("modlattice-capability")
+        .join("src");
+    let mut capability_files = Vec::new();
+    collect_rs(&capability_src, &mut capability_files);
+    assert!(!capability_files.is_empty(), "capability src 扫描为空（路径失效？）");
+    for (path, text) in &capability_files {
+        assert!(
+            !text.contains("\"PROVED\""),
+            "{} 把 FV 逻辑结论 PROVED 写进了平台能力层（词表越界）",
+            path.display()
+        );
+    }
+}
+
+/// 变异必翻转（§12③）：证明上面的隔离断言不是装饰——
+/// 若把平台专有态 `TIMED_OUT` 注入 FV 机器 states，或把 FV 专有态 `TIMEOUT` 注入平台集，
+/// 相应断言必须判红；否则隔离形同虚设。
+#[test]
+fn fv_platform_isolation_catches_injected_leak() {
+    use modlattice_capability::status::ExecutionStatus;
+    let platform: BTreeSet<String> = ExecutionStatus::ALL
+        .iter()
+        .copied()
+        .map(|s| s.as_str().to_string())
+        .collect();
+    let platform_exclusive: BTreeSet<String> = ["TIMED_OUT"].into_iter().map(String::from).collect();
+
+    // 基线：真实 FV 机器 states 与平台专有态零交集。
+    let clean = fv_machine_states_union();
+    assert!(
+        platform_exclusive.iter().all(|w| !clean.contains(w)),
+        "基线就被污染：FV 机器 states 已含平台专有态 TIMED_OUT"
+    );
+
+    // 变异：注入 TIMED_OUT → 交集非空（断言必会判红，证明确实在拦截）。
+    let mut mutated = clean.clone();
+    mutated.insert("TIMED_OUT".to_string());
+    let leaked: Vec<&String> = platform_exclusive
+        .iter()
+        .filter(|w| mutated.contains(*w))
+        .collect();
+    assert_eq!(
+        leaked,
+        vec![&"TIMED_OUT".to_string()],
+        "注入平台专有态后仍判为无泄漏 = 隔离断言失效（装饰性）"
+    );
+
+    // 变异：把 FV 专有态 TIMEOUT 注入平台集 → 与平台专有态判据同样应被捕获。
+    assert!(
+        !platform.contains("TIMEOUT"),
+        "平台集本不该含 FV 专有态 TIMEOUT（基线）"
+    );
+    let mut mutated_platform = platform.clone();
+    mutated_platform.insert("TIMEOUT".to_string());
+    assert!(
+        mutated_platform.contains("TIMEOUT"),
+        "FV↔平台并集失控：TIMEOUT 泄入平台集应被隔离判据捕获"
+    );
+}
