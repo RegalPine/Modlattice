@@ -29,7 +29,7 @@ use taskflow::e2e::gt_report::{
     self, GtStatus, GtVerdict, UI_REPORT_ENV, adjudicate, adjudicate_ui, combine, gt_matrix,
     parse_report, parse_ui_report, render_combined_table, summary,
 };
-use taskflow::e2e::{phase4_generation, phase5_verification};
+use taskflow::e2e::{GoldenProjectE2E, phase4_generation, phase5_verification};
 
 /// 开启 GT 真实业务运行的环境开关（与 phase5 真实构建同源）。
 const REAL_RUN_ENV: &str = "MODLATTICE_TASKFLOW_REAL_BUILD";
@@ -325,6 +325,121 @@ fn gt_browser_readback_passes_for_the_generated_project() {
 
 fn render_table_plain(verdicts: &[GtVerdict]) -> String {
     gt_report::render_table(verdicts)
+}
+
+// ==================== 第 3 层：真实标签增量后重跑原有 GT（计划 §五 B12 实施项 5 后半句）===================
+
+/// 承接台账 B12-T1：过往的「回归」只到领域模型（`incremental.rs::run_regression` 比实体名
+/// ＋再验证＋门禁），**从不重跑 GT 套件**，所以「增量把既有功能改坏了没有」在生成工程侧无从证伪。
+/// 本用例把三件事串成一条真实链路：
+///
+/// 1. 渲染生成工程并**真跑一次** GT 套件，作为增量前基线（13 条全过、退出码 0）；
+/// 2. 用独立宿主跑**真实标签增量**（Phase 1／2 ＋十三步，非模拟）；
+/// 3. 对**同一个**生成工程**重跑同一套 GT**，要求仍全过、观测到的编号不少于增量前，
+///    且首轮观测文件逐字未变（重跑不得覆盖历史取证件，否则旧数据不存在）。
+///
+/// 与第 2 层同口径：未开 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 时只声明「不产出结论」，不降级为通过。
+#[test]
+fn gt_suite_is_rerun_after_the_real_tag_incremental() {
+    if !real_run_enabled() {
+        eprintln!("GT 真实运行未开启（设 {REAL_RUN_ENV}=1）：本用例不产出「增量后 GT 仍通过」结论");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let gen_dir = render_project(dir.path());
+
+    // 1) 增量前基线：同一个工程先跑一次。
+    let before_report = dir.path().join("gt-before-incremental.jsonl");
+    let first =
+        phase5_verification::run_functional_suite(&gen_dir, "EXEC-GT-T1-BEFORE", &before_report)
+            .expect("增量前 GT 套件应能真跑");
+    let first_observed = parse_report(&first.report_text)
+        .unwrap_or_else(|issues| panic!("增量前观测不合法: {issues:?}"));
+    let first_verdicts = adjudicate(&first_observed);
+    let first_bytes = std::fs::read(&before_report).expect("首轮观测文件应落在取证路径上");
+    assert_eq!(
+        first.exit_code,
+        Some(0),
+        "增量前基线真跑退出码非 0:\n{}",
+        render_table_plain(&first_verdicts)
+    );
+    assert!(
+        first_verdicts.iter().all(|v| v.status == GtStatus::Passed),
+        "增量前基线未全过:\n{}",
+        render_table_plain(&first_verdicts)
+    );
+
+    // 2) 真实标签增量：CoreHost 不可在同一数据目录重复装配，因此用独立宿主。
+    let host_dir = tempfile::tempdir().unwrap();
+    let evidence = {
+        let mut e2e = GoldenProjectE2E::try_new(host_dir.path()).expect("宿主应装配成功");
+        e2e.run_phase1().expect("Phase 1 应成功");
+        e2e.run_phase2().expect("Phase 2 应成功");
+        let phase = e2e.run_incremental().expect("上游齐备时十三步增量应成功");
+        assert!(phase.success, "增量阶段应判定成功: {:?}", phase.details);
+        phase.details["incremental_evidence"].clone()
+    };
+    assert_eq!(evidence["all_steps_completed"], serde_json::json!(true));
+    assert_eq!(
+        evidence["regression"]["core_capabilities_preserved"],
+        serde_json::json!(true),
+        "增量未保留原有核心实体，后面的 GT 重跑就没有意义"
+    );
+
+    // 3) 增量后对同一工程重跑原有 GT。
+    let after_report = dir.path().join("gt-after-incremental.jsonl");
+    let second =
+        phase5_verification::run_functional_suite(&gen_dir, "EXEC-GT-T1-AFTER", &after_report)
+            .expect("增量后应能重跑同一套 GT");
+    let second_observed = parse_report(&second.report_text).unwrap_or_else(|issues| {
+        panic!(
+            "增量后观测不合法（退出码 {:?}）: {issues:?}",
+            second.exit_code
+        )
+    });
+    let second_verdicts = adjudicate(&second_observed);
+    persist_evidence(
+        "rerun",
+        &serde_json::json!({
+            "suite": "gt-rerun-after-incremental",
+            "before_exit_code": first.exit_code,
+            "before_execution": first.execution,
+            "before_case_count": first_observed.len(),
+            "after_exit_code": second.exit_code,
+            "after_execution": second.execution,
+            "after_case_count": second_observed.len(),
+            "incremental_host_execution": host_dir.path().display().to_string(),
+            "incremental_baseline": evidence["project_baseline"],
+            "summary": summary(&second_verdicts),
+            "table": render_table_plain(&second_verdicts),
+        }),
+    );
+    assert_eq!(
+        second.exit_code,
+        Some(0),
+        "增量后重跑 GT 退出码非 0:\n{}",
+        render_table_plain(&second_verdicts)
+    );
+    assert!(
+        second_verdicts.iter().all(|v| v.status == GtStatus::Passed),
+        "增量后重跑 GT 未全过:\n{}",
+        render_table_plain(&second_verdicts)
+    );
+    // 原有 GT 一条都不能少：重跑观测到的编号集必须包含增量前全部编号。
+    let missing: Vec<&String> = first_observed
+        .keys()
+        .filter(|id| !second_observed.contains_key(*id))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "增量后重跑丢掉了原有 GT 观测: {missing:?}"
+    );
+    // 旧数据仍存在：首轮观测文件必须逐字未变。
+    assert_eq!(
+        std::fs::read(&before_report).expect("首轮观测文件应仍可读"),
+        first_bytes,
+        "增量后重跑覆盖了首轮 GT 观测文件，历史结论不可回读"
+    );
 }
 
 /// 把判定结果落到取证目录（未设置开关时只打印，不静默丢弃）。

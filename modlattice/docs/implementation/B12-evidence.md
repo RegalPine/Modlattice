@@ -633,19 +633,84 @@ detail: "0001_init：table models already exists" })`：
 | 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论** |
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4） | 见上面 A4 节（变异注入均真实报红） | 逐条 GT 事件仍未入平台侧链路（A4 残余） |
 | 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09 | 十八份证据仍不落 `execution_evidence` 表（A6 残余①） |
-| 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **部分** | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension` | **「增量后重跑原有 GT」无任何用例**：`incremental_evolution.rs` 全文不出现 `GT-`／`functional_tests` 引用——本机可闭合的真实缺口 |
+| 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **部分** | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5 | `cargo doc` **未加 `-D warnings`**，本轮实测仍有 **7 个目标共 23 条 rustdoc 警告**（`modlattice-mcp` 14、`taskflow` 4、desktop／security／schema／repository／cli 各 1）但不阻断——所以「断链已收口」不成立，不得笼统写成「六步全绿含 rustdoc」 |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
 | 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **部分** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查 | 计划点名的新增件 `scripts/tests/test_acceptance_manifest.py` **不存在**；`evidence.py` 无「必需 job／资产缺失 ⇒ 总验收判 BLOCKED」的机制，缺项只是不报错 |
 | 9 无 remote 时只声明本地门禁 | **已闭合（纪律）** | 本文件与 B11／M8／进度各节逐次写明「未推送、无 remote、不声称 GitHub Actions 运行过」 | — |
 
-对表结论（三处新登记，均为本机可闭合，不再笼统写「A 组已清」）：
+对表结论（三处新登记）：
 
-- **T-1**：增量后重跑原有 GT 无用例覆盖（实施项 5 后半句）；
+- **T-1**：增量后重跑原有 GT 无用例覆盖（实施项 5 后半句）——**本批已承接**，见下面 T-1 节；
 - **T-2**：rustdoc 断链未入门禁（23 条现存警告不阻断，实施项 6 的「rustdoc broken links」）；
 - **T-3**：验收清单与「必需 job／资产缺失⇒BLOCKED」判定缺失（实施项 8 后半句）。
 
 其余未闭合项（实施项 7、以及 2／4 的后半句边界）分别归 B 组环境阻塞与 A4／A6 既有残余，不重复登记。
+
+## 追加（2026-12-21，B12-T1）：真实标签增量后重跑原有 GT
+
+### 落点
+
+`examples/taskflow/tests/functional_tests_gt.rs` 新增第 3 层用例
+`gt_suite_is_rerun_after_the_real_tag_incremental`（约 110 行新体），串起三段真实链路：
+
+1. 渲染生成工程并真跑一次 GT 套件作增量前基线（退出码必为 0、13 条全过）；
+2. 在**独立数据目录**的宿主上跑真实标签增量（Phase 1／2 ＋十三步；`CoreHost` 不可在同一目录
+   重复装配，故不得复用同一目录）；
+3. 对**同一个**生成工程重跑同一套 GT，要求仍全过、观测编号集不少于增量前、
+   且首轮观测文件逐字未变（重跑不得覆盖历史取证件）。
+
+默认不开关时走 early-return 只打印「不产出结论」，与第 2 层同口径；本轮同目录的
+`functional_tests_gt` 因此由 **7 passed → 8 passed**。
+
+### 现场（`.verify-taskflow/a8-gt-rerun.log` ＋ `a8-evidence/gt-verdict-rerun.json`）
+
+`MODLATTICE_TASKFLOW_REAL_BUILD=1 MODLATTICE_GT_EVIDENCE_DIR=… cargo test -p taskflow
+--test functional_tests_gt -- gt_suite_is_rerun_after_the_real_tag_incremental`
+→ **1 passed / 0 failed / 20.63 s / GT_RERUN_EXIT=0**：
+
+| 字段 | 增量前 | 增量后 |
+|---|---|---|
+| `execution_id` | `EXEC-GT-T1-BEFORE:gt-functional` | `EXEC-GT-T1-AFTER:gt-functional` |
+| 命令 | `cargo test --offline --test functional -- --test-threads=1` | 同 |
+| `exit_code`／`succeeded` | `0`／`true` | `0`／`true` |
+| `elapsed_ms` | `19472` | `200`（二进制已构建，属真实重跑而非重编） |
+| `stdout_digest` | `182853a2…0900e10` | `d2880759…ab82cbd`（两次不同 ⇒ 真跑了两遭） |
+| 判定 | 13／13 `PASSED`，`not_executed 0`／`failed 0` | 13／13 `PASSED`，同上 |
+
+增量侧回读：`all_steps_completed=true`、`regression.core_capabilities_preserved=true`，
+Project Baseline 真实落库（`baseline_id 01a29952-4e9d-77c2-a06d-0ee8060094c9`、
+`frozen_digest a1bcdd8d…48866b`、`artifact_count 3`、`verified true`、
+`prototype_version_ref taskflow-react-rust-sqlite@1.0.0`）。
+
+### T-1 闭合范围与仍存的边界
+
+- 闭合的是「**重跑了原有 GT**」＋「**历史取证件不被覆盖**」＋「**GT 编号集不缩减**」三件；
+- **未闭合**：生成工程库内旧行在第二轮后的存在性仍靠该工程自带的
+  `GT-011 db_row_still_present` 观测间接表达，平台侧没有该工程数据库的直接读取端口（属 A2 写侧／
+  读侧收口范围）；而「增量产物真的进到该工程」也未验——本例的标签增量跑在独立宿主上，
+  生成工程不会因而重建（否则 GT 基线就变了），所以它证的是「平台增量与既有 GT 不相互破坏」，
+  **不是**「带标签的新工程仍跑对旧 GT」——后者需先把增量接到 phase4 渲染链，登记为残余；
+- 默认核心门禁不产出本项结论（开关不开只打印），不得拿「functional_tests_gt 8 passed」当重跑已做。
+
+### T-1 门禁复跑（新增用例后真实执行）
+
+`bash scripts/check.sh`（`.verify-taskflow/a7-check.log`）与 `python3 ../poc/scripts/xref-check.py`
+（`.verify-taskflow/a7-xref.log`）在本批代码落地后重跑：
+
+| 门禁 | 结果 |
+|---|---|
+| `check.sh` 退出码 | `CHECK_EXIT=0`（六步全走完，desktop feature 编译/lint/单测 `EXECUTED`） |
+| `cargo test --workspace` | **2167 passed / 0 failed**（`CI-evidence.md` 记「2168 条用例」），较上一轮基线 2166 增加 1 条，正是本批新增用例 |
+| `execution_id` | `EXEC-cb13579-00950-160108`（commit `cb13579` ＋本批未提交改动） |
+| `xref-check.py` | `XREF_EXIT=0`，四向交叉引用可解析、状态四处一致 |
+| fixtures | `Ran 40 / OK` ＋ `Ran 20 / OK` |
+
+该轮门禁里新用例只走 early-return 分支（未设 `MODLATTICE_TASKFLOW_REAL_BUILD`），因此**门禁数
+只能证明「用例已进套件且默认路径不谎报结论」**；「增量后 GT 仍全过」的结论只来自上一节开关现场。
+同一轮 `cargo doc --workspace --no-deps` 仍产出 23 条 rustdoc 警告（含 `taskflow` lib doc 4 条）
+而不阻断，即台账 B12-T2 仍未闭合。
+
 
 
 

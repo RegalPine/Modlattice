@@ -225,10 +225,18 @@
 > **2026-12-21 再追加（计划 §五 B12 实施项 1～9 逐条对表）**：§十一 A 组七片已全部闭合，
 > 但 A 组是按出口判据列的切片，**不等于 §五 B12 九个实施项的逐条状态**。本轮把九项逐条对到
 > 已存在的真实用例（落点见 `modlattice/docs/implementation/B12-evidence.md` 对表节）：
-> 1／2／3／4／9 已闭合，7 属 B 组环境阻塞，5／6／8 **仅部分闭合**，新暴露三处本机可闭合缺口（均 OPEN）：
+> 1／2／3／4／9 已闭合，7 属 B 组环境阻塞，5／6／8 **仅部分闭合**，新暴露三处本机可闭合缺口
+> （登记当时均为 OPEN，下列逐条标注当日进展）：
 > **B12-T1 标签增量后未重跑原有 GT**——`incremental_evolution.rs` 全文不引用 `GT-`／`functional_tests`，
 > 而 §五 B12 实施项 5 后半句明确要求「增量后重跑原有 GT 并确认旧数据仍存在」；现只有
 > `tag_incremental_runs_thirteen_steps_and_preserves_prior_data` 守住了后半句的旧数据部分；
+> ——**本日已承接**（转 MITIGATED，门控下成立）：新增
+> `examples/taskflow/tests/functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental`，
+> 真跑现场为增量前后各一轮、两轮退出码均 0 且 13／13 `PASSED`、两轮 `stdout_digest` 不同
+> （`EXEC-GT-T1-BEFORE／AFTER`，取证 `a8-evidence/gt-verdict-rerun.json`）；保留边界：该重跑属
+> `MODLATTICE_TASKFLOW_REAL_BUILD` 门控（默认核心门禁不产出结论），且增量跑在独立宿主上、
+> 生成工程不因而重建，故证的是「平台增量与既有 GT 不相互破坏」而非「带标签的新工程仍跑对旧 GT」
+> ——后者需先把增量接到 phase4 渲染链，仍 OPEN；
 > **B12-T2 rustdoc 断链未入门禁**——`scripts/check.sh` 的 `cargo doc --workspace --no-deps` 未加
 > `-D warnings`，本轮实测仍有 7 个目标共 **23 条警告**（`modlattice-mcp` 14、`taskflow` 4、
 > desktop／security／schema／repository／cli 各 1）不阻断，所以历史上「六步全绿」的说法
