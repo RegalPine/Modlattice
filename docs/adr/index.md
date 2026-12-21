@@ -34,6 +34,8 @@
 | MLT-ADR-022 | Embedded stdio＋Remote MCP P0 | DEFERRED | B02／B08 | B02 | B02 | modlattice/docs/implementation/B02-evidence.md（业务接线未完成） | - |
 | MLT-ADR-023 | model.revision.create 独立（CAP-MOD-13）与实例／类型发现拆分（三协议接线待 B08） | ACCEPTED | B05 | B05 | B05 | modlattice/docs/implementation/B05-evidence.md | - |
 | MLT-ADR-024 | 类型系统完整语义统一（生成前置与 Ownership 执行落地待 B06） | ACCEPTED | B05 | B05 | B05 | modlattice/docs/implementation/B05-evidence.md | - |
+| MLT-ADR-025 | FV 与平台权威口径对齐（状态/结果/错误/编号命名空间） | PROPOSED | 无 | - | - | docs/fv/registries/state-registry.yaml；docs/fv/registries/interface-registry.yaml | - |
+| MLT-ADR-026 | FV 工程落点（双叶子 crate）与存储 SQLite-only 收敛 | PROPOSED | 无 | - | - | docs/plans/Modlattice 形式化验证分阶段执行计划.md | - |
 
 ## 历史编号映射与现行范围
 - 根 ADR-019（Template Engine）和 ADR-020（Generation Journal）保持编号；实施目录原 ADR-019（rmcp）重编号 ADR-021，原 ADR-020（stdio）重编号 ADR-022。
@@ -79,6 +81,8 @@
 | MLT-ADR-022 | `modlattice/docs/adr/MLT-ADR-022-stdio-p0-transport.md` | DEFERRED（Embedded／Remote 真接线未完成） |
 | MLT-ADR-023 | `MLT-ADR-023-model-revision-discovery.md` | 已建，**ACCEPTED**（B05：`model.revision.create`→新增 CAP-MOD-13、`model.discover`→CAP-MOD-03 仅实例搜索、类型发现拆为 `schema.types.discover`→CAP-SCH-05；矩阵 §5.1／§6.1 显式映射运行时 ID 与契约版本。已登记 Definition 的 `provenance` 没有原地改写。REST／CLI／MCP 接线待 B08。半可逆） |
 | MLT-ADR-024 | `MLT-ADR-024-type-semantics-unification.md` | 已建，**ACCEPTED**（B05：十类 `PrimitiveType` 保留，`TypeRef` 13 变体的判定由 `TypeResolver` 唯一承担；运行时粗筛迁回 schema，`model.validate.semantic` 以 1.1.0 表达收紧；`projection.rs` 承 `TypeRef`→2020-12 投影与内部 `$ref` 闸门；旧线形态与 canonical 金标不变。生成前置与 Ownership 执行属 B06，不等于 R-4 关闭。难逆） |
+| MLT-ADR-025 | `MLT-ADR-025-fv-authority-alignment.md` | 已建，PROPOSED（FV-P0 docs-only：C1/C2 状态机分层、C3 错误码改名、C8 命名空间、C12 引擎时序、C13 增量主文档、C14 §17 对齐、§9.4 编号归并的权威口径裁决；机器校验待 FV-P2/P3） |
+| MLT-ADR-026 | `MLT-ADR-026-fv-engineering-placement.md` | 已建，PROPOSED（FV-P0 docs-only：C4 逻辑清单+双叶子 crate、C5 SQLite-only 收敛；覆盖 FV-IMPL-ADR-001 物理分离读法；crate 骨架待 FV-P2） |
 
 > 未被任何 PoC 触达且无任何可记证据的编号（012）仍为 ARCH-015 §4.4 预留目录，**阶段 0 不预建空壳记录**；对应预研 spike 完成后按 `template.md` 建档并保持 PROPOSED/DEFERRED。已建档的 006/007/008/009/011/013/015 均携带实质内容（实测候选对比 + 待验证问题清单），非空壳。
 >

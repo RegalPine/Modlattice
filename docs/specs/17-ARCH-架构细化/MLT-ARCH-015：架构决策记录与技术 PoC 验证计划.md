@@ -217,6 +217,13 @@ B02 按根 `docs/adr/index.md` 的唯一编号登记补齐阶段 4 历史编号�
 | MLT-ADR-023 | 独立 model.revision.create 与模型实例／类型发现语义（B05 建档，ACCEPTED；三协议接线待 B08） |
 | MLT-ADR-024 | 类型、生成前置、Ownership 与能力入口统一（B05 建档，ACCEPTED 限类型全集语义；生成前置与 Ownership 执行落地待 B06） |
 
+FV 轨道（MLT-PLAN-FV-001 FV-P0）经全局查重后新增：
+
+| 编号 | 主题 |
+|---|---|
+| MLT-ADR-025 | FV 与平台权威口径对齐（FV-P0 建档，PROPOSED） |
+| MLT-ADR-026 | FV 工程落点与存储收敛（FV-P0 建档，PROPOSED） |
+
 根与实施目录共用唯一登记表，实施 ADR-006 为标明所属主记录的历史补充，不能作为第二份同编号主记录。历史 PoC 仍按其原始 PROPOSED／DEFERRED 分级；后续实施 ACCEPTED 必须单独关联 Implementation Evidence。Embedded 和 Remote 都属于现行完整 P0。缺 PG／Linux／Desktop 实测时对应维度保持 BLOCKED，不把选型声明当验证。
 
 以上是 ADR 目录，不代表所有 ADR 已经逐项批准。
