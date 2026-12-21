@@ -1,0 +1,130 @@
+# ProofObligation 状态机
+# 规范来源: MLT-FV-CORE-002 §4.2（态集 + mermaid 转换图）; 态集单一真源见 state-registry.yaml fv_proof_obligation。
+# FVP2-04: states 逐字等于 state-registry.fv_proof_obligation.values。
+# DISCHARGED 不得仅人工置位; BLOCKED 不得聚合为 UNKNOWN; UNSUPPORTED 不得伪装成失败（CORE-002 §4.2 约束）。
+source_spec: MLT-FV-CORE-002
+source_clause: "§4.2"
+state_machine:
+  machine_id: proof-obligation
+  version: 1.0.0
+  initial_state: DRAFT
+  states:
+    - DRAFT
+    - OPEN
+    - READY
+    - IN_PROGRESS
+    - DISCHARGED
+    - REFUTED
+    - UNKNOWN
+    - BLOCKED
+    - UNSUPPORTED
+    - INVALIDATED
+    - CANCELLED
+    - ERROR
+  transitions:
+    - id: establish
+      from: DRAFT
+      to: OPEN
+      event: OBLIGATION_DEFINED
+      guard:
+        - definition_complete
+    - id: mark-ready
+      from: OPEN
+      to: READY
+      event: PRECONDITIONS_SATISFIED
+      guard:
+        - dependencies_discharged
+        - context_available
+    - id: start-execution
+      from: READY
+      to: IN_PROGRESS
+      event: EXECUTION_STARTED
+      guard:
+        - actor_has_execute_permission
+        - verification_task_bound
+    - id: open-blocked
+      from: OPEN
+      to: BLOCKED
+      event: DEPENDENCY_BLOCKED
+      guard:
+        - blocking_dependency_open
+    - id: ready-blocked
+      from: READY
+      to: BLOCKED
+      event: DEPENDENCY_BLOCKED
+      guard:
+        - blocking_dependency_open
+    - id: unblock
+      from: BLOCKED
+      to: READY
+      event: BLOCK_RESOLVED
+      guard:
+        - blocking_dependencies_resolved
+    - id: discharge
+      from: IN_PROGRESS
+      to: DISCHARGED
+      event: RESULT_DISCHARGE_ACCEPTED
+      guard:
+        - valid_verification_result_exists
+    - id: refute
+      from: IN_PROGRESS
+      to: REFUTED
+      event: RESULT_REFUTE_ACCEPTED
+      guard:
+        - valid_counterexample_exists
+    - id: unknown
+      from: IN_PROGRESS
+      to: UNKNOWN
+      event: RESULT_UNKNOWN
+      guard: []
+    - id: unsupported
+      from: IN_PROGRESS
+      to: UNSUPPORTED
+      event: CAPABILITY_UNSUPPORTED
+      guard: []
+    - id: error
+      from: IN_PROGRESS
+      to: ERROR
+      event: EXECUTION_ERROR
+      guard: []
+    - id: cancel-from-open
+      from: OPEN
+      to: CANCELLED
+      event: OBLIGATION_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: cancel-from-ready
+      from: READY
+      to: CANCELLED
+      event: OBLIGATION_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: cancel-from-progress
+      from: IN_PROGRESS
+      to: CANCELLED
+      event: OBLIGATION_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: invalidate-discharged
+      from: DISCHARGED
+      to: INVALIDATED
+      event: CONTEXT_CHANGED
+      guard:
+        - model_or_assumption_or_baseline_changed
+    - id: invalidate-refuted
+      from: REFUTED
+      to: INVALIDATED
+      event: CONTEXT_CHANGED
+      guard:
+        - model_or_assumption_or_baseline_changed
+    - id: invalidate-unknown
+      from: UNKNOWN
+      to: INVALIDATED
+      event: CONTEXT_CHANGED
+      guard:
+        - model_or_assumption_or_baseline_changed
+    - id: reopen
+      from: INVALIDATED
+      to: OPEN
+      event: REVALIDATION_SCHEDULED
+      guard: []

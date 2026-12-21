@@ -1,0 +1,32 @@
+# 结果映射规则：可满足性语义（MODEL_SATISFIABILITY / PROPERTY_SATISFIABILITY / REACHABILITY）
+# 规范来源: MLT-FV-CORE-IMPL-004 §6.4（核心映射规则表）。可满足性结论不等于属性成立/被证伪。
+source_spec: MLT-FV-CORE-IMPL-004
+source_clause: "§6.4"
+mapping_rule_set:
+  set_id: result-mapping-satisfiability
+  version: 1.0.0
+  rules:
+    - rule_id: model-sat-to-satisfiable
+      input: {query_semantics: MODEL_SATISFIABILITY, raw_result: SAT}
+      output: {logical_result: SATISFIABLE}
+      note: 仅说明存在满足模型, 不证明某个独立属性成立
+    - rule_id: model-unsat-to-unsatisfiable
+      input: {query_semantics: MODEL_SATISFIABILITY, raw_result: UNSAT}
+      output: {logical_result: UNSATISFIABLE}
+      note: 仅说明当前约束集合不可满足, 不代表任意目标命题被证明
+    - rule_id: property-sat-to-satisfiable
+      input: {query_semantics: PROPERTY_SATISFIABILITY, raw_result: SAT}
+      output: {logical_result: SATISFIABLE}
+    - rule_id: property-unsat-to-unsatisfiable
+      input: {query_semantics: PROPERTY_SATISFIABILITY, raw_result: UNSAT}
+      output: {logical_result: UNSATISFIABLE}
+    - rule_id: reachability-sat-to-satisfiable
+      input: {query_semantics: REACHABILITY, raw_result: SAT}
+      output: {logical_result: SATISFIABLE}
+      conditions:
+        - target_state_reachable
+        - trace_is_valid
+  prohibitions:
+    - SATISFIABLE must not be silently upgraded to PROVED
+    - UNSATISFIABLE must not be silently mapped to DISPROVED of an unrelated target
+    - SAT and UNSAT require an explicit query_semantics (CORE-IMPL-004 §5.5)

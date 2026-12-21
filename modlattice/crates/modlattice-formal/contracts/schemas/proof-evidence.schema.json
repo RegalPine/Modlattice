@@ -1,0 +1,434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/evidence/proof-evidence/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-004",
+  "x-source-clause": "§9.2",
+  "title": "ProofEvidence",
+  "description": "Evidence object supporting a verification conclusion. Source: MLT-FV-CORE-IMPL-004 §9.2. Its lifecycle is the fv_proof_evidence state set (MLT-FV-CORE-002 §4.6). Counterexample (§8.3), EvidenceManifest (§10.2) and EvidenceValidation (§11.4) are inlined as $defs.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "evidence_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "identity": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    },
+    "revision": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+    },
+    "evidence_type": {
+      "type": "string",
+      "enum": [
+        "PROOF_CERTIFICATE",
+        "PROOF_TERM",
+        "KERNEL_CHECK_RESULT",
+        "COUNTEREXAMPLE",
+        "MODEL_INSTANCE",
+        "EXECUTION_TRACE",
+        "ENGINE_TRANSCRIPT",
+        "TRANSLATION_ARTIFACT",
+        "SEMANTIC_CHECK_RESULT",
+        "REPRODUCTION_PACKAGE",
+        "MANUAL_REVIEW",
+        "CUSTOM"
+      ]
+    },
+    "result_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "attempt_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "artifact_media_type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "artifact_uri": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2048
+    },
+    "artifact_hash": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "producer_type": {
+          "type": "string",
+          "enum": [
+            "ENGINE",
+            "ADAPTER",
+            "CHECKER",
+            "AGENT",
+            "HUMAN",
+            "SYSTEM"
+          ]
+        },
+        "producer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "producer_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "producer_type",
+        "producer_id",
+        "producer_version"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "manifest_ref": {
+      "oneOf": [
+        {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "evidence_id",
+    "identity",
+    "revision",
+    "evidence_type",
+    "result_ref",
+    "attempt_ref",
+    "artifact_media_type",
+    "artifact_uri",
+    "artifact_hash",
+    "size_bytes",
+    "producer",
+    "created_at",
+    "manifest_ref"
+  ],
+  "$defs": {
+    "counterexample": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-004",
+      "x-source-clause": "§8.3",
+      "title": "Counterexample",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "counterexample_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "identity": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+        },
+        "revision": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+        },
+        "result_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "obligation_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "counterexample_type": {
+          "type": "string",
+          "enum": [
+            "STATE",
+            "TRANSITION",
+            "EXECUTION_TRACE",
+            "TEMPORAL_TRACE",
+            "INPUT_ASSIGNMENT",
+            "MODEL_INSTANCE",
+            "CUSTOM"
+          ]
+        },
+        "initial_state": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "trace": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "state": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "action": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timestamp": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+              }
+            },
+            "required": [
+              "step",
+              "state",
+              "action",
+              "timestamp"
+            ]
+          }
+        },
+        "violated_expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "source_artifact_ref": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "counterexample_id",
+        "identity",
+        "revision",
+        "result_ref",
+        "obligation_ref",
+        "counterexample_type",
+        "initial_state",
+        "trace",
+        "violated_expression",
+        "explanation",
+        "source_artifact_ref"
+      ]
+    },
+    "evidence-manifest": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-004",
+      "x-source-clause": "§10.2",
+      "title": "EvidenceManifest",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "manifest_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "identity": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+        },
+        "revision": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+        },
+        "result_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+          },
+          "uniqueItems": true
+        },
+        "manifest_hash": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+        },
+        "canonicalization_profile": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "signature": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "algorithm": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "key_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "signed_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+                }
+              },
+              "required": [
+                "algorithm",
+                "key_id",
+                "value",
+                "signed_at"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        }
+      },
+      "required": [
+        "manifest_id",
+        "identity",
+        "revision",
+        "result_ref",
+        "evidence_refs",
+        "manifest_hash",
+        "canonicalization_profile",
+        "signature",
+        "created_at"
+      ]
+    },
+    "evidence-validation": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-004",
+      "x-source-clause": "§11.4",
+      "title": "EvidenceValidation",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "validation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "identity": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+        },
+        "revision": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+        },
+        "evidence_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "validation_type": {
+          "type": "string",
+          "enum": [
+            "HASH_INTEGRITY",
+            "SIGNATURE_VERIFICATION",
+            "SCHEMA_VALIDATION",
+            "PROOF_CERTIFICATE_CHECK",
+            "KERNEL_CHECK",
+            "COUNTEREXAMPLE_VALIDATION",
+            "TRANSLATION_VALIDATION",
+            "PROVENANCE_VALIDATION",
+            "REPRODUCIBILITY_CHECK",
+            "CUSTOM"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "VALID",
+            "INVALID",
+            "INCOMPLETE",
+            "UNSUPPORTED",
+            "ERROR"
+          ]
+        },
+        "validator_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "validator_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "validation_policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "validated_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "validation_report_hash": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+        }
+      },
+      "required": [
+        "validation_id",
+        "identity",
+        "revision",
+        "evidence_ref",
+        "validation_type",
+        "status",
+        "validator_id",
+        "validator_version",
+        "validation_policy_version",
+        "validated_at",
+        "diagnostics",
+        "validation_report_hash"
+      ]
+    }
+  }
+}

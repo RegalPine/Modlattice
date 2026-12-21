@@ -1,0 +1,79 @@
+# 结果映射规则：蕴含/反例搜索语义（IMPLICATION_COUNTEREXAMPLE / INVARIANT_VIOLATION / TEMPORAL）
+# 规范来源: MLT-FV-CORE-IMPL-004 §6.4（核心映射规则表）+ §12.2/§12.3（PROVED/DISPROVED 最低判定条件）; 形制见 MLT-FV-CORE-REVIEW-002 §6.2。
+# JSON Schema 只校验枚举合法性, 判断 raw=UNSAT 是否足以支撑 PROVED 必须由本规则执行器完成（CORE-REVIEW-002 §6.1）。
+source_spec: MLT-FV-CORE-IMPL-004
+source_clause: "§6.4"
+mapping_rule_set:
+  set_id: result-mapping-implication
+  version: 1.0.0
+  rules:
+    - rule_id: implication-unsat-to-proved
+      input:
+        query_semantics: IMPLICATION_COUNTEREXAMPLE
+        raw_result: UNSAT
+      conditions:
+        - semantic_translation_is_sound
+        - assumptions_are_resolved
+        - result_is_complete
+        - result_is_applicable
+        - baseline_matches_target
+        - mapping_rule_is_valid
+        - no_unresolved_critical_conflict
+      output:
+        logical_result: PROVED
+      evidence_requirements:
+        - normalized_query
+        - engine_result
+        - semantic_context
+        - proof_or_checkable_artifact
+      failure_behavior:
+        unresolved_condition: UNKNOWN
+        invalid_evidence: REJECTED
+    - rule_id: implication-sat-to-disproved
+      input:
+        query_semantics: IMPLICATION_COUNTEREXAMPLE
+        raw_result: SAT
+      conditions:
+        - counterexample_is_valid
+        - counterexample_matches_target_semantics
+      output:
+        logical_result: DISPROVED
+      failure_behavior:
+        unresolved_condition: UNKNOWN
+        invalid_evidence: REJECTED
+    - rule_id: invariant-unsat-to-proved
+      input:
+        query_semantics: INVARIANT_VIOLATION
+        raw_result: UNSAT
+      conditions:
+        - search_scope_is_complete
+        - semantic_translation_is_sound
+      output:
+        logical_result: PROVED
+      failure_behavior:
+        unresolved_condition: UNKNOWN
+    - rule_id: invariant-sat-to-disproved
+      input:
+        query_semantics: INVARIANT_VIOLATION
+        raw_result: SAT
+      conditions:
+        - violation_trace_is_valid
+      output:
+        logical_result: DISPROVED
+      failure_behavior:
+        unresolved_condition: UNKNOWN
+    - rule_id: temporal-counterexample-to-disproved
+      input:
+        query_semantics: TEMPORAL_MODEL_CHECKING
+        raw_result: COUNTEREXAMPLE_FOUND
+      conditions:
+        - counterexample_trace_satisfies_temporal_semantics
+      output:
+        logical_result: DISPROVED
+      failure_behavior:
+        unresolved_condition: UNKNOWN
+  prohibitions:
+    - SAT must not be mapped to PROVED
+    - UNSAT under a wrong query_semantics must not be mapped to PROVED
+    - TIMEOUT must not be mapped to DISPROVED
+    - engine exit_code must not be interpreted directly as a logical conclusion

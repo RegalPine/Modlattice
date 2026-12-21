@@ -1,0 +1,106 @@
+{
+  "result_id": "vr-1",
+  "identity": {
+    "tenant_id": "tenant-alpha",
+    "project_id": "proj-42",
+    "object_type": "VerificationResult",
+    "object_id": "vr-1"
+  },
+  "revision": {
+    "revision_id": "rev-1",
+    "version_number": 1,
+    "content_hash": {
+      "algorithm": "SHA-256",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "created_at": "2026-12-20T10:00:00Z",
+    "created_by": "svc-1",
+    "parent_revision_id": null
+  },
+  "attempt_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "VerificationAttempt",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "task_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "VerificationTask",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "obligation_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "ProofObligation",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "formal_property_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "FormalProperty",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "raw_result_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "RawEngineResult",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "normalized_result_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "NormalizedResult",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "mapping_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "ResultSemanticMapping",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "logical_result": "PROVED",
+  "execution_status": "SUCCEEDED",
+  "completeness": "COMPLETE",
+  "applicability": "APPLICABLE",
+  "evidence_status": "VALID",
+  "evidence_refs": [
+    {
+      "identity": {
+        "tenant_id": "tenant-alpha",
+        "project_id": "proj-42",
+        "object_type": "ProofEvidence",
+        "object_id": "ref-1"
+      },
+      "revision_id": "rev-9"
+    }
+  ],
+  "counterexample_ref": null,
+  "mapping_policy_version": "1.0.0",
+  "evaluated_at": "2026-12-20T10:05:00Z",
+  "result_hash": {
+    "algorithm": "SHA-256",
+    "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

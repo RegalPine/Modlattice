@@ -1,0 +1,70 @@
+# ProofEvidence 状态机
+# 规范来源: MLT-FV-CORE-002 §4.6; 态集单一真源见 state-registry.yaml fv_proof_evidence。
+# FVP2-04: states 逐字等于 state-registry.fv_proof_evidence.values。
+# VALID 仅代表通过规定的完整性/来源/格式/签名校验, 不代表逻辑命题成立或证明义务完成（CORE-002 §4.6）。
+source_spec: MLT-FV-CORE-002
+source_clause: "§4.6"
+state_machine:
+  machine_id: proof-evidence
+  version: 1.0.0
+  initial_state: DISCOVERED
+  states:
+    - DISCOVERED
+    - COLLECTED
+    - REGISTERED
+    - VALIDATING
+    - VALID
+    - INVALID
+    - INCOMPLETE
+    - EXPIRED
+    - REVOKED
+  transitions:
+    - id: collect
+      from: DISCOVERED
+      to: COLLECTED
+      event: EVIDENCE_COLLECTED
+      guard: []
+    - id: register
+      from: COLLECTED
+      to: REGISTERED
+      event: EVIDENCE_REGISTERED
+      guard:
+        - content_hash_computed
+    - id: start-validation
+      from: REGISTERED
+      to: VALIDATING
+      event: VALIDATION_STARTED
+      guard:
+        - validator_available
+    - id: valid
+      from: VALIDATING
+      to: VALID
+      event: VALIDATION_PASSED
+      guard:
+        - integrity_and_provenance_checks_passed
+    - id: invalid
+      from: VALIDATING
+      to: INVALID
+      event: VALIDATION_FAILED
+      guard: []
+    - id: incomplete
+      from: VALIDATING
+      to: INCOMPLETE
+      event: VALIDATION_INCOMPLETE
+      guard: []
+    - id: expire
+      from: VALID
+      to: EXPIRED
+      event: VALIDITY_PERIOD_ELAPSED
+      guard: []
+    - id: revoke
+      from: VALID
+      to: REVOKED
+      event: EVIDENCE_REVOKED
+      guard:
+        - actor_has_revoke_permission
+    - id: revalidate
+      from: INCOMPLETE
+      to: VALIDATING
+      event: REVALIDATION_REQUESTED
+      guard: []

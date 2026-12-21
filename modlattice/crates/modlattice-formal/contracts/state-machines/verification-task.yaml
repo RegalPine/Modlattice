@@ -1,0 +1,105 @@
+# VerificationTask 状态机
+# 规范来源: MLT-FV-CORE-002 §4.3; 态集单一真源见 state-registry.yaml fv_verification_task。
+# FVP2-04: states 逐字等于 state-registry.fv_verification_task.values; 任务态不直接代表逻辑结果。
+source_spec: MLT-FV-CORE-002
+source_clause: "§4.3"
+state_machine:
+  machine_id: verification-task
+  version: 1.0.0
+  initial_state: CREATED
+  states:
+    - CREATED
+    - PLANNED
+    - READY
+    - QUEUED
+    - RUNNING
+    - COMPLETED
+    - PARTIALLY_COMPLETED
+    - BLOCKED
+    - CANCELLED
+    - FAILED
+  transitions:
+    - id: plan
+      from: CREATED
+      to: PLANNED
+      event: PLAN_PREPARED
+      guard: []
+    - id: mark-ready
+      from: PLANNED
+      to: READY
+      event: READY_FOR_SCHEDULING
+      guard:
+        - execution_preconditions_satisfied
+    - id: enqueue
+      from: READY
+      to: QUEUED
+      event: QUEUED_FOR_EXECUTION
+      guard:
+        - scheduler_accepted
+    - id: dequeue
+      from: QUEUED
+      to: RUNNING
+      event: EXECUTION_STARTED
+      guard:
+        - engine_initialized
+    - id: complete
+      from: RUNNING
+      to: COMPLETED
+      event: ALL_ATTEMPTS_COMPLETED
+      guard: []
+    - id: partial
+      from: RUNNING
+      to: PARTIALLY_COMPLETED
+      event: PARTIAL_COMPLETION
+      guard: []
+    - id: block
+      from: RUNNING
+      to: BLOCKED
+      event: EXECUTION_BLOCKED
+      guard:
+        - blocking_condition_present
+    - id: fail
+      from: RUNNING
+      to: FAILED
+      event: EXECUTION_FAILED
+      guard: []
+    - id: cancel-created
+      from: CREATED
+      to: CANCELLED
+      event: TASK_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: cancel-planned
+      from: PLANNED
+      to: CANCELLED
+      event: TASK_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: cancel-ready
+      from: READY
+      to: CANCELLED
+      event: TASK_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: cancel-queued
+      from: QUEUED
+      to: CANCELLED
+      event: TASK_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: cancel-running
+      from: RUNNING
+      to: CANCELLED
+      event: TASK_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: unblock
+      from: BLOCKED
+      to: READY
+      event: BLOCK_RESOLVED
+      guard: []
+    - id: replan-partial
+      from: PARTIALLY_COMPLETED
+      to: READY
+      event: REPLAN_REQUESTED
+      guard: []

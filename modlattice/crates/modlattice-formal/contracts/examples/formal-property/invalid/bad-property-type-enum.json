@@ -1,0 +1,81 @@
+{
+  "property_id": "fp-1",
+  "identity": {
+    "tenant_id": "tenant-alpha",
+    "project_id": "proj-42",
+    "object_type": "FormalProperty",
+    "object_id": "fp-1"
+  },
+  "revision": {
+    "revision_id": "rev-1",
+    "version_number": 1,
+    "content_hash": {
+      "algorithm": "SHA-256",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "created_at": "2026-12-20T10:00:00Z",
+    "created_by": "svc-1",
+    "parent_revision_id": null
+  },
+  "name": "counter non-negative",
+  "description": "balance invariant",
+  "property_type": "NOT_A_TYPE",
+  "scope": "MODEL",
+  "formalization_level": "MACHINE_CHECKABLE",
+  "logic": {
+    "logic_type": "FIRST_ORDER",
+    "logic_definition_ref": {
+      "identity": {
+        "tenant_id": "tenant-alpha",
+        "project_id": "proj-42",
+        "object_type": "LogicDefinition",
+        "object_id": "ref-1"
+      },
+      "revision_id": "rev-9"
+    }
+  },
+  "definition": "balance >= 0",
+  "assumptions": [
+    {
+      "identity": {
+        "tenant_id": "tenant-alpha",
+        "project_id": "proj-42",
+        "object_type": "Assumption",
+        "object_id": "ref-1"
+      },
+      "revision_id": "rev-9"
+    }
+  ],
+  "dependencies": [
+    {
+      "identity": {
+        "tenant_id": "tenant-alpha",
+        "project_id": "proj-42",
+        "object_type": "FormalProperty",
+        "object_id": "ref-1"
+      },
+      "revision_id": "rev-9"
+    }
+  ],
+  "model_refs": [
+    {
+      "identity": {
+        "tenant_id": "tenant-alpha",
+        "project_id": "proj-42",
+        "object_type": "Model",
+        "object_id": "ref-1"
+      },
+      "revision_id": "rev-9"
+    }
+  ],
+  "semantic_context_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "SemanticContext",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "status": "DRAFT"
+}

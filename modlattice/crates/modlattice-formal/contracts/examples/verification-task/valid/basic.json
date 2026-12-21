@@ -1,0 +1,60 @@
+{
+  "task_id": "vt-1",
+  "identity": {
+    "tenant_id": "tenant-alpha",
+    "project_id": "proj-42",
+    "object_type": "VerificationTask",
+    "object_id": "vt-1"
+  },
+  "revision": {
+    "revision_id": "rev-1",
+    "version_number": 1,
+    "content_hash": {
+      "algorithm": "SHA-256",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "created_at": "2026-12-20T10:00:00Z",
+    "created_by": "svc-1",
+    "parent_revision_id": null
+  },
+  "obligation_ref": {
+    "identity": {
+      "tenant_id": "tenant-alpha",
+      "project_id": "proj-42",
+      "object_type": "ProofObligation",
+      "object_id": "ref-1"
+    },
+    "revision_id": "rev-9"
+  },
+  "task_type": "PROOF",
+  "engine_ref": {
+    "engine_id": "z3",
+    "engine_name": "Z3",
+    "engine_version": "4.13",
+    "adapter_id": "z3-adapter",
+    "adapter_version": "1.0.0",
+    "capability_profile_ref": {
+      "identity": {
+        "tenant_id": "tenant-alpha",
+        "project_id": "proj-42",
+        "object_type": "CapabilityProfile",
+        "object_id": "ref-1"
+      },
+      "revision_id": "rev-9"
+    }
+  },
+  "execution_configuration": {
+    "timeout_seconds": 60,
+    "memory_limit_mb": 512,
+    "cpu_limit": 2.0,
+    "max_retries": 3,
+    "execution_mode": "LOCAL",
+    "deterministic_execution": true,
+    "seed": null,
+    "environment_profile_ref": null
+  },
+  "priority": 10,
+  "status": "CREATED",
+  "created_at": "2026-12-20T10:00:00Z",
+  "created_by": "scheduler"
+}

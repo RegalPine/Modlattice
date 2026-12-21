@@ -1,0 +1,545 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/result/verification-result/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-004",
+  "x-source-clause": "§7.3",
+  "title": "VerificationResult",
+  "description": "Immutable domain result of one verification execution. Source: MLT-FV-CORE-IMPL-004 §7.3. RawEngineResult (§4.2), NormalizedResult (§5.4) and ResultSemanticMapping (§6.3) are inlined as $defs to keep the flat 19-schema layout.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "result_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "identity": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    },
+    "revision": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+    },
+    "attempt_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "task_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "obligation_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "formal_property_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "raw_result_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "normalized_result_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "mapping_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "logical_result": {
+      "type": "string",
+      "enum": [
+        "PROVED",
+        "DISPROVED",
+        "SATISFIABLE",
+        "UNSATISFIABLE",
+        "UNKNOWN",
+        "BOUNDED_PASS",
+        "NOT_APPLICABLE",
+        "UNSUPPORTED",
+        "ERROR"
+      ]
+    },
+    "execution_status": {
+      "type": "string",
+      "enum": [
+        "SUCCEEDED",
+        "FAILED",
+        "TIMEOUT",
+        "CANCELLED",
+        "RESOURCE_EXHAUSTED",
+        "INTERRUPTED"
+      ]
+    },
+    "completeness": {
+      "type": "string",
+      "enum": [
+        "COMPLETE",
+        "BOUNDED",
+        "PARTIAL",
+        "UNKNOWN"
+      ]
+    },
+    "applicability": {
+      "type": "string",
+      "enum": [
+        "APPLICABLE",
+        "CONDITIONALLY_APPLICABLE",
+        "STALE",
+        "INVALIDATED",
+        "NOT_APPLICABLE",
+        "UNKNOWN"
+      ]
+    },
+    "evidence_status": {
+      "type": "string",
+      "enum": [
+        "NOT_REQUIRED",
+        "PENDING",
+        "VALID",
+        "INVALID",
+        "INCOMPLETE",
+        "EXPIRED",
+        "REVOKED"
+      ]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+      },
+      "uniqueItems": true
+    },
+    "counterexample_ref": {
+      "oneOf": [
+        {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "mapping_policy_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "result_hash": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "result_id",
+    "identity",
+    "revision",
+    "attempt_ref",
+    "task_ref",
+    "obligation_ref",
+    "formal_property_ref",
+    "raw_result_ref",
+    "normalized_result_ref",
+    "mapping_ref",
+    "logical_result",
+    "execution_status",
+    "completeness",
+    "applicability",
+    "evidence_status",
+    "evidence_refs",
+    "counterexample_ref",
+    "mapping_policy_version",
+    "evaluated_at",
+    "result_hash"
+  ],
+  "$defs": {
+    "verification-engine-reference": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-003",
+      "x-source-clause": "§6.2",
+      "title": "VerificationEngineReference",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "engine_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "engine_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "engine_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "adapter_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "adapter_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "capability_profile_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        }
+      },
+      "required": [
+        "engine_id",
+        "engine_name",
+        "engine_version",
+        "adapter_id",
+        "adapter_version",
+        "capability_profile_ref"
+      ]
+    },
+    "raw-engine-result": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-004",
+      "x-source-clause": "§4.2",
+      "title": "RawEngineResult",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "raw_result_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "attempt_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "engine_ref": {
+          "$ref": "#/$defs/verification-engine-reference"
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "payload_encoding": {
+          "type": "string",
+          "enum": [
+            "UTF8",
+            "BASE64",
+            "JSON"
+          ]
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 100000000
+        },
+        "payload_hash": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "engine_status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "extensions": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "raw_result_id",
+        "attempt_ref",
+        "engine_ref",
+        "captured_at",
+        "media_type",
+        "payload_encoding",
+        "payload",
+        "payload_hash",
+        "exit_code",
+        "engine_status"
+      ]
+    },
+    "normalized-result": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-004",
+      "x-source-clause": "§5.4",
+      "title": "NormalizedResult",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "normalized_result_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "raw_result_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "normalizer_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "normalizer_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "normalized_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SAT",
+            "UNSAT",
+            "UNKNOWN",
+            "BOUNDED_PASS",
+            "COUNTEREXAMPLE_FOUND",
+            "INCONSISTENT",
+            "UNSUPPORTED",
+            "TIMEOUT",
+            "RESOURCE_EXHAUSTED",
+            "CANCELLED",
+            "ERROR"
+          ]
+        },
+        "query_semantics": {
+          "type": "string",
+          "enum": [
+            "MODEL_SATISFIABILITY",
+            "PROPERTY_SATISFIABILITY",
+            "PROPERTY_NEGATION_SATISFIABILITY",
+            "IMPLICATION_COUNTEREXAMPLE",
+            "REACHABILITY",
+            "INVARIANT_VIOLATION",
+            "TEMPORAL_MODEL_CHECKING",
+            "CUSTOM"
+          ]
+        },
+        "query_ref": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counterexample_ref": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completeness": {
+          "type": "string",
+          "enum": [
+            "COMPLETE",
+            "BOUNDED",
+            "PARTIAL",
+            "UNKNOWN"
+          ]
+        },
+        "bounds": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "depth": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "time_horizon": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "state_limit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            }
+          },
+          "required": [
+            "depth",
+            "time_horizon",
+            "state_limit"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "result_hash": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+        }
+      },
+      "required": [
+        "normalized_result_id",
+        "raw_result_ref",
+        "normalizer_id",
+        "normalizer_version",
+        "normalized_at",
+        "status",
+        "query_semantics",
+        "query_ref",
+        "counterexample_ref",
+        "completeness",
+        "bounds",
+        "diagnostics",
+        "result_hash"
+      ]
+    },
+    "result-semantic-mapping": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-004",
+      "x-source-clause": "§6.3",
+      "title": "ResultSemanticMapping",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mapping_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "mapping_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "source_status": {
+          "type": "string",
+          "enum": [
+            "SAT",
+            "UNSAT",
+            "UNKNOWN",
+            "BOUNDED_PASS",
+            "COUNTEREXAMPLE_FOUND",
+            "INCONSISTENT",
+            "UNSUPPORTED",
+            "TIMEOUT",
+            "RESOURCE_EXHAUSTED",
+            "CANCELLED",
+            "ERROR"
+          ]
+        },
+        "query_semantics": {
+          "type": "string",
+          "enum": [
+            "MODEL_SATISFIABILITY",
+            "PROPERTY_SATISFIABILITY",
+            "PROPERTY_NEGATION_SATISFIABILITY",
+            "IMPLICATION_COUNTEREXAMPLE",
+            "REACHABILITY",
+            "INVARIANT_VIOLATION",
+            "TEMPORAL_MODEL_CHECKING",
+            "CUSTOM"
+          ]
+        },
+        "target_result": {
+          "type": "string",
+          "enum": [
+            "PROVED",
+            "DISPROVED",
+            "SATISFIABLE",
+            "UNSATISFIABLE",
+            "UNKNOWN",
+            "BOUNDED_PASS",
+            "NOT_APPLICABLE",
+            "UNSUPPORTED",
+            "ERROR"
+          ]
+        },
+        "conditions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "translation_validated": {
+              "type": "boolean"
+            },
+            "assumptions_resolved": {
+              "type": "boolean"
+            },
+            "completeness_required": {
+              "type": "boolean"
+            },
+            "counterexample_required": {
+              "type": "boolean"
+            },
+            "proof_artifact_required": {
+              "type": "boolean"
+            },
+            "independent_check_required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "translation_validated",
+            "assumptions_resolved",
+            "completeness_required",
+            "counterexample_required",
+            "proof_artifact_required",
+            "independent_check_required"
+          ]
+        },
+        "mapping_policy_ref": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "mapping_id",
+        "mapping_version",
+        "source_status",
+        "query_semantics",
+        "target_result",
+        "conditions",
+        "mapping_policy_ref",
+        "description"
+      ]
+    }
+  }
+}

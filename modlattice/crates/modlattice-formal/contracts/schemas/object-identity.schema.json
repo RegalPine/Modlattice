@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-002",
+  "x-source-clause": "§3.2",
+  "title": "ObjectIdentity",
+  "description": "Stable identity of a Modlattice domain object. Source: MLT-FV-CORE-IMPL-002 §3.2.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "object_type": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$"
+    },
+    "object_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "tenant_id",
+    "project_id",
+    "object_type",
+    "object_id"
+  ]
+}

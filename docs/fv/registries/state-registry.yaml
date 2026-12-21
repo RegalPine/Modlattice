@@ -94,6 +94,72 @@ namespaces:
     verdict: "同 fv_verification_task, 业务对象态; 执行状态与 VerificationResult 逻辑结果相互独立"
     ac: [FV-REVIEW-AC-004]
 
+  # FVP2-07: 补齐 formal-property / proof-obligation / proof-evidence 三台的权威态集,
+  # 作 FVP2-04 状态机 YAML states 逐字一致的单一真源锚点（态集/转换以 CORE-002 正文为准, 本表只登记符号->owner 指针）。
+  fv_formal_property:
+    object: FormalProperty
+    owner: MLT-FV-CORE-002
+    owning_clause: "§4.1"
+    values:
+      - DRAFT
+      - TYPE_CHECKED
+      - READY
+      - IN_VERIFICATION
+      - PROVED
+      - DISPROVED
+      - UNKNOWN
+      - UNSUPPORTED
+      - INVALIDATED
+      - ERROR
+    transitions_ref: {file: MLT-FV-CORE-002, section: "§4.1"}
+    machine_ref: crates/modlattice-formal/contracts/state-machines/formal-property.yaml
+    conflict_link: C2
+    verdict: "业务对象态; PROVED/DISPROVED 是特定验证上下文结论, 非永久生命周期态（CORE-002 §4.1 约束）"
+    ac: [FV-REVIEW-AC-004]
+
+  fv_proof_obligation:
+    object: ProofObligation
+    owner: MLT-FV-CORE-002
+    owning_clause: "§4.2"
+    values:
+      - DRAFT
+      - OPEN
+      - READY
+      - IN_PROGRESS
+      - DISCHARGED
+      - REFUTED
+      - UNKNOWN
+      - BLOCKED
+      - UNSUPPORTED
+      - INVALIDATED
+      - CANCELLED
+      - ERROR
+    transitions_ref: {file: MLT-FV-CORE-002, section: "§4.2"}
+    machine_ref: crates/modlattice-formal/contracts/state-machines/proof-obligation.yaml
+    conflict_link: C2
+    verdict: "业务对象态; DISCHARGED 不得仅人工置位, BLOCKED 不得聚合为 UNKNOWN（CORE-002 §4.2 约束）"
+    ac: [FV-REVIEW-AC-004]
+
+  fv_proof_evidence:
+    object: ProofEvidence
+    owner: MLT-FV-CORE-002
+    owning_clause: "§4.6"
+    values:
+      - DISCOVERED
+      - COLLECTED
+      - REGISTERED
+      - VALIDATING
+      - VALID
+      - INVALID
+      - INCOMPLETE
+      - EXPIRED
+      - REVOKED
+    transitions_ref: {file: MLT-FV-CORE-002, section: "§4.6"}
+    machine_ref: crates/modlattice-formal/contracts/state-machines/proof-evidence.yaml
+    conflict_link: null
+    verdict: "证据治理态; VALID 仅代表通过规定校验, 不代表逻辑命题成立（CORE-002 §4.6）"
+    ac: [FV-REVIEW-AC-004]
+
   fv_result_completeness:
     object: ResultCompleteness
     owner: MLT-FV-CORE-001

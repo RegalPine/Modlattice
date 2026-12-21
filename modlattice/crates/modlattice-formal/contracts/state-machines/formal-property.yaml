@@ -1,0 +1,101 @@
+# FormalProperty 状态机
+# 规范来源: MLT-FV-CORE-002 §4.1（态集 + mermaid 转换图）; 态集单一真源见 state-registry.yaml fv_formal_property。
+# FVP2-04: states 逐字等于 state-registry.fv_formal_property.values; 本文件不重述语义, 只固化机器可读转换。
+source_spec: MLT-FV-CORE-002
+source_clause: "§4.1"
+state_machine:
+  machine_id: formal-property
+  version: 1.0.0
+  initial_state: DRAFT
+  states:
+    - DRAFT
+    - TYPE_CHECKED
+    - READY
+    - IN_VERIFICATION
+    - PROVED
+    - DISPROVED
+    - UNKNOWN
+    - UNSUPPORTED
+    - INVALIDATED
+    - ERROR
+  transitions:
+    - id: type-check-passed
+      from: DRAFT
+      to: TYPE_CHECKED
+      event: TYPE_CHECK_SUCCEEDED
+      guard:
+        - type_check_succeeded
+    - id: preconditions-met
+      from: TYPE_CHECKED
+      to: READY
+      event: VERIFICATION_PRECONDITIONS_MET
+      guard:
+        - verification_preconditions_satisfied
+    - id: start-verification
+      from: READY
+      to: IN_VERIFICATION
+      event: VERIFICATION_STARTED
+      guard:
+        - actor_has_verify_permission
+        - verification_task_bound
+    - id: prove
+      from: IN_VERIFICATION
+      to: PROVED
+      event: PROOF_RESULT_ACCEPTED
+      guard:
+        - valid_verification_result_exists
+        - result_is_applicable
+    - id: disprove
+      from: IN_VERIFICATION
+      to: DISPROVED
+      event: COUNTEREXAMPLE_ACCEPTED
+      guard:
+        - valid_counterexample_exists
+    - id: indeterminate
+      from: IN_VERIFICATION
+      to: UNKNOWN
+      event: RESULT_INDETERMINATE
+      guard: []
+    - id: unsupported
+      from: IN_VERIFICATION
+      to: UNSUPPORTED
+      event: CAPABILITY_UNSUPPORTED
+      guard: []
+    - id: error
+      from: IN_VERIFICATION
+      to: ERROR
+      event: VERIFICATION_ERROR
+      guard: []
+    - id: invalidate-from-proved
+      from: PROVED
+      to: INVALIDATED
+      event: CONTEXT_CHANGED
+      guard:
+        - model_or_baseline_changed
+    - id: invalidate-from-disproved
+      from: DISPROVED
+      to: INVALIDATED
+      event: CONTEXT_CHANGED
+      guard:
+        - model_or_baseline_changed
+    - id: invalidate-from-unknown
+      from: UNKNOWN
+      to: INVALIDATED
+      event: CONTEXT_CHANGED
+      guard:
+        - model_or_baseline_changed
+    - id: revalidate
+      from: INVALIDATED
+      to: READY
+      event: REVALIDATION_SCHEDULED
+      guard: []
+    - id: revise-from-type-checked
+      from: TYPE_CHECKED
+      to: DRAFT
+      event: DEFINITION_REVISED
+      guard: []
+    - id: revise-from-ready
+      from: READY
+      to: DRAFT
+      event: DEFINITION_REVISED
+      guard: []

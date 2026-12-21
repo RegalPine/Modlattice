@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-002",
+  "x-source-clause": "§6.2",
+  "title": "ObjectReference",
+  "description": "A pinned reference to a domain object and one of its revisions. Source: MLT-FV-CORE-IMPL-002 §6.2. Implements PINNED_REFERENCE only.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "identity": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    },
+    "revision_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "identity",
+    "revision_id"
+  ]
+}

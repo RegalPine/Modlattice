@@ -1,0 +1,511 @@
+# FV 核心契约注册表（单一机器索引）
+# 规范来源: MLT-FV-CORE-IMPL-005 §8.3（ContractRegistryEntry 形制）+ §8.4（注册约束）。
+# schema_hash 为对应契约文件字节的 SHA-256, 由工具计算、可被 registry_index 测试重算校验（§12⑤ 哈希不自证）。
+# lifecycle_status=DRAFT + blocked_on_spec=true 表示 8 份最小骨架: 仅身份/引用/扩展锁定, 领域字段待后续 FV 规范补齐。
+source_spec: MLT-FV-CORE-IMPL-005
+source_clause: "§8.3"
+registry_id: fv-core-contract-registry
+registry_version: "1.0.0"
+contract_count: 29
+contracts:
+  - contract_id: adequacy
+    contract_name: Adequacy
+    contract_category: GOVERNANCE
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/adequacy.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/governance/adequacy/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "f78c6a344efe7867f6bcb84328ff713d28f133bf04abe5a2eeeb27e2b2062ea9"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-011
+    source_clause: §4
+    blocked_on_spec: true
+  - contract_id: aggregation-decision
+    contract_name: AggregationDecision
+    contract_category: AGGREGATION
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/aggregation-decision.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/aggregation/aggregation-decision/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "4e06e160fff8b316ad670d005922a2d016baed3a5538fe0eb4ac7805c5de343f"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+      - contract_id: content-hash
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-005
+    source_clause: §5.3
+    logical_alias: aggregation-result
+  - contract_id: baseline
+    contract_name: Baseline
+    contract_category: GOVERNANCE
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/baseline.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/governance/baseline/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "5c28d0e06c0cd1a8471439e7e294d75fb31f8f49268a89937f14afd000d012fe"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-009
+    source_clause: §4
+    blocked_on_spec: true
+  - contract_id: content-hash
+    contract_name: ContentHash
+    contract_category: COMMON
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/content-hash.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "61b22d63f6cd40a4458e36463b3a2f8ef63560e7397e1651941bfdd93ea8fa91"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-002
+    source_clause: §4.2
+    logical_alias: hash
+  - contract_id: coverage
+    contract_name: Coverage
+    contract_category: GOVERNANCE
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/coverage.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/governance/coverage/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "25e6abe53425360748f301d1f0f6900fa1439fd6c7748eaded83f02e1b27720b"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-011
+    source_clause: §4
+    blocked_on_spec: true
+  - contract_id: formal-property
+    contract_name: FormalProperty
+    contract_category: PROPERTY
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/formal-property.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/property/formal-property/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "4cb27d5b336ca38c502d575353a00e37c586ea55d844b2a8a7b4457bf1063706"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-002
+    source_clause: §8.6
+  - contract_id: model-set
+    contract_name: ModelSet
+    contract_category: MODEL
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/model-set.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/model/model-set/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "fcc65ecee9c4eb643ecdb98a37d2a1ae6183212c83512bf3307b95a504d839c2"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-001
+    source_clause: §3
+    blocked_on_spec: true
+  - contract_id: model
+    contract_name: Model
+    contract_category: MODEL
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/model.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/model/model/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "bfa2da67807ae589a31e63dfb8ab0175e438bd226cbcd07b0a05a81a527ca708"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-001
+    source_clause: §3
+    blocked_on_spec: true
+  - contract_id: object-identity
+    contract_name: ObjectIdentity
+    contract_category: COMMON
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/object-identity.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "f69807a10330a1df110607941c36a3eca23958e9fb70acaaae3c2ce45911e6e2"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-002
+    source_clause: §3.2
+    logical_alias: identity
+  - contract_id: object-reference
+    contract_name: ObjectReference
+    contract_category: COMMON
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/object-reference.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "6b475983d1935ff6762836bba04b58261118855c40891711eaea837e06b34b73"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-002
+    source_clause: §6.2
+  - contract_id: object-version
+    contract_name: ObjectVersion
+    contract_category: COMMON
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/object-version.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "288cac25f3585918728d551349197569cc905f665c5a47c4c06f7bfc86778699"
+    dependencies:
+      - contract_id: content-hash
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-002
+    source_clause: §5.2
+  - contract_id: project
+    contract_name: Project
+    contract_category: MODEL
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/project.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/model/project/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "601d63402f35000e38e7532aab53d6d169527b80bde1c87a5210a64ecfba5f37"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-001
+    source_clause: §3
+    blocked_on_spec: true
+  - contract_id: proof-evidence
+    contract_name: ProofEvidence
+    contract_category: EVIDENCE
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/proof-evidence.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/evidence/proof-evidence/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "daac83e1e3c86032309e4cf87a11f7344d3812aa44e19abf1679c0dfbab77143"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+      - contract_id: content-hash
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-004
+    source_clause: §9.2
+  - contract_id: proof-obligation
+    contract_name: ProofObligation
+    contract_category: OBLIGATION
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/proof-obligation.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/obligation/proof-obligation/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "3f3059fb93f7dfa745738afc5af9d8ff2e7c2bdc6a32fb4ec7ef4477d884f7e6"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-003
+    source_clause: §3.4
+  - contract_id: semantic-context
+    contract_name: SemanticContext
+    contract_category: SEMANTIC
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/semantic-context.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/semantic/semantic-context/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "d98417803cbce5165ec53a943e1acb6ae19991cc9efa870be34ebd176f591eb6"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-002
+    source_clause: §3
+    blocked_on_spec: true
+  - contract_id: semantic-definition
+    contract_name: SemanticDefinition
+    contract_category: SEMANTIC
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/semantic-definition.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/semantic/semantic-definition/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "16e268ea2ff09c09724db5e4f8452e98af6d52d76e8980ff45f5d347e2cf20ac"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+    lifecycle_status: DRAFT
+    source_spec: MLT-FV-002
+    source_clause: §4
+    blocked_on_spec: true
+  - contract_id: verification-attempt
+    contract_name: VerificationAttempt
+    contract_category: EXECUTION
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/verification-attempt.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/execution/verification-attempt/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "ffe9b38534c3be95a78a3d827bc40d5493b33c59b22c13287f92273999b4a188"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-003
+    source_clause: §9.3
+  - contract_id: verification-result
+    contract_name: VerificationResult
+    contract_category: RESULT
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/verification-result.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/result/verification-result/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "d0f0831df31ff19252b554f6c6832182afac957e15d60487fff7c3bab8f02374"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+      - contract_id: content-hash
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-004
+    source_clause: §7.3
+  - contract_id: verification-task
+    contract_name: VerificationTask
+    contract_category: EXECUTION
+    contract_version: "1.0.0"
+    kind: schema
+    file: schemas/verification-task.schema.json
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/execution/verification-task/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "4fdf741d26d7b0c88dcdb5986c357d04d70806765faf93b21a640de3d1e33823"
+    dependencies:
+      - contract_id: object-identity
+        version_constraint: "=1.0.0"
+      - contract_id: object-version
+        version_constraint: "=1.0.0"
+      - contract_id: object-reference
+        version_constraint: "=1.0.0"
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-003
+    source_clause: §8.3
+  - contract_id: formal-property-state-machine
+    contract_name: FormalPropertyStateMachine
+    contract_category: PROPERTY
+    contract_version: "1.0.0"
+    kind: state_machine
+    file: state-machines/formal-property.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/state-machine/formal-property/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "c0ed11f7bdd978036fd738f0d04fa4cb8fa18eae4af6412e8222da5254be1df0"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-002
+    source_clause: §4.1
+  - contract_id: proof-evidence-state-machine
+    contract_name: ProofEvidenceStateMachine
+    contract_category: EVIDENCE
+    contract_version: "1.0.0"
+    kind: state_machine
+    file: state-machines/proof-evidence.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/state-machine/proof-evidence/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "035ed10b7d562b24fe908ab93c58d0b706eb65591d3bc8f61720bbd2459fd737"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-002
+    source_clause: §4.6
+  - contract_id: proof-obligation-state-machine
+    contract_name: ProofObligationStateMachine
+    contract_category: OBLIGATION
+    contract_version: "1.0.0"
+    kind: state_machine
+    file: state-machines/proof-obligation.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/state-machine/proof-obligation/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "4551e2e97cb0e6ad49582e2e145ebbf1ec7cbf029cb2af8033cbc18a13238c6f"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-002
+    source_clause: §4.2
+  - contract_id: verification-attempt-state-machine
+    contract_name: VerificationAttemptStateMachine
+    contract_category: EXECUTION
+    contract_version: "1.0.0"
+    kind: state_machine
+    file: state-machines/verification-attempt.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/state-machine/verification-attempt/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "17cbe035675de33d9e8ab6957459dbbea570702ad9f75546bc22dfd1d07bfa64"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-002
+    source_clause: §4.4
+  - contract_id: verification-task-state-machine
+    contract_name: VerificationTaskStateMachine
+    contract_category: EXECUTION
+    contract_version: "1.0.0"
+    kind: state_machine
+    file: state-machines/verification-task.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/state-machine/verification-task/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "59eb18c172a57faaf0678733acd974c59c2041e70554e5a44e982c2a23e41b0e"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-002
+    source_clause: §4.3
+  - contract_id: aggregation-obligation
+    contract_name: aggregation-obligation
+    contract_category: AGGREGATION
+    contract_version: "1.0.0"
+    kind: rule
+    file: rules/aggregation-obligation.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/rule/aggregation-obligation/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "2e8b470e298a8f4075129680ac95e507f287eaf22aea5bba2d864c8860feff59"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-005
+    source_clause: §6.1
+  - contract_id: aggregation-property
+    contract_name: aggregation-property
+    contract_category: AGGREGATION
+    contract_version: "1.0.0"
+    kind: rule
+    file: rules/aggregation-property.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/rule/aggregation-property/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "561b6ec0fbaeb41e80b14c5148b59ed4e49f0b38935dc9e90a6c21fc229a9bb4"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-005
+    source_clause: §6.2
+  - contract_id: result-mapping-bounded-verification
+    contract_name: result-mapping-bounded-verification
+    contract_category: RESULT
+    contract_version: "1.0.0"
+    kind: rule
+    file: rules/result-mapping-bounded-verification.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/rule/result-mapping-bounded-verification/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "9c79e38babf85cbb1a4f5c8cb5dc332dc89b561508db37526ff79d5f4c46a3cd"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-004
+    source_clause: §6.4
+  - contract_id: result-mapping-implication
+    contract_name: result-mapping-implication
+    contract_category: RESULT
+    contract_version: "1.0.0"
+    kind: rule
+    file: rules/result-mapping-implication.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/rule/result-mapping-implication/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "6f47d6fb88ca7ced019f15394cf194717668d72faf8807fa29b29c3c8a0a3497"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-004
+    source_clause: §6.4
+  - contract_id: result-mapping-satisfiability
+    contract_name: result-mapping-satisfiability
+    contract_category: RESULT
+    contract_version: "1.0.0"
+    kind: rule
+    file: rules/result-mapping-satisfiability.yaml
+    schema_uri: "https://schemas.modlattice.dev/formal-verification/rule/result-mapping-satisfiability/1.0.0"
+    schema_hash:
+      algorithm: SHA-256
+      value: "28d16ff03f0fa17fd563acb8fc1a7d87ed16e456722c2c38773a61e35e724679"
+    dependencies: []
+    lifecycle_status: ACTIVE
+    source_spec: MLT-FV-CORE-IMPL-004
+    source_clause: §6.4

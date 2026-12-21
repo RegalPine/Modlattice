@@ -1,0 +1,73 @@
+# VerificationAttempt 状态机
+# 规范来源: MLT-FV-CORE-002 §4.4; 态集单一真源见 state-registry.yaml fv_verification_attempt。
+# execution_status 定位为引擎尝试维度, 非平台 Execution; 与 VerificationResult 逻辑结果相互独立
+# （映射 TIMEOUT->TIMED_OUT, RESOURCE_EXHAUSTED/INTERRUPTED->FAILED(+detail), 裁决见 MLT-ADR-025 / C1）。
+# 终态 Attempt 不得恢复为 RUNNING; 重试须创建新 Attempt; 超时/资源耗尽/取消不得自动转 DISPROVED。
+source_spec: MLT-FV-CORE-002
+source_clause: "§4.4"
+state_machine:
+  machine_id: verification-attempt
+  version: 1.0.0
+  initial_state: CREATED
+  states:
+    - CREATED
+    - INITIALIZING
+    - RUNNING
+    - SUCCEEDED
+    - FAILED
+    - TIMEOUT
+    - CANCELLED
+    - RESOURCE_EXHAUSTED
+    - INTERRUPTED
+  transitions:
+    - id: start-init
+      from: CREATED
+      to: INITIALIZING
+      event: INITIALIZATION_REQUESTED
+      guard:
+        - actor_has_execute_permission
+        - execution_context_available
+    - id: begin-execution
+      from: INITIALIZING
+      to: RUNNING
+      event: EXECUTION_STARTED
+      guard:
+        - engine_initialized
+        - execution_resources_reserved
+    - id: init-failed
+      from: INITIALIZING
+      to: FAILED
+      event: INITIALIZATION_FAILED
+      guard: []
+    - id: succeed
+      from: RUNNING
+      to: SUCCEEDED
+      event: EXECUTION_COMPLETED
+      guard:
+        - engine_execution_completed
+    - id: fail
+      from: RUNNING
+      to: FAILED
+      event: EXECUTION_FAILED
+      guard: []
+    - id: timeout
+      from: RUNNING
+      to: TIMEOUT
+      event: EXECUTION_TIMEOUT
+      guard: []
+    - id: cancel
+      from: RUNNING
+      to: CANCELLED
+      event: EXECUTION_CANCELLED
+      guard:
+        - actor_has_cancel_permission
+    - id: exhausted
+      from: RUNNING
+      to: RESOURCE_EXHAUSTED
+      event: RESOURCE_LIMIT_REACHED
+      guard: []
+    - id: interrupt
+      from: RUNNING
+      to: INTERRUPTED
+      event: EXECUTION_INTERRUPTED
+      guard: []

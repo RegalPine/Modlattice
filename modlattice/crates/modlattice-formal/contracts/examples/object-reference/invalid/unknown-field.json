@@ -1,0 +1,10 @@
+{
+  "identity": {
+    "tenant_id": "tenant-alpha",
+    "project_id": "proj-42",
+    "object_type": "FormalProperty",
+    "object_id": "ref-1"
+  },
+  "revision_id": "rev-9",
+  "not_allowed": true
+}

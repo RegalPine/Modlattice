@@ -1,0 +1,20 @@
+{
+  "semantic_context_id": "semantic-context-1",
+  "identity": {
+    "tenant_id": "tenant-alpha",
+    "project_id": "proj-42",
+    "object_type": "SemanticContext",
+    "object_id": "semantic-context-1"
+  },
+  "revision": {
+    "revision_id": "rev-1",
+    "version_number": 1,
+    "content_hash": {
+      "algorithm": "SHA-256",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "created_at": "2026-12-20T10:00:00Z",
+    "created_by": "svc-1",
+    "parent_revision_id": null
+  }
+}

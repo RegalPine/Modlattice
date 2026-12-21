@@ -27,3 +27,7 @@
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-formal";
+
+/// 编译期嵌入的 `contracts/` 契约资产清单（19 schema + 5 状态机 + 5 规则 + registry），
+/// 供 `tests/` 断言 `$ref` 闭包、正负例判定、状态词一致性与 registry 索引完整性。
+pub mod contracts;

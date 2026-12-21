@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/obligation/proof-obligation/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-003",
+  "x-source-clause": "§3.4",
+  "title": "ProofObligation",
+  "description": "An independently verifiable proof obligation derived from a FormalProperty. Source: MLT-FV-CORE-IMPL-003 §3.4. status enum is the fv_proof_obligation state set (MLT-FV-CORE-002 §4.2). ObligationDependency (§4.2) and ObligationDecomposition (§5.3) are inlined as $defs to keep the flat 19-schema layout.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "obligation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "identity": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    },
+    "revision": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+    },
+    "formal_property_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "obligation_kind": {
+      "type": "string",
+      "enum": [
+        "INITIALIZATION",
+        "PRESERVATION",
+        "PRECONDITION",
+        "POSTCONDITION",
+        "FRAME_CONDITION",
+        "TERMINATION",
+        "SAFETY",
+        "LIVENESS",
+        "REACHABILITY",
+        "REFINEMENT",
+        "CONSISTENCY",
+        "TYPE_CORRECTNESS",
+        "TRANSFORMATION_CORRECTNESS",
+        "CONFORMANCE",
+        "CUSTOM"
+      ]
+    },
+    "proof_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "semantic_context_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "model_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+          },
+          "uniqueItems": true
+        },
+        "baseline_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "logic_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "semantic_context_ref",
+        "model_refs",
+        "baseline_ref",
+        "logic_type"
+      ]
+    },
+    "goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expression": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "expression_language": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "expected_semantics": {
+          "type": "string",
+          "enum": [
+            "VALIDITY",
+            "SATISFIABILITY",
+            "UNSATISFIABILITY",
+            "IMPLICATION",
+            "INVARIANT_PRESERVATION",
+            "REACHABILITY",
+            "TEMPORAL_PROPERTY",
+            "CUSTOM"
+          ]
+        }
+      },
+      "required": [
+        "expression",
+        "expression_language",
+        "expected_semantics"
+      ]
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+      },
+      "uniqueItems": true
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+      },
+      "uniqueItems": true
+    },
+    "decomposition_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "OPEN",
+        "READY",
+        "IN_PROGRESS",
+        "DISCHARGED",
+        "REFUTED",
+        "UNKNOWN",
+        "BLOCKED",
+        "UNSUPPORTED",
+        "INVALIDATED",
+        "CANCELLED",
+        "ERROR"
+      ]
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "obligation_id",
+    "identity",
+    "revision",
+    "formal_property_ref",
+    "name",
+    "obligation_kind",
+    "proof_context",
+    "goal",
+    "assumptions",
+    "dependencies",
+    "status"
+  ],
+  "$defs": {
+    "obligation-dependency": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-003",
+      "x-source-clause": "§4.2",
+      "title": "ObligationDependency",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dependency_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source_obligation_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "target_obligation_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "dependency_type": {
+          "type": "string",
+          "enum": [
+            "REQUIRES_DISCHARGED",
+            "REQUIRES_RESULT",
+            "REQUIRES_CONTEXT",
+            "REQUIRES_ASSUMPTION",
+            "REQUIRES_BASELINE"
+          ]
+        },
+        "required_result": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "PROVED",
+            "DISPROVED",
+            "UNKNOWN",
+            null
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000
+        }
+      },
+      "required": [
+        "dependency_id",
+        "source_obligation_ref",
+        "target_obligation_ref",
+        "dependency_type",
+        "required_result"
+      ]
+    },
+    "obligation-decomposition": {
+      "x-source-spec": "MLT-FV-CORE-IMPL-003",
+      "x-source-clause": "§5.3",
+      "title": "ObligationDecomposition",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "decomposition_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "identity": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+        },
+        "revision": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+        },
+        "parent_obligation_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        },
+        "child_obligation_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+          },
+          "uniqueItems": true
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "MANUAL",
+            "RULE_BASED",
+            "SEMANTIC_DERIVED",
+            "ENGINE_GENERATED",
+            "AGENT_PROPOSED"
+          ]
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "completeness_claim": {
+          "type": "string",
+          "enum": [
+            "PROVEN_COMPLETE",
+            "CONDITIONALLY_COMPLETE",
+            "NOT_ESTABLISHED"
+          ]
+        },
+        "validation_result_ref": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "decomposition_id",
+        "identity",
+        "revision",
+        "parent_obligation_ref",
+        "child_obligation_refs",
+        "strategy",
+        "justification",
+        "completeness_claim",
+        "validation_result_ref"
+      ]
+    }
+  }
+}

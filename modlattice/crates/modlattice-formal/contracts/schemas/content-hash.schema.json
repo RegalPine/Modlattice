@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/common/content-hash/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-002",
+  "x-source-clause": "§4.2",
+  "title": "ContentHash",
+  "description": "Cryptographic digest of canonicalized content. Source: MLT-FV-CORE-IMPL-002 §4.2. Value uses lowercase hex aligned with kernel ContentDigest::from_hex (64 hex chars for SHA-256).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "algorithm": {
+      "type": "string",
+      "enum": [
+        "SHA-256",
+        "SHA-384",
+        "SHA-512"
+      ]
+    },
+    "value": {
+      "type": "string",
+      "pattern": "^[a-f0-9]+$"
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "algorithm",
+    "value"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "algorithm": {
+            "const": "SHA-256"
+          }
+        },
+        "required": [
+          "algorithm"
+        ]
+      },
+      "then": {
+        "properties": {
+          "value": {
+            "minLength": 64,
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "algorithm": {
+            "const": "SHA-384"
+          }
+        },
+        "required": [
+          "algorithm"
+        ]
+      },
+      "then": {
+        "properties": {
+          "value": {
+            "minLength": 96,
+            "maxLength": 96
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "algorithm": {
+            "const": "SHA-512"
+          }
+        },
+        "required": [
+          "algorithm"
+        ]
+      },
+      "then": {
+        "properties": {
+          "value": {
+            "minLength": 128,
+            "maxLength": 128
+          }
+        }
+      }
+    }
+  ]
+}

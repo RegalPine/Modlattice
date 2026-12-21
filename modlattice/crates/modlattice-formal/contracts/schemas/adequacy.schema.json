@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/governance/adequacy/1.0.0",
+  "x-source-spec": "MLT-FV-011",
+  "x-source-clause": "§4",
+  "x-lifecycle-status": "DRAFT",
+  "x-blocked-on-spec": true,
+  "title": "Adequacy",
+  "description": "Minimal structural skeleton for the FV Adequacy object. Field-level contract is NOT yet defined by any IMPL spec; only identity, revision and extensions are locked (additionalProperties:false). Domain fields are deferred (registry lifecycle_status=DRAFT, blocked_on_spec=true). Semantic owner: MLT-FV-011 §4. Do NOT treat absent fields as frozen.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "adequacy_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "identity": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    },
+    "revision": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "adequacy_id",
+    "identity",
+    "revision"
+  ]
+}

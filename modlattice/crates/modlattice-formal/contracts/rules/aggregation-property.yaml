@@ -1,0 +1,34 @@
+# 聚合规则：FormalProperty 聚合
+# 规范来源: MLT-FV-CORE-IMPL-005 §6.2（PropertyProved iff DecompositionComplete ∧ ∧ RequiredPO_i.Proved; ValidCounterexample(P) ⇒ PropertyDisproved）+ §6.3。
+source_spec: MLT-FV-CORE-IMPL-005
+source_clause: "§6.2"
+aggregation_policy:
+  policy_id: formal-property-aggregation
+  version: 1.0.0
+  target_type: FormalProperty
+  aggregation_mode: DEPENDENCY_GRAPH
+  rules:
+    - when:
+        valid_counterexample_exists: true
+      result: DISPROVED
+    - when:
+        decomposition_complete: true
+        all_required_obligations_discharged: true
+      result: PROVED
+    - when: {any_required_obligation: BLOCKED}
+      result: BLOCKED
+    - when: {any_required_obligation: UNSUPPORTED}
+      result: UNSUPPORTED
+    - when: {required_obligations_incomplete}
+      result: UNKNOWN
+  fallback:
+    result: UNKNOWN
+  completeness_gate:
+    requires:
+      - decomposition_completeness_established
+      - every_required_obligation_result_present
+    note: NOT_ESTABLISHED 分解不得自动把父属性判定为 PROVED（CORE-IMPL-005 §6.3）
+  prohibitions:
+    - an incomplete decomposition must not yield PROVED
+    - QUORUM must not substitute for logical necessity in a PROVED conclusion
+    - conflicting engine results must not be resolved by majority vote

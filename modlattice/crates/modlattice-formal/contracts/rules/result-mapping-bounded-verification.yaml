@@ -1,0 +1,31 @@
+# 结果映射规则：有界验证与不确定性（BOUNDED_PASS / TIMEOUT / UNSUPPORTED）
+# 规范来源: MLT-FV-CORE-IMPL-004 §6.4（有界查询行 + 任意查询 UNKNOWN/TIMEOUT/UNSUPPORTED 行）+ §5.5（不得将 BOUNDED_PASS 规范化为无界证明）。
+source_spec: MLT-FV-CORE-IMPL-004
+source_clause: "§6.4"
+mapping_rule_set:
+  set_id: result-mapping-bounded-verification
+  version: 1.0.0
+  rules:
+    - rule_id: bounded-pass-stays-bounded
+      input: {query_semantics: ANY, raw_result: BOUNDED_PASS}
+      output: {logical_result: BOUNDED_PASS}
+      conditions:
+        - bounded_scope_is_recorded
+      note: 有界检查只能产生有界范围内的结论
+    - rule_id: timeout-to-unknown
+      input: {query_semantics: ANY, raw_result: TIMEOUT}
+      output: {logical_result: UNKNOWN}
+      note: 执行超时不等于逻辑反例
+    - rule_id: unknown-stays-unknown
+      input: {query_semantics: ANY, raw_result: UNKNOWN}
+      output: {logical_result: UNKNOWN}
+      conditions:
+        - uncertainty_reason_is_recorded
+    - rule_id: unsupported-to-unsupported
+      input: {query_semantics: ANY, raw_result: UNSUPPORTED}
+      output: {logical_result: UNSUPPORTED}
+      note: 当前能力不支持, 不得伪装成验证失败
+  prohibitions:
+    - BOUNDED_PASS must not be upgraded to an unbounded proof (PROVED)
+    - TIMEOUT must not be normalized to UNSAT or mapped to DISPROVED
+    - UNKNOWN must not be upgraded to any definitive conclusion

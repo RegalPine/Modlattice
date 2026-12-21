@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.modlattice.dev/formal-verification/property/formal-property/1.0.0",
+  "x-source-spec": "MLT-FV-CORE-IMPL-002",
+  "x-source-clause": "§8.6",
+  "title": "FormalProperty",
+  "description": "Formal property definition used by the Modlattice verification system. Source: MLT-FV-CORE-IMPL-002 §8.6. status enum is the fv_formal_property state set (MLT-FV-CORE-002 §4.1).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "property_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "identity": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-identity/1.0.0"
+    },
+    "revision": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-version/1.0.0"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "property_type": {
+      "type": "string",
+      "enum": [
+        "AXIOM",
+        "ASSUMPTION",
+        "DEFINITION",
+        "LEMMA",
+        "THEOREM",
+        "COROLLARY",
+        "STRUCTURAL",
+        "TYPE",
+        "CARDINALITY",
+        "REFERENTIAL",
+        "CONSISTENCY",
+        "COMPLETENESS",
+        "INVARIANT",
+        "PRECONDITION",
+        "POSTCONDITION",
+        "SAFETY",
+        "LIVENESS",
+        "TERMINATION",
+        "REFINEMENT",
+        "TRANSFORMATION",
+        "CONFORMANCE",
+        "GENERATION",
+        "RUNTIME"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "ELEMENT",
+        "MODEL",
+        "BASELINE",
+        "MODEL_SET",
+        "TRANSFORMATION",
+        "PROJECT",
+        "RUNTIME",
+        "ENVIRONMENT"
+      ]
+    },
+    "formalization_level": {
+      "type": "string",
+      "enum": [
+        "MACHINE_CHECKABLE",
+        "PARTIALLY_FORMALIZED",
+        "MANUALLY_REVIEWED",
+        "UNSUPPORTED"
+      ]
+    },
+    "logic": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "logic_type": {
+          "type": "string",
+          "enum": [
+            "PROPOSITIONAL",
+            "FIRST_ORDER",
+            "LINEAR_INTEGER_ARITHMETIC",
+            "NONLINEAR_ARITHMETIC",
+            "TEMPORAL_LTL",
+            "TEMPORAL_CTL",
+            "TLA_PLUS",
+            "CUSTOM"
+          ]
+        },
+        "logic_definition_ref": {
+          "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+        }
+      },
+      "required": [
+        "logic_type"
+      ]
+    },
+    "definition": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50000
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+      },
+      "uniqueItems": true
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+      },
+      "uniqueItems": true
+    },
+    "model_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+      },
+      "uniqueItems": true
+    },
+    "semantic_context_ref": {
+      "$ref": "https://schemas.modlattice.dev/formal-verification/common/object-reference/1.0.0"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "TYPE_CHECKED",
+        "READY",
+        "IN_VERIFICATION",
+        "PROVED",
+        "DISPROVED",
+        "UNKNOWN",
+        "UNSUPPORTED",
+        "INVALIDATED",
+        "ERROR"
+      ]
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "property_id",
+    "identity",
+    "revision",
+    "name",
+    "property_type",
+    "scope",
+    "formalization_level",
+    "logic",
+    "definition",
+    "assumptions",
+    "dependencies",
+    "model_refs",
+    "semantic_context_ref",
+    "status"
+  ]
+}

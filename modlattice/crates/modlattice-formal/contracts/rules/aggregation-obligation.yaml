@@ -1,0 +1,36 @@
+# 聚合规则：ProofObligation 聚合（默认 ALL_REQUIRED）
+# 规范来源: MLT-FV-CORE-IMPL-005 §6.1（聚合结果表）+ §4.4（策略约束）; 形制见 MLT-FV-CORE-REVIEW-002 §7。
+# 聚合必须以证明义务的逻辑结构为前提, 不能仅依据状态字符串机械执行（CORE-IMPL-005 §6.1）。
+source_spec: MLT-FV-CORE-IMPL-005
+source_clause: "§6.1"
+aggregation_policy:
+  policy_id: all-required-obligations
+  version: 1.0.0
+  target_type: ProofObligation
+  aggregation_mode: ALL_REQUIRED
+  input_scope:
+    required_children_only: true
+  rules:
+    - when: {any_required_child: DISPROVED}
+      result: DISPROVED
+    - when:
+        all_required_children: PROVED
+        decomposition_complete: true
+      result: PROVED
+    - when: {any_required_child: BLOCKED}
+      result: BLOCKED
+    - when: {any_required_child: UNSUPPORTED}
+      result: UNSUPPORTED
+    - when: {all_required_children_processed, any_required_child: UNKNOWN}
+      result: UNKNOWN
+    - when: {required_children_incomplete}
+      result: PARTIALLY_PROVED
+    - when: {unresolved_critical_conflict: true}
+      result: UNKNOWN
+  fallback:
+    result: IN_PROGRESS
+  prohibitions:
+    - QUORUM must not be used as the default aggregation for a mathematical PROVED conclusion
+    - allow_bounded_result must not upgrade BOUNDED_PASS to PROVED
+    - UNKNOWN must not be upgraded to PROVED or DISPROVED
+    - BLOCKED must not be aggregated as UNKNOWN (distinct meanings)
