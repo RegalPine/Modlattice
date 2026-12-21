@@ -355,7 +355,7 @@ FV 业务对象态一律带对象前缀书写（如 `Attempt=FAILED`），避免
 | C3 | `CORE-IMPL-001` §8.3（7 码）+ §9.3（8 码）↔ `MLT-14-01` §9.3（L1 权威）↔ ARCH-014 §8.3（L2） | 不新建分类层；FV 码降为 L2 的 FV 扩展表；同义码改名（明细见下） | ARCH-014 §8.3 增补行 + `interface-registry.yaml` | FV-P2 前 |
 | C4 | `CORE-IMPL-001` §4 独立工程 + FV-IMPL-ADR-001 ↔ `deps-check.py:112-119` 双锁与单 workspace 纪律 | 采 :237「逻辑模块划分」口径：目录树保留为逻辑清单，物理落 `crates/modlattice-formal` + `crates/modlattice-formal-engine` | `MLT-ADR-026` | FV-P2 前 |
 | C5 | `CORE-IMPL-001` §5:254 语言/运行时/持久化暂不冻结 + ADR-008 ↔ 平台已 Rust + SQLite-only（`deps-check.py:167-169` 全面禁 PG 驱动） | 「不冻结」= 不要求多语言实现，而非允许 FV 引入第二套存储；FV 复用 SQLite-only 与全同步栈，破例须走 ADR 变更 | `MLT-ADR-026` + deps-check 禁令 | FV-P2 前 |
-| C6 | MLT-04-01:370、MLT-05-03:506 两条暂缓 ↔ FV 全轨道推进 | FV 为独立演进轨道，**不改 MVP 范围**；MLT-04-01:372"必须完成至少一条端到端转换链"不受影响 | 两条暂缓回指行 + `condition.rs:15-17` 注释同 commit | FV-P0 内 |
+| C6 | MLT-04-01:370、MLT-05-03:506 两条暂缓 ↔ FV 全轨道推进 | FV 为独立演进轨道，**不改 MVP 范围**；MLT-04-01:373"必须完成至少一条端到端转换链"不受影响 | 两条暂缓回指行 + `condition.rs:15-17` 注释同 commit | FV-P0 内 |
 | C7 | 两套 ADR 目录 ↔ `xref-check.py:380-381` 对 `docs/adr/index.md` 与 ARCH-015 §4.4 做集合相等判定 | FV 新 ADR 从 025 起取号，主记录三处同 commit 写入 | §9.4 末行 | FV-P0 内 |
 | C8 | REVIEW-001 §14 `AC-001~022` ↔ CORE-002 §15 `AC-001~030`（同名不同义，实测） | 追溯矩阵一律带文档前缀命名空间（`FV-REVIEW-AC-001` / `FV-CORE2-AC-001`）；FV 侧 ID 不进 BASE-03 CAP 空间 | §9.1 表头注 + BASE-03 | FV-P0 内 |
 | C9 | ARCH-001 §12 / ARCH-002 §15 使用裸 `ADR-001~` ↔ 根 `MLT-ADR-001` ↔ FV `ADR-FV-001~110` | 必须重编号归并（见 §9.4） | FVP0-05 / FVP0-09 | FV-P0 内 |
