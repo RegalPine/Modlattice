@@ -1,0 +1,12 @@
+[package]
+name = "poc08-alloy-spike"
+description = "FVP1-02 Alloy 引擎可行性探针：以 java 子进程驱动 alloy4.cli.Main，采集 scope-时间曲线与反例越界行为。"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+poc-probe-common = { path = "../poc-probe-common" }

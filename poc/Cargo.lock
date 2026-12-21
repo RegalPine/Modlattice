@@ -1980,6 +1980,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "poc-probe-common"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "poc01-domain-core"
 version = "0.0.0"
 dependencies = [
@@ -2110,6 +2117,27 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "poc07-z3-spike"
+version = "0.0.0"
+dependencies = [
+ "poc-probe-common",
+]
+
+[[package]]
+name = "poc08-alloy-spike"
+version = "0.0.0"
+dependencies = [
+ "poc-probe-common",
+]
+
+[[package]]
+name = "poc09-tlaplus-spike"
+version = "0.0.0"
+dependencies = [
+ "poc-probe-common",
 ]
 
 [[package]]

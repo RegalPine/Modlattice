@@ -1,0 +1,12 @@
+[package]
+name = "poc09-tlaplus-spike"
+description = "FVP1-03 TLA+/TLC 引擎可行性探针：java -cp tla2tools.jar tlc2.TLC 驱动，采集状态空间八要素。"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+poc-probe-common = { path = "../poc-probe-common" }

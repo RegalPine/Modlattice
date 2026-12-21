@@ -12,6 +12,9 @@
 | POC-04 | Prototype & Generation | 预研 spike | 待验证 | `poc/reports/poc04-generation-spike.md` | ADR-007（PROPOSED）、ADR-008（DEFERRED） | 阶段 4 完整验证（Mapping/Planner/Journal/增量策略） |
 | POC-05 | Agent & MCP | 预研 spike | 待验证 | `poc/reports/poc05-agent-mcp-spike.md` | ADR-006（PROPOSED）、ADR-013（DEFERRED） | 阶段 3 完整验证（§11.2 未验 6 项：Capability Registry/Resources/Prompts/身份权限/高风险审批/执行记录 + stdio与Streamable-HTTP 传输） |
 | POC-06 | Workspace & Execution（工作区安全边界 + 执行控制与恢复） | 预研 spike | 待验证 | `poc/reports/poc06-workspace-exec-spike.md` | ADR-009（DEFERRED）、ADR-011/015（PROPOSED） | 阶段 5/6/7 完整验证（§12.2 未验 5 项：File Scanner/Diff Analyzer/Sync Plan/Execution Provider/服务端 Worker；另有 R-11 内存隔离需 Linux+Windows 平台矩阵复验） |
+| POC-07 | 引擎可行性探针 · Z3（SMT） | throwaway 探针 | 已结论（Go） | `poc/reports/poc07-z3-spike.md` | 无 | FV-P4 前 Linux/Win 内存复验 + 增量 SMT/广谱夹具 |
+| POC-08 | 引擎可行性探针 · Alloy（有界模型查找） | throwaway 探针 | 已结论（Go，限定有界语义） | `poc/reports/poc08-alloy-spike.md` | 无 | FV-P4 常驻 CLI 分离求解耗时 + 更大关系域 scope 曲线 |
+| POC-09 | 引擎可行性探针 · TLA+/TLC（有限模型检查） | throwaway 探针 | 已结论（因环境 No-Go / BLOCKED） | `poc/reports/poc09-tlaplus-spike.md` | 无 | jar 可得环境重跑，采集状态空间八要素 + 反例轨迹重放 |
 
 ## 出口判据对照（分阶段计划 §3 / ARCH-015 §14.1）
 

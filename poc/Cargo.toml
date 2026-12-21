@@ -12,6 +12,10 @@ members = [
     "poc04-generation-spike",
     "poc05-agent-mcp-spike",
     "poc06-workspace-exec-spike",
+    "poc-probe-common",
+    "poc07-z3-spike",
+    "poc08-alloy-spike",
+    "poc09-tlaplus-spike",
 ]
 
 # 独立 workspace：与阶段 1 的 modlattice/ 正式工程物理隔离。
