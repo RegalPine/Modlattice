@@ -36,3 +36,9 @@ pub mod registry;
 
 /// 预编译 Schema 校验器与带字段路径的诊断报告（FVP3-01）。
 pub mod validation;
+
+/// 状态机执行器：加载 5 份状态机 YAML，按 §8.2 流程做结构化转换裁决（FVP3-02）。
+pub mod state_machine;
+
+/// 结果语义引擎：数据驱动读 3 份 `result-mapping-*.yaml`，产出 §5.2 逻辑结论/§9.3 错误码（FVP3-03）。
+pub mod result_semantics;
