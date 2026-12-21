@@ -3,7 +3,7 @@
 - **文档编号**：MLT-BASE-06
 - **文档名称**：Modlattice Specification Baseline 1.0 冻结声明
 - **所属体系**：Modlattice Specification Baseline
-- **版本**：1.0.0
+- **版本**：1.1.0
 - **状态**：基线冻结声明
 - **基线名称**：Modlattice Specification Baseline 1.0
 - **冻结范围**：MLT-01 至 MLT-15、MLT-BASE-01 至 MLT-BASE-05
@@ -565,6 +565,8 @@ Implementation Synchronization
 11. Project 必须支持可追踪、可验证和增量演进。
 12. 后续实现必须遵守本基线和变更治理流程。
 
+> **MLT-FV 轨道**：MLT-FV（形式化验证）不在本 Baseline 1.0 冻结范围内，作为独立轨道按 §14 基线变更治理走独立冻结候选流程；权威口径裁决见 MLT-ADR-025。本文不复述其规则。
+
 ### 冻结声明
 
 **Modlattice Specification Baseline 1.0 自本声明建立之日起，作为后续技术架构细化、代码实现、MCP 工具开发、Prototype 建设和工程生成能力实现的正式规范依据。**
@@ -587,6 +589,14 @@ Implementation Synchronization
 | Phase 6 | Golden Project Execution | 完成 TaskFlow 端到端验证 |
 | Phase 7 | Incremental Evolution | 验证工程增量演进 |
 | Phase 8 | Productization | 完成工作台、发布和交付 |
+
+---
+
+## 17. 变更记录
+
+| 编号 | 版本 | 日期 | 变更内容 | 依据 |
+|---|---|---|---|---|
+| CH-001 | 1.0.0 → 1.1.0 | 2026-12-21 | §15 追加 MLT-FV 不在 Baseline 1.0 冻结范围的轨道声明（指针引用 §14 变更治理） | MLT-PLAN-FV-001 FVP0-10、MLT-ADR-025 |
 
 ---
 
