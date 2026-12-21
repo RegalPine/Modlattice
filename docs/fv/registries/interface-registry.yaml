@@ -1,0 +1,62 @@
+# FV 接口注册表
+# 承接: MLT-PLAN-FV-001 FVP0-03（闭合 MLT-FV-REVIEW-001 §12 REV-013；落地 C3 错误码改名）
+# 纪律: 只登记「同名/职责重叠符号 -> 声明方集合 -> 归属裁决 -> 改名/映射 -> 承接 AC」。
+#       签名正文一律指向规范条款, 本表不重述（MLT-PLAN-FV-001 §1.5 纪律 2）。
+
+meta:
+  registry_id: fv-interface-registry
+  schema_version: "1.0.0"
+  source_plan: docs/plans/Modlattice 形式化验证分阶段执行计划.md
+  source_clause: "§3 FVP0-03 / §10 C3 C8"
+  verdict_rule: 每个跨规范同名符号必须被指派唯一归属 owner
+  ac_namespace_rule: "FV 侧 AC 带文档前缀命名空间（见 state-registry meta.ac_namespace_rule）; FV 侧 ID 不进 MLT-BASE-03 CAP 空间"
+  error_model_note: "FV 错误码不新建分类层, 降为 MLT-ARCH-014 §8.3 的 FV 扩展表; L1 权威 = MLT-14-01 §9.3, L2 基线 = MLT-ARCH-014 §8.3"
+
+interfaces:
+  - name: ExecutionStatus
+    declaring_specs: [MLT-FV-CORE-001 §6.3, MLT-ARCH-014 §8.1]
+    overlap_with: 平台 Execution 执行状态机
+    verdict: FV 侧定位为引擎尝试维度独立符号
+    rename: 保留 FV 名 execution_status; 对平台映射见 state-registry.fv_execution_status
+    conflict_link: C1
+    ac: [FV-REVIEW-AC-019]
+
+  - name: PERMISSION_DENIED
+    declaring_specs: [MLT-FV-CORE-IMPL-001 §8.3]
+    overlap_with: MLT-14-01 §9.3 / MLT-ARCH-014 §8.3 授权语义
+    verdict: 归 FV 扩展表并改名以对齐 L2 基线
+    rename: PERMISSION_DENIED -> AUTHORIZATION_DENIED
+    conflict_link: C3
+    ac: [FV-REVIEW-AC-019]
+
+  - name: OBJECT_NOT_FOUND
+    declaring_specs: [MLT-FV-CORE-IMPL-001 §8.3]
+    overlap_with: MLT-ARCH-014 §8.3 资源不存在语义
+    verdict: 归 FV 扩展表并改名
+    rename: OBJECT_NOT_FOUND -> RESOURCE_NOT_FOUND
+    conflict_link: C3
+    ac: [FV-REVIEW-AC-019]
+
+  - name: REVISION_CONFLICT
+    declaring_specs: [MLT-FV-CORE-IMPL-001 §8.3, MLT-ARCH-014 §8.3]
+    overlap_with: 幂等冲突
+    verdict: 沿用既有已裁决码, 不改名
+    rename: REVISION_CONFLICT（沿用）
+    conflict_link: C3
+    ac: [FV-REVIEW-AC-019]
+
+  - name: VerificationResult
+    declaring_specs: [MLT-FV-004, MLT-FV-005, MLT-FV-009]
+    overlap_with: 跨规范无统一结构（REV-003）
+    verdict: 统一契约归 MLT-FV-CORE-IMPL-004, Schema 落 FV-P2/FVP2-03
+    rename: 结构以 CORE-IMPL-004 为准
+    conflict_link: null
+    ac: [FV-REVIEW-AC-019, FV-REVIEW-AC-006]
+
+  - name: AssumptionRegistry
+    declaring_specs: [MLT-FV-009 §10.1]
+    overlap_with: 跨规范缺统一登记入口（REV-014）
+    verdict: 治理入口归 docs/fv/registries/assumption-registry.yaml, 语义指向 FV-009 §10
+    rename: 无
+    conflict_link: null
+    ac: [FV-REVIEW-AC-013, FV-REVIEW-AC-019]

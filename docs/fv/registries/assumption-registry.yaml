@@ -1,0 +1,64 @@
+# FV 假设与公理注册表
+# 承接: MLT-PLAN-FV-001 FVP0-04（闭合 MLT-FV-REVIEW-001 §12 REV-014）
+# 纪律: 本表提供「每类假设的登记入口 + 与治理条款的互指」, 不重述字段定义/治理要求正文。
+#       字段结构见 MLT-FV-009 §10.1; 治理要求见 §10.3; 公理治理见 §10.4（本表只给指针）。
+
+meta:
+  registry_id: fv-assumption-registry
+  schema_version: "1.0.0"
+  source_plan: docs/plans/Modlattice 形式化验证分阶段执行计划.md
+  source_clause: "§3 FVP0-04"
+  governance_spec: MLT-FV-009
+  governance_sections: "§10.1 VerificationAssumption 字段 / §10.2 假设分类 / §10.3 治理要求 / §10.4 公理治理"
+  ac: [FV-REVIEW-AC-013]
+  cross_ref_note: "本表 categories[].governance_ref 与 MLT-FV-009 §10 双向条款互指; 修改分类只在本表增行, 语义修订走 REVIEW 处置而非 FV-P0 编辑正文"
+
+# 登记入口: 每条 VerificationAssumption 实例须落到以下某一 category, 并满足 FV-009 §10.3 七条治理要求。
+categories:
+  - category: ENVIRONMENT_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3 第 5 条（假设变化触发影响分析）"}
+    ac: [FV-REVIEW-AC-013]
+
+  - category: DOMAIN_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3"}
+    ac: [FV-REVIEW-AC-013]
+
+  - category: MODEL_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3"}
+    ac: [FV-REVIEW-AC-013]
+
+  - category: ENGINE_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3"}
+    ac: [FV-REVIEW-AC-013]
+
+  - category: SCHEDULING_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3"}
+    ac: [FV-REVIEW-AC-013]
+
+  - category: DATA_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3"}
+    ac: [FV-REVIEW-AC-013]
+
+  - category: SECURITY_ASSUMPTION
+    entry_point: assumption_id
+    governance_ref: {file: MLT-FV-009, section: "§10.2 §10.3"}
+    invalidation_ref: {file: MLT-FV-009, section: "§10.3"}
+    ac: [FV-REVIEW-AC-013]
+
+axioms:
+  governance_ref: {file: MLT-FV-009, section: "§10.4"}
+  required_attributes_ptr: "唯一标识 / 正式定义 / 引入原因 / 适用语义域 / 依赖范围 / 信任等级 / 审查记录（正文以 §10.4 为准）"
+  risk_combinations_ptr: "§10.4 相互矛盾 / 不必要强 / 隐式公理"
+  ac: [FV-REVIEW-AC-013]

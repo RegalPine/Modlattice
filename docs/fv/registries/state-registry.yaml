@@ -1,0 +1,156 @@
+# FV 状态注册表
+# 承接: MLT-PLAN-FV-001 FVP0-02（闭合 MLT-FV-REVIEW-001 §12 REV-002）
+# 纪律: 本表只登记「状态符号 -> owner 条款指针 -> 冲突裁决编号 -> 承接 AC」。
+#       状态语义、转换规则、终态集合一律以 transitions_ref / owning_clause 指向规范正文,
+#       本表绝不重述定义（MLT-PLAN-FV-001 §1.5 纪律 2 零规范抄录）。
+#       每个状态符号必须归属唯一 owner; 缺 owner 即判不合格（FVP0-02 验收判据）。
+
+meta:
+  registry_id: fv-state-registry
+  schema_version: "1.0.0"
+  source_plan: docs/plans/Modlattice 形式化验证分阶段执行计划.md
+  source_clause: "§3 FVP0-02 / §10 C1 C2"
+  owner_rule: 每个状态符号归属唯一 owner 规范条款
+  vocabularies_ref: 三套划域词表见 MLT-PLAN-FV-001 §1.3
+  ac_namespace_rule: "FV 侧 AC 一律带文档前缀命名空间: FV-REVIEW-AC-nnn（REVIEW-001 §14）/ FV-CORE2-AC-nnn（CORE-002 §15），防 C8 同名不同义"
+  transitions_policy: 转换规则只写指针, 不抄正文
+  collision_note: "NOT_STARTED / IN_PROGRESS / BLOCKED 等符号跨命名空间复现属「同词异义」, 业务对象态书写时必带对象前缀（如 Attempt=FAILED）; 与平台执行态的互斥由 FVP3-07 architecture.rs disjoint 断言锁死"
+
+namespaces:
+  platform_execution:
+    object: Execution
+    owner: MLT-ARCH-014
+    owning_clause: "§8.1"
+    authority: 平台执行状态机单一定义来源（跨 API/CLI/MCP）
+    values:
+      - ACCEPTED
+      - PENDING
+      - AUTHORIZED
+      - REJECTED
+      - RUNNING
+      - CANCEL_REQUESTED
+      - CANCELLED
+      - TIMED_OUT
+      - NEEDS_RECOVERY
+      - SUCCEEDED
+      - FAILED
+    transitions_ref: {file: MLT-ARCH-014, section: "§8.1"}
+    conflict_link: null
+    ac: [FV-REVIEW-AC-004]
+
+  fv_execution_status:
+    object: ExecutionStatus（引擎尝试维度）
+    owner: MLT-FV-CORE-001
+    owning_clause: "§6.3"
+    values:
+      - PENDING
+      - RUNNING
+      - SUCCEEDED
+      - FAILED
+      - TIMEOUT
+      - CANCELLED
+      - RESOURCE_EXHAUSTED
+    transitions_ref: {file: MLT-FV-CORE-001, section: "§6.3"}
+    conflict_link: C1
+    verdict: "定位为引擎尝试维度, 非平台 Execution; 映射 TIMEOUT->TIMED_OUT, RESOURCE_EXHAUSTED / INTERRUPTED -> FAILED(+detail)（裁决见 MLT-ADR-025）"
+    ac: [FV-REVIEW-AC-004, FV-REVIEW-AC-005]
+
+  fv_verification_task:
+    object: VerificationTask
+    owner: MLT-FV-CORE-002
+    owning_clause: "§4.3"
+    values:
+      - CREATED
+      - PLANNED
+      - READY
+      - QUEUED
+      - RUNNING
+      - COMPLETED
+      - PARTIALLY_COMPLETED
+      - BLOCKED
+      - CANCELLED
+      - FAILED
+    transitions_ref: {file: MLT-FV-CORE-002, section: "§4.3"}
+    conflict_link: C2
+    verdict: "声明为业务对象态, 与平台 Execution 11 态并存但仅单向映射; 不并入 11 态, 不据 FV 另立执行状态机（依据 MLT-ARCH-014:658）"
+    ac: [FV-REVIEW-AC-004]
+
+  fv_verification_attempt:
+    object: VerificationAttempt
+    owner: MLT-FV-CORE-002
+    owning_clause: "§4.4"
+    values:
+      - CREATED
+      - INITIALIZING
+      - RUNNING
+      - SUCCEEDED
+      - FAILED
+      - TIMEOUT
+      - CANCELLED
+      - RESOURCE_EXHAUSTED
+      - INTERRUPTED
+    transitions_ref: {file: MLT-FV-CORE-002, section: "§4.4"}
+    conflict_link: C2
+    verdict: "同 fv_verification_task, 业务对象态; 执行状态与 VerificationResult 逻辑结果相互独立"
+    ac: [FV-REVIEW-AC-004]
+
+  fv_result_completeness:
+    object: ResultCompleteness
+    owner: MLT-FV-CORE-001
+    owning_clause: "§6.4"
+    values:
+      - COMPLETE
+      - BOUNDED
+      - PARTIAL
+      - UNKNOWN
+    transitions_ref: {file: MLT-FV-CORE-001, section: "§6.4"}
+    conflict_link: null
+    ac: [FV-REVIEW-AC-011]
+
+  contract_audit_status:
+    object: ContractAuditConclusion
+    owner: MLT-FV-ARCH-002
+    owning_clause: "§13.2"
+    values:
+      - NOT_STARTED
+      - IN_PROGRESS
+      - BLOCKED
+      - PASSED
+      - PASSED_WITH_CONDITIONS
+      - FAILED
+    transitions_ref: {file: MLT-FV-ARCH-002, section: "§13.2"}
+    conflict_link: null
+    note: PASSED_WITH_CONDITIONS 仅用于不影响核心安全与正确性边界的问题
+    ac: [FV-REVIEW-AC-004]
+
+  gate_decision:
+    object: GateDecision
+    owner: MLT-FV-014
+    owning_clause: "§7.3"
+    values:
+      - PASS
+      - CONDITIONAL_PASS
+      - FAIL
+      - BLOCKED
+      - NOT_EVALUATED
+      - WAIVED
+    transitions_ref: {file: MLT-FV-014, section: "§7.3"}
+    conflict_link: null
+    ac: [FV-REVIEW-AC-020]
+
+  task_tracking:
+    object: StageTaskStatus
+    owner: MLT-IMPL-01
+    owning_clause: "§9.2"
+    values:
+      - NOT_STARTED
+      - IN_DESIGN
+      - IN_PROGRESS
+      - IMPLEMENTED
+      - TESTED
+      - VERIFIED
+      - BLOCKED
+    transitions_ref: {file: MLT-IMPL-01, section: "§9.2"}
+    conflict_link: null
+    note: "IMPLEMENTED != TESTED != VERIFIED; 文件已创建 != 功能完成（MLT-PLAN-FV-001 §1.3 铁律）"
+    ac: [FV-REVIEW-AC-004]
