@@ -11,7 +11,12 @@
   绝不因「没跑」而算通过，也不因「环境不具备」而算通过（记 `BLOCKED` 并给出原因）；
 - 资产结论只来自文件真实内容：缺文件 `MISSING`，内容不含声明的绑定/清单 ⇒ `FAILED`；
 - 早期批次未绑定 Git 身份的文档显式标注 `legacy-unbound`，判定为 `OPEN_LEGACY`——
-  它不让总验收变绿，只让它保持 BLOCKED（承认缺口而不是掩盖）。
+  它不让总验收变绿，只让它保持 BLOCKED（承认缺口而不是掩盖）；
+- 已按台账登记归档豁免的早期阶段报告标 `archived-exempt`，判定为 `EXEMPT`：文档里必须有
+  豁免标记与编号、台账里必须能查到同一编号，否则判 FAILED（自宣布的豁免不算豁免）；
+  `EXEMPT` 既不计入通过也不阻断，但会从完成定义里除去，因此必须在台账可追溯；
+- `execution_ref` 把文档声称的执行编号与只追加的 `docs/implementation/RUN-LEDGER.md` 交叉核对：
+  编号在运行台账里查不到 ⇒ FAILED（复补不能靠手写一个看起来很真的 `EXEC-…`）。
 
 退出码：`0` 总验收 PASSED；`1` 存在 FAILED（跑过但结论不成立）；`2` 存在 BLOCKED
 （缺记录、缺资产、环境不可用、历史绑定缺口）。`--strict` 下任何非 PASSED 均为 `1`。
@@ -38,6 +43,18 @@ BLOCKED = "BLOCKED"
 NOT_RECORDED = "NOT_RECORDED"
 MISSING = "MISSING"
 OPEN_LEGACY = "OPEN_LEGACY"
+#: 归档豁免（B12-T3b）：原始运行不可复原的早期阶段报告，经台账登记后从完成定义里除去。
+#: 它**不是** PASSED：豁免只说明「这项不再要求证据」，不得被当作已验收。
+EXEMPT = "EXEMPT"
+
+#: 文档侧必须出现的豁免字样（只在 JSON 里宣布豁免不算豁免）。
+EXEMPT_MARKER = "归档豁免"
+#: 豁免编号必须同时可在台账里查到，否则判 FAILED——防止脚本自己造豁免。
+LEDGER_DEFAULT = "../docs/adr/RISK-LEDGER.md"
+#: 执行编号的核对账本（复补的 `EXEC-…` 必须在这里真实存在）。`CI-evidence.md` 每轮会被重写，
+#: 所以交叉核对只能指向只追加的 `RUN-LEDGER.md`。
+RUN_LEDGER_DEFAULT = "docs/implementation/RUN-LEDGER.md"
+VALID_BINDINGS = (None, "declared", "legacy-unbound", "archived-exempt")
 
 #: 判定 ⇒ 进程退出码。BLOCKED 与 FAILED 都是非零：未执行不等于通过。
 EXIT_BY_VERDICT = {PASSED: 0, FAILED: 1, BLOCKED: 2}
@@ -72,8 +89,10 @@ def validate_manifest(manifest: dict) -> list[str]:
                 path = item.get("path", "")
                 if not path or path.startswith("/") or ".." in Path(path).parts:
                     problems.append(f"资产路径必须是仓库根下的相对路径：{item_id} → {path!r}")
-                if item.get("binding") not in (None, "declared", "legacy-unbound"):
+                if item.get("binding") not in VALID_BINDINGS:
                     problems.append(f"资产 {item_id} 的 binding 取值非法：{item.get('binding')!r}")
+                if item.get("binding") == "archived-exempt" and not item.get("exempt_id"):
+                    problems.append(f"资产 {item_id} 标 archived-exempt 却无 exempt_id：豁免必须可追溯")
     return problems
 
 
@@ -121,8 +140,17 @@ def evaluate_jobs(jobs: Iterable[dict], steps: dict[str, dict[str, str]]) -> lis
     return items
 
 
-def evaluate_assets(assets: Iterable[dict], read: Callable[[str], str | None]) -> list[dict]:
-    """必需资产逐项判定：缺文件 ⇒ MISSING；有文件但内容与声明不符 ⇒ FAILED。"""
+def evaluate_assets(
+    assets: Iterable[dict],
+    read: Callable[[str], str | None],
+    ledger_text: str | None = None,
+) -> list[dict]:
+    """必需资产逐项判定：缺文件 ⇒ MISSING；有文件但内容与声明不符 ⇒ FAILED。
+
+    四种 binding 语义：`declared`（必须有完整身份字段）、`legacy-unbound`（缺字段只记
+    `OPEN_LEGACY`，已补齐则自动升级为 PASSED）、`archived-exempt`（按台账登记的豁免编号处理）、
+    未声明（只校内容）。另外 `execution_ref` 无论哪种 binding 都会交叉核对运行台账。
+    """
     items: list[dict] = []
     for asset in assets:
         path = asset["path"]
@@ -141,6 +169,19 @@ def evaluate_assets(assets: Iterable[dict], read: Callable[[str], str | None]) -
                 problems.append(f"缺少声明内容：{needle!r}")
         binding = asset.get("binding")
         absent = [token for token in BINDING_TOKENS if token not in content]
+        if binding == "archived-exempt":
+            exempt_id = str(asset.get("exempt_id", ""))
+            gaps: list[str] = []
+            if EXEMPT_MARKER not in content or (exempt_id and exempt_id not in content):
+                gaps.append(f"文档内未登记豁免标记（{EXEMPT_MARKER}／{exempt_id or '无编号'}）")
+            if not exempt_id or not ledger_text or exempt_id not in ledger_text:
+                gaps.append(f"台账里查不到豁免编号 {exempt_id or '(空)'}：自宣布的豁免不算豁免")
+            items.append({"id": asset["id"], "kind": "asset",
+                          "status": FAILED if gaps else EXEMPT,
+                          "reason": "；".join(gaps)
+                          or f"按 {exempt_id} 归档豁免：不计入完成定义，也不作为通过证据",
+                          "required": bool(asset.get("required", True))})
+            continue
         if binding == "declared" and absent:
             problems.append(f"声明应有执行绑定却缺字段：{'、'.join(absent)}")
         if binding == "legacy-unbound" and absent:
@@ -148,6 +189,16 @@ def evaluate_assets(assets: Iterable[dict], read: Callable[[str], str | None]) -
                           "reason": f"早期批次文档未绑定执行身份（缺 {'、'.join(absent)}）：{path}",
                           "required": bool(asset.get("required", True))})
             continue
+        ref = asset.get("execution_ref")
+        if ref:
+            if ref not in content:
+                problems.append(f"复补引用的执行编号未出现在本文：{ref}")
+            run_ledger_path = asset.get("run_ledger", RUN_LEDGER_DEFAULT)
+            run_ledger = read(run_ledger_path)
+            if run_ledger is None:
+                problems.append(f"运行台账不可读（{run_ledger_path}），无法核对执行编号")
+            elif ref not in run_ledger:
+                problems.append(f"{ref} 在 {run_ledger_path} 里查不到 ⇒ 该绑定不是真实运行记录")
         status = FAILED if problems else PASSED
         items.append({"id": asset["id"], "kind": "asset", "status": status,
                       "reason": "；".join(problems) or f"{path} 内容核对通过",
@@ -164,6 +215,9 @@ def overall_verdict(items: Iterable[dict]) -> tuple[str, list[str]]:
             continue
         if item["status"] == FAILED:
             failures.append(f"{item['kind']} {item['id']}：{item['reason']}")
+        elif item["status"] == EXEMPT:
+            # 归档豁免：已从完成定义里除去，但不等于通过，也不参与总判定。
+            continue
         elif item["status"] != PASSED:
             blockers.append(f"{item['kind']} {item['id']}（{item['status']}）：{item['reason']}")
     if failures:
@@ -186,6 +240,7 @@ def build_report(manifest: dict, jobs: list[dict], assets: list[dict]) -> dict:
         "verdict": verdict,
         "exit_code": EXIT_BY_VERDICT[verdict],
         "counts": counts,
+        "exempted": [item["id"] for item in items if item["status"] == EXEMPT],
         "open_items": reasons,
         "jobs": jobs,
         "assets": assets,
@@ -225,8 +280,11 @@ def main(argv: list[str] | None = None) -> int:
             return None
         return candidate.read_text(encoding="utf-8")
 
-    report = build_report(manifest, evaluate_jobs(manifest["jobs"], parse_steps(steps_text)),
-                          evaluate_assets(manifest["assets"], read))
+    report = build_report(
+        manifest,
+        evaluate_jobs(manifest["jobs"], parse_steps(steps_text)),
+        evaluate_assets(manifest["assets"], read, read(manifest.get("exempt_ledger", LEDGER_DEFAULT))),
+    )
     if args.write:
         out = Path(args.write)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -241,6 +299,9 @@ def main(argv: list[str] | None = None) -> int:
         if item["status"] != PASSED:
             print(f"  - [{item['status']}] {item['id']}：{item['reason']}")
     print(f"合计：{report['counts']}")
+    if report["exempted"]:
+        print(f"  注：{len(report['exempted'])} 项资产按台账登记归档豁免（{', '.join(report['exempted'])}）"
+              "——它们不计入完成定义，也不得被当作已通过。")
     if args.strict and report["verdict"] != PASSED:
         return 1
     return int(report["exit_code"])

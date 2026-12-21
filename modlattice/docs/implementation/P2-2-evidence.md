@@ -90,3 +90,13 @@
   crates/modlattice-mcp/src/identity/context.rs            修 2 clippy 遗留（P2-1 尾差）
   crates/modlattice-mcp/src/identity/mod.rs                修 1 rustdoc 遗留
 ```
+
+## 归档豁免登记（2026-12-22，台账 B12-T3b）
+
+- 豁免编号：`B12-T3b-EX-2`（登记于 `docs/adr/RISK-LEDGER.md` §B12-T3b）；
+- 豁免理由：本文属阶段 2 报告，表格里只有 `2026-02-14` 这类早于仓库首提交的日期占位；仓库首个提交是 `635c1de`（2026-12-19），原始工作树已不可复原，
+  在**不伪造绑定**的前提下无法补齐 `execution_id`／`commit_id`；
+- 判定语义：`scripts/acceptance-manifest.py` 把本文判为 `EXEMPT`——它**不计入通过**，只是从
+  M8 总验收的必需资产集合里除去；缺了本文里的豁免标记或台账里的编号，判定会直接变 FAILED；
+- 本文保留作历史归档，其交付物的当前状态由绑定完整的后续批次重新覆盖（B01～B12、F1～F7、
+  每轮 `CI-evidence.md` 与 `RUN-LEDGER.md`）；需要该时期细节时以那些批次为准。

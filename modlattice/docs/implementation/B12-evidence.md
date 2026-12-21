@@ -853,6 +853,95 @@ ACC_EXIT=2
 量」本身不在门禁范围（rustdoc 只校链接可达性，不校描述是否正确），也不得拿
 「2167 passed 未变」当作文档被评审过的说法。
 
+## 追加（2026-12-22，B12-T3b）：早期证据的执行身份复补与归档豁免
+
+### 落点（新增件与改动）
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/run-ledger.py` | 从每轮 `CI-evidence.md` 抽取运行身份，**只追加**写 `docs/implementation/RUN-LEDGER.md`；必需字段缺任一即拒写，末行非表格行抛 `ValueError` |
+| `docs/implementation/RUN-LEDGER.md` | 运行台账（复补绑定的回读账本），同一 `execution_id` 替换、不重复；失败运行同样入表 |
+| `scripts/tests/test_run_ledger.py` | 10 例自测（缺字段拒写、幂等、多行追加、畸形末行拒写、工具链行多反引号段解析） |
+| `scripts/acceptance-manifest.py` | 新增 `EXEMPT` 状态、`archived-exempt` 绑定与 `execution_ref` 交叉核对、`exempt_ledger` 配置项 |
+| `scripts/acceptance-manifest.json` | 18 份早期资产加 `"early": true`：10 份改 `declared`＋`execution_ref`＋`must_contain`，8 份改 `archived-exempt`＋`exempt_id`；新增 `run-ledger` 必需 job（jobs 18→19） |
+| `scripts/check.sh` | evidence 步后接 `run-ledger` 记录步，写盘失败即退 1 |
+| 18 份早期证据文档 | 各追加「执行身份绑定复补」或「归档豁免登记」节；`git diff --numstat` 为 **299 insertions / 0 deletions**（只追加，未改历史正文） |
+| `scripts/tests/test_acceptance_manifest.py` | 31 例（新增 ArchivedExempt 3 例、ExecutionRef 3 例、缺 `exempt_id` 拒判 1 例，并把早期文档硬校为逐份处置） |
+
+### 勘察现场（先弄清有没有可复补的身份，再决定处置）
+
+脚本逐个把文档里的十六进制串过 `git cat-file -e <sha>^{commit}`，并排除工具链横幅哈希
+（`cargo 1.99.1 (5f94df478 …)`／`rustc … (58cf8f9c3 …)` 不是提交）：
+
+| 处置 | 文档 | 原文记录的身份 | git 验证 |
+|---|---|---|---|
+| 复补（10） | B02 | 基础 HEAD `57de93d2a0ccef298915d980955bad66c6010ce9` ＋ 一个 `EXEC-57de93d-84478-071904` | 是提交；但无 `commit_id` 字段名，`EXEC-` 无运行台账可对账 |
+| 复补 | B03 | `d905637`（2026-12-21T08:41Z 补建的索引） | 是提交 |
+| 复补 | B04 | `57de93d2a0cc…` | 是提交 |
+| 复补 | B05 | `361a657a68694daefb3dbf36431a9162b94e66d1` | 是提交 |
+| 复补 | B06 | `fc729169140fffaea2688c17c182f0d52f5935cb` | 是提交 |
+| 复补 | B07／B08／B09 | `8eb92fc`／`23566e5`／`23566e5` | 均为本仓库提交 |
+| 复补 | B11 | `84bb522`／`d130fa3` ＋ 多个 `EXEC-…`＋`worktree_digest` | 是提交；缺 `commit_id` 字段名 |
+| 复补 | P2-1 | 基线 `a84fb140e0ef0ff706c6bf3e9f6f556a3c81c7d5` | 是提交；但「执行时间 2026-02-14」早于仓库首提交 `635c1de`（2026-12-19），本身即说明不是绑定记录 |
+| 归档豁免（8） | B10 | 整批已判 **SUPERSEDED**（PG 路线作废） | 无身份 ⇒ `B12-T3b-EX-1` |
+| 归档豁免 | P2-2／P2-4／P2-5／P2-6／P2-7 | 只有 `2026-02-14` 一类日期占位或「门禁基线：P2-3 VERIFIED」 | 无任何可验证身份 ⇒ `EX-2`／`EX-3`／`EX-4`／`EX-5`／`EX-6` |
+| 归档豁免 | P4／P5 | 「完成日期」写成「阶段 4/5 实施完成」，测试总数是「1215＋」的笼统口径 | 无 commit 亦无执行编号 ⇒ `EX-7`／`EX-8` |
+
+### 判定语义（为什么不是「文里写个日期就算补了」）
+
+- `declared` ＋ `execution_ref`：正文既要出现 `execution_id`／`commit_id` 字段名，声称的 `EXEC-…`
+  又必须能在**只追加**的 `RUN-LEDGER.md` 里回读得到，否则 FAILED；
+- 交叉账本为什么不能是 `CI-evidence.md`：它每轮被 `scripts/evidence.py` 整体重写，上一轮的运行
+  到下一轮就不存在了，拿它当账本等于让复补引用随时间凭空失效；
+- `archived-exempt`：文档内的豁免标记＋编号，与 `docs/adr/RISK-LEDGER.md` 里的登记编号**两处齐全**
+  才判 `EXEMPT`；缺任一处判 FAILED（自宣布的豁免不算豁免）；
+- `EXEMPT` 既不计入 `PASSED` 也不进 blockers——它只是把该项从 M8 必需资产集里除去；
+- 早期用例 `test_early_documents_are_neither_dropped_nor_self_exempted` 按 `"early": true` 逐份硬校
+  18 项，防止有人靠删清单条目或整批标豁免来「让缺口消失」。
+
+### 负控（在真实文档与真实清单上扰动，`.verify-taskflow/b1-negative.log`）
+
+| 扰动 | 判定 | 退出码 |
+|---|---|---|
+| 基线 | `{'PASSED': 39, 'BLOCKED': 6, 'EXEMPT': 8}` | 2（BLOCKED，因环境项） |
+| P4 文档里的编号改错一位 | `[FAILED] evidence-p4：文档内未登记豁免标记` | **1** |
+| RISK-LEDGER 里的登记编号改错一位 | `[FAILED] evidence-p4：台账里查不到豁免编号 … 自宣布的豁免不算豁免` | **1** |
+| `RUN-LEDGER.md` 里把被引用的 `EXEC-…` 改名 | 10 份复补全红，例：`[FAILED] evidence-b07：EXEC-b7a8ef8-70077-162722 在 … 里查不到 ⇒ 该绑定不是真实运行记录` | **1** |
+| 逐字节还原后复判 | 与基线一致 | 2 |
+
+### T-3b 门禁复跑（接线后真实执行，.verify-taskflow/a11-check.log 与 a12-check.log）
+
+| 项 | 现场 |
+|---|---|
+| check.sh 退出码 | 两轮均 CHECK_EXIT=0（a11 接线首轮、a12 文档回写后的收尾轮） |
+| steps.tsv | 13 行全 PASSED，第 10 行 `run-ledger / PASSED`（本轮新增步，排在 evidence 之后） |
+| 收尾轮运行身份 | `EXEC-e08fbf1-24418-170259`／commit `e08fbf1`／`worktree_digest 52536981cff9a186…01ee0`（timestamp 2026-12-21T17:02:59Z） |
+| RUN-LEDGER | 从 1 行长到 3 行（`b7a8ef8`／`b8c0121`／`e08fbf1` 三轮各一行、无重复），即「只追加且可回读」的现场 |
+| cargo test --workspace | 2167 passed / 0 failed（本批未新增 Rust 用例） |
+| scripts/tests | Ran 83 / OK（含本批新增的 run-ledger 10 例与 manifest 31 例；另 2 例属并发会话在途的 `test_evidence.py`，未随本批提交） |
+| poc/scripts/tests | Ran 24 / OK |
+| 总验收判定 | `{'PASSED': 39, 'BLOCKED': 6, 'EXEMPT': 8}`——**`OPEN_LEGACY` 与 `NOT_RECORDED` 均为 0**，剩余 6 项全是环境／外部阻塞 |
+| rustdoc | 两轮日志中 `generated N warnings` 行均为 0 条 |
+| xref-check.py | XREF_EXIT=0（`.verify-taskflow/a12-xref.log`） |
+
+### T-3b 闭合范围与仍存的边界
+
+- 复补证明的是「本文所述内容在 `EXEC-b7a8ef8-70077-162722` 那轮真实运行的覆盖下成立且可回读」，
+  **不是**「当年那次运行留有原始日志」——早期运行的逐条日志永久不可取证，这一条不会被后续任何
+  绿灯抹掉；
+- 8 份归档豁免是**永久性**的：阶段 2～5 时期的实施细节自此不再拥有验收级证据，需要该时期结论时
+  只能以绑定完整的 B01～B12／F1～F7 与每轮 `CI-evidence.md`／`RUN-LEDGER.md` 为准；
+- 日期口径：本批文档日期取本机本地时区（UTC+8），而 `RUN-LEDGER.md` 的 `timestamp` 取自 `CI-evidence.md`
+  的 UTC 时间，同一行会相差 8 小时（`EXEC-b7a8ef8-70077-162722` = `2026-12-21T16:27:22Z` = 本地
+  2026-12-22 00:27），非笔误；
+- 台账编号的取证脚本 `.verify-taskflow/b1-probe.py`／`b1-backfill.py`／`b1-manifest.py`／`b1-negative.py`
+  位于被 `.gitignore` 排除的 `.verify-taskflow/`，可复核动作已写成本节表格里的 `git cat-file` 命令；
+- 本项闭合不等于 B12 达 VERIFIED：实施项 7（CI 按环境划分并真跑）仍属 B 组环境阻塞，T-1 的
+  `MODLATTICE_TASKFLOW_REAL_BUILD` 门控边界与「增量尚未接进 phase4 渲染链」仍在；
+- 并发在途改动：本批提交时工作树里另有其它会话为 FV-P1 改的 `scripts/tests/test_evidence.py`
+  （＋35 行，`--workspace-dir` 归属与 `ignored` 计数）与 `poc/**`，**均未纳入本批提交**；上表的
+  `Ran 83` 含其贡献，与本批 diff 不同源，本批自身的自测以 run-ledger 10 例＋manifest 31 例为准。
+
 
 
 

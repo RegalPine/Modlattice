@@ -26,11 +26,11 @@ BOUND = "- execution_id：`EXEC-x`\n- commit_id：`abc1234`\n" + "内容" * 20
 BOUND_LESS_COMMIT = "- execution_id：`EXEC-x`\n" + "内容" * 20
 
 
-def verdict_for(manifest, steps, files):
+def verdict_for(manifest, steps, files, ledger=None):
     report = MODULE.build_report(
         manifest,
         MODULE.evaluate_jobs(manifest["jobs"], MODULE.parse_steps(steps)),
-        MODULE.evaluate_assets(manifest["assets"], lambda path: files.get(path)),
+        MODULE.evaluate_assets(manifest["assets"], lambda path: files.get(path), ledger),
     )
     return report["verdict"], report["exit_code"], report
 
@@ -113,6 +113,66 @@ class AssetEvidenceTests(unittest.TestCase):
         self.assertEqual((verdict, code), (MODULE.PASSED, 0))
 
 
+EXEMPT_ASSET = {"jobs": [], "assets": [{"id": "p4", "path": "p4.md", "required": True,
+                                        "binding": "archived-exempt", "exempt_id": "B12-T3b-EX-1",
+                                        "min_bytes": 10}]}
+EXEMPT_DOC = "P4 实施证据：已按 `B12-T3b-EX-1` 归档豁免登记。" * 3
+
+
+class ArchivedExemptTests(unittest.TestCase):
+    """归档豁免必须是「文档里有标记＋台账里有编号」，否则自宣布豁免就能清空缺口。"""
+
+    def test_document_without_marker_is_failed(self):
+        verdict, code, report = verdict_for(EXEMPT_ASSET, "", {"p4.md": "没有任何豁免字样" * 5},
+                                            ledger="B12-T3b-EX-1")
+        self.assertEqual(report["assets"][0]["status"], MODULE.FAILED)
+        self.assertEqual((verdict, code), (MODULE.FAILED, 1))
+
+    def test_ledger_without_registration_is_failed(self):
+        verdict, _, report = verdict_for(EXEMPT_ASSET, "", {"p4.md": EXEMPT_DOC}, ledger="其它条目")
+        self.assertEqual(report["assets"][0]["status"], MODULE.FAILED)
+        self.assertIn("台账里查不到豁免编号", report["assets"][0]["reason"])
+
+    def test_registered_exemption_is_exempt_not_passed_and_does_not_block(self):
+        verdict, code, report = verdict_for(EXEMPT_ASSET, "", {"p4.md": EXEMPT_DOC},
+                                           ledger="登记于 B12-T3b-EX-1")
+        self.assertEqual(report["assets"][0]["status"], MODULE.EXEMPT)
+        self.assertEqual(report["exempted"], ["p4"])
+        # 豁免不从完成定义里「算作通过」，也不再把总验收扣在 BLOCKED。
+        self.assertNotEqual(report["assets"][0]["status"], MODULE.PASSED)
+        self.assertEqual((verdict, code), (MODULE.PASSED, 0))
+
+
+RUN_FILES = {
+    "a.md": "本文复补引用 EXEC-real-1-2。" * 5 + "\n- execution_id\n- commit_id\n",
+    "docs/implementation/RUN-LEDGER.md": "| `EXEC-real-1-2` | `aaaaaaa` |\n",
+}
+REF_ASSET = {"jobs": [], "assets": [{"id": "a", "path": "a.md", "required": True,
+                                    "binding": "declared", "execution_ref": "EXEC-real-1-2"}]}
+
+
+class ExecutionRefTests(unittest.TestCase):
+    """复补引用的执行编号必须能在只追加的运行台账里回读。"""
+
+    def test_ref_present_in_both_is_passed(self):
+        verdict, code, report = verdict_for(REF_ASSET, "", RUN_FILES)
+        self.assertEqual(report["assets"][0]["status"], MODULE.PASSED)
+        self.assertEqual((verdict, code), (MODULE.PASSED, 0))
+
+    def test_ref_absent_from_run_ledger_is_failed(self):
+        files = dict(RUN_FILES, **{"docs/implementation/RUN-LEDGER.md": "| `EXEC-other-9-9` |\n"})
+        verdict, code, report = verdict_for(REF_ASSET, "", files)
+        self.assertEqual(report["assets"][0]["status"], MODULE.FAILED)
+        self.assertIn("查不到", report["assets"][0]["reason"])
+        self.assertEqual((verdict, code), (MODULE.FAILED, 1))
+
+    def test_unreadable_run_ledger_is_failed_not_ignored(self):
+        files = {k: v for k, v in RUN_FILES.items() if k != "docs/implementation/RUN-LEDGER.md"}
+        _, _, report = verdict_for(REF_ASSET, "", files)
+        self.assertEqual(report["assets"][0]["status"], MODULE.FAILED)
+        self.assertIn("运行台账不可读", report["assets"][0]["reason"])
+
+
 class ManifestStructureTests(unittest.TestCase):
     def test_empty_required_sets_are_rejected(self):
         self.assertTrue(MODULE.validate_manifest({"jobs": [], "assets": []}))
@@ -126,6 +186,13 @@ class ManifestStructureTests(unittest.TestCase):
         self.assertTrue(any("重复" in p for p in problems))
         self.assertEqual(sum(1 for p in problems if "相对路径" in p), 2)
         self.assertTrue(any("binding" in p for p in problems))
+
+    def test_archived_exempt_without_id_is_rejected(self):
+        problems = MODULE.validate_manifest({
+            "jobs": [{"id": "a", "step": "a"}],
+            "assets": [{"id": "x", "path": "a.md", "binding": "archived-exempt"}],
+        })
+        self.assertTrue(any("exempt_id" in p for p in problems), problems)
 
     def test_unreadable_manifest_is_not_treated_as_empty(self):
         with self.assertRaises(Exception):
@@ -153,12 +220,36 @@ class RealManifestTests(unittest.TestCase):
 
     def test_legacy_unbound_list_is_an_explicit_known_gap(self):
         legacy = [a["id"] for a in MANIFEST["assets"] if a.get("binding") == "legacy-unbound"]
-        self.assertTrue(legacy, "早期未绑定清单不应为空，否则应改判 declared")
+        # B12-T3b 已把 18 份早期文档逐个处置（复补或台账豁免），legacy 缺口归零；
+        # 再出现该标记说明有人绕过处置把文档退回“已知缺口”，必须同步改台账才允许。
+        self.assertEqual(legacy, [], f"仍有未处置的早期文档：{legacy}；重新开口需先回写 RISK-LEDGER.md")
         for asset_id in legacy:
             asset = next(a for a in MANIFEST["assets"] if a["id"] == asset_id)
             text = (MODULE.ROOT / asset["path"]).read_text(encoding="utf-8")
             if all(token in text for token in MODULE.BINDING_TOKENS):
                 self.fail(f"{asset_id} 已具备执行绑定，仍标 legacy-unbound 是在低估自己的证据")
+
+    def test_early_documents_are_neither_dropped_nor_self_exempted(self):
+        """B12-T3b 的底线：早期文档要么真的复补了可回读的执行身份，要么按台账编号归档豁免。
+
+        把条目从清单里删掉也算作弊，所以这里逐份硬校，并拿只追加的运行台账回读编号。
+        """
+        ledger_text = (MODULE.ROOT / "docs" / "implementation" / "RUN-LEDGER.md").read_text(encoding="utf-8")
+        risk_ledger = (MODULE.ROOT.parent / "docs" / "adr" / "RISK-LEDGER.md").read_text(encoding="utf-8")
+        early = [a for a in MANIFEST["assets"] if a.get("early")]
+        self.assertEqual(len(early), 18, "早期证据文档数量与台账 B12-T3b 登记不符")
+        for asset in early:
+            text = (MODULE.ROOT / asset["path"]).read_text(encoding="utf-8")
+            binding = asset.get("binding")
+            if binding == "archived-exempt":
+                self.assertIn(asset["exempt_id"], text, f"{asset['id']} 文档里没有豁免标记")
+                self.assertIn(asset["exempt_id"], risk_ledger, f"{asset['id']} 的豁免未入台账")
+                continue
+            self.assertEqual(binding, "declared", f"{asset['id']} 仍留在 legacy-unbound，复补未完成")
+            ref = asset.get("execution_ref")
+            self.assertTrue(ref, f"{asset['id']} 标 declared 却没写 execution_ref")
+            self.assertIn(ref, ledger_text, f"{asset['id']} 引用的 {ref} 不在运行台账里")
+            self.assertIn(ref, text, f"{asset['id']} 正文里查不到 {ref}")
 
     def test_with_nothing_recorded_acceptance_is_blocked_not_green(self):
         """门禁一步没跑、一份资产没读到时，判定必须是 BLOCKED（退出码 2），绝不能是 PASSED。"""

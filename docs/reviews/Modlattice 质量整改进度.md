@@ -33,9 +33,18 @@
   **T-2 也已本日承接**——23 条 rustdoc 警告逐条修除（19 条补全真实可达链接路径、4 条因目标
   本就不可达（feature 门控、两处链到私有项、一处 glob 链接）改为纯代码文本，无一处 `#[allow]` 静音），`check.sh` 第 5 步改为
   `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`，断链自此**阻断**而非仅记录；
-  仍开的是
+  当日仍开的是
   **T-3b**（`B02`～`B11` 除 `B12`、`P2-1`／`2`／`4`／`5`／`6`／`7`、`P4`、`P5` 共 **18 份早期证据
   文档缺 `execution_id`／`commit_id` 绑定**，需逐批回补或明确归档豁免）；
+  **T-3b 也在 2026-12-22 承接**——先逐份拿 `git cat-file -e <sha>^{commit}` 验证文档里的 SHA
+  真伪，再分两路处置：**10 份**（B02～B09、B11、P2-1）确实记了可验证的基础 HEAD，按
+  `declared`＋`execution_ref` 复补到新增的只追加运行台账 `RUN-LEDGER.md`（由 `scripts/run-ledger.py` 维护，
+  已接进 `check.sh`）；**8 份**（B10、P2-2／4／5／6／7、P4、P5）原始工作树不可复原，按台账编号
+  `B12-T3b-EX-1～EX-8` 归档豁免（文档标记＋台账编号两处齐全才判 `EXEMPT`，缺一即 FAILED）。
+  接线后本轮完整门禁实测 `CHECK_EXIT=0`、总验收 `OPEN_LEGACY` 归零（`{PASSED 39, BLOCKED 6, EXEMPT 8}`）。
+  **保留边界**：复补只重新锚定到一次可回读的新运行，当年那批运行的原始日志永久不可取证；
+  8 份豁免为永久性，阶段 2～5 时期的实施细节自此不再拥有验收级证据——**豁免不等于过关**，
+  它只是「不伪造绑定」前提下的唯一诚实处置；
   实施项 7（CI 按环境划分并真跑）归 B 组环境阻塞（Linux＋bubblewrap、Tauri 原生窗口、
   Node 22 基线、远端 CI）。A7 另登记**六条残余**（RISK-LEDGER「计划 §十一 A7」节）：发布无写侧治理端点、
   包正文不入内容寻址存储、`prototype-packages/` 落在 A6 快照范围之外、登记后包目录的外部改动未巡检、

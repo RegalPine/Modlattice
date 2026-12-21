@@ -66,3 +66,25 @@
 - `modlattice/docs/implementation/B02-evidence.md`（B03 的前置治理与双锁）
 - `modlattice/docs/implementation/B08-evidence.md`（`dispatch.rs` 受理侧对本批端口的消费）
 - `modlattice/docs/implementation/B10-evidence.md`（r2：SQLite-only 收敛后的批准绑定与兼容用例）
+
+## 执行身份绑定复补（2026-12-22，台账 B12-T3b）
+
+本文写作时无可回读的运行绑定：是 2026-12-21T08:41Z 在 HEAD `d905637` 上补建的索引，写明「不新增结论、不新造证据、不回写历史」，附的是当时的复跑数字而非运行编号。复补**不追溯**那次运行的日志，而是把本文所列
+结论重新锚定到一次可回读的真实运行：
+
+| 字段 | 值 |
+|---|---|
+| `commit_id`（本文原有记录） | `d905637` — 已用 `git cat-file -e <sha>^{commit}` 验证为本仓库提交 |
+| 复补依据运行 `execution_id` | `EXEC-b7a8ef8-70077-162722` |
+| 该轮 `commit_id` | `b7a8ef8` |
+| 该轮 `worktree_digest` | `ff596c163208b99973c76b09f7ecebf84753d07ef57362fb84787bc985df9c74` |
+| 该轮 `cargo test --workspace` | 2167 passed / 0 failed，命令退出码 0 |
+| 运行身份回读位置 | `docs/implementation/RUN-LEDGER.md`（只追加，由 `scripts/run-ledger.py` 维护） |
+
+边界与不夸大声明：
+
+- 本节证明的是「本文所述内容在该轮真实运行的覆盖下仍然成立且可回读」，**不是**「当年那次运行
+  留有原始日志」；该轮逐 crate 明细见同轮 `CI-evidence.md` 与 `docs/adr/RISK-LEDGER.md` 的记录；
+- `scripts/acceptance-manifest.py` 对本文件按 `declared` ＋`execution_ref` 判定：正文里的执行编号
+  必须能在 `RUN-LEDGER.md` 中回读，否则判 FAILED；
+- 该轮无 git remote、未推送，不声明外部 CI／GitHub Actions 运行过。

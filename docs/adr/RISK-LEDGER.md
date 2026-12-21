@@ -258,6 +258,37 @@
 > **18 份早期证据文档缺 `execution_id`／`commit_id` 绑定**，需逐批回补或明确归档豁免（伪造绑定不算闭合）。
 > 三者不得由「A 组已清」推断已覆盖；T-1／T-2／T-3 已于本日承接，仍 OPEN 的是 **T-3b**，B12 整批仍不达 VERIFIED。
 
+> **2026-12-22 追加（B12-T3b 承接，转 MITIGATED）**：先逐份勘察 18 份早期证据文档的真实身份记录
+> （取证脚本 `.verify-taskflow/b1-probe.py`，该目录被 `.gitignore` 排除，故本节同时写明可复核动作：
+> 每个十六进制串都过 `git cat-file -e <sha>^{commit}`，并排除工具链横幅哈希），
+> 其中 **10 份（B02～B09、B11、P2-1）确实记了可验证的基础 HEAD**，只是未用 `commit_id` 字段名也
+> 没有可与运行台账对账的 `execution_id`；另外 **8 份（B10、P2-2／4／5／6／7、P4、P5）无任何可验证身份**
+> （P2-2 甚至只有早于仓库首提交 `635c1de`（2026-12-19）的 `2026-02-14` 日期占位）。
+> 处置分两路，**均以不伪造历史运行的前提执行**：
+> ① 新增只追加的运行台账 `modlattice/docs/implementation/RUN-LEDGER.md`＋`scripts/run-ledger.py`
+> （从每轮 `CI-evidence.md` 抽取 `execution_id`／`commit_id`／`worktree_digest`／汇总数字，必需字段缺
+> 即拒绝写盘；`check.sh` 在 evidence 步后记 `run-ledger` 步），`scripts/acceptance-manifest.py` 新增
+> `execution_ref` 交叉核对——文档声称的编号必须在运行台账里查得到，否则判 FAILED；
+> ② 10 份复补到该机制下的真实运行 `EXEC-b7a8ef8-70077-162722`（`commit_id b7a8ef8`，
+> 2167 passed／0 failed），并明写「不追溯当年那次运行的日志，只证明本文所述内容在该轮覆盖下
+> 仍成立且可回读」；
+> ③ 8 份原始工作树不可复原的早期阶段报告按下列编号**归档豁免**（判 `EXEMPT`，不计入通过也不阻断，
+> 而是从 M8 必需资产集里除去）：`B12-T3b-EX-1`＝B10-evidence.md（整批 SUPERSEDED）、
+> `B12-T3b-EX-2`＝P2-2、`B12-T3b-EX-3`＝P2-4、`B12-T3b-EX-4`＝P2-5、`B12-T3b-EX-5`＝P2-6、
+> `B12-T3b-EX-6`＝P2-7、`B12-T3b-EX-7`＝P4、`B12-T3b-EX-8`＝P5（均为阶段 2～5 时期的实施报告）。
+> 豁免不是“过关”：这 8 份的当时结论已不再作为验收依据，需该时期细节时以绑定完整的
+> B01～B12／F1～F7 与每轮 `CI-evidence.md`／`RUN-LEDGER.md` 为准；而判定器会校验文档内的豁免标记
+> 与本台账的编号两处齐全，缺任一处直接判 FAILED（自宣布的豁免不算豁免）。
+> 承接现场：本轮 `bash scripts/check.sh`（`.verify-taskflow/a11-check.log`）退出码 0，
+> `target/gate/steps.tsv` 13 行全 PASSED（含新增的 `run-ledger` 步）；总验收合计由
+> `{PASSED 28, BLOCKED 6, OPEN_LEGACY 18}` 变为 `{PASSED 39, BLOCKED 6, EXEMPT 8}`——
+> **`OPEN_LEGACY` 归零**（+10 复补转 PASSED、+1 `run-ledger` job），剩余 6 项全是环境／外部阻塞；
+> 负控在真实文件上做了三次临时扰动（改文档内编号、改台账编号、把运行台账里的编号改名）均判退 1，
+> 逐字节还原后复判回到基线（`.verify-taskflow/b1-negative.log`）。
+> 边界：复补只把早期结论重新锚定到一次可回读的新运行，**当年那批运行的原始日志永久不可取证**；
+> 8 份豁免是永久性的，阶段 2～5 时期的实施细节自此不再拥有验收级证据。B12 整批仍不达 VERIFIED
+> （实施项 7＝CI 按环境划分并真跑，属 B 组环境阻塞）。
+
 无 git remote／外部 CI、当前 Node 24 非 Node 22、无 Linux 环境属于未取得证据，不降级为 ignored 后判通过。
 Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature 编译门禁均不能替代）；
 **2026-12-21 更正**：原句把「原生窗口与 Remote MCP 生命周期」并列为尚未实现已失真——

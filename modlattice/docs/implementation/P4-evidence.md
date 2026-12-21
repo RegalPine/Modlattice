@@ -131,3 +131,13 @@ kernel → model → schema → prototype → generation
 - 能力注册（`prototype.register` 等 9 个 capability）：类型已实现，capability IO 注册待后续阶段对接。
 - SQLite 端口实现：`PrototypeRegistryRepository` trait 已定义，SQLite 适配留待存储层扩展。
 - Golden Project 端到端验证：GP-P-01~09 + GP-G-01~08 场景需集成测试环境。
+
+## 归档豁免登记（2026-12-22，台账 B12-T3b）
+
+- 豁免编号：`B12-T3b-EX-7`（登记于 `docs/adr/RISK-LEDGER.md` §B12-T3b）；
+- 豁免理由：本文属 Phase 4 汇总报告，「完成日期」写成「阶段 4 实施完成」，无 commit 亦无执行编号；仓库首个提交是 `635c1de`（2026-12-19），原始工作树已不可复原，
+  在**不伪造绑定**的前提下无法补齐 `execution_id`／`commit_id`；
+- 判定语义：`scripts/acceptance-manifest.py` 把本文判为 `EXEMPT`——它**不计入通过**，只是从
+  M8 总验收的必需资产集合里除去；缺了本文里的豁免标记或台账里的编号，判定会直接变 FAILED；
+- 本文保留作历史归档，其交付物的当前状态由绑定完整的后续批次重新覆盖（B01～B12、F1～F7、
+  每轮 `CI-evidence.md` 与 `RUN-LEDGER.md`）；需要该时期细节时以那些批次为准。

@@ -84,6 +84,15 @@ if (( test_status != 0 || pipeline_status[1] != 0 )); then
     exit 1
 fi
 
+# 运行台账：`CI-evidence.md` 会被下一轮重写，故把本轮真实身份只追加进 RUN-LEDGER.md
+# （台账 B12-T3b 的早期证据绑定复补引用该表里的编号）。
+if python3 scripts/run-ledger.py; then
+    record run-ledger PASSED '本轮运行身份已追加进 docs/implementation/RUN-LEDGER.md'
+else
+    record run-ledger FAILED '运行台账写入失败（CI-evidence 缺必需字段或台账末行畸形）'
+    exit 1
+fi
+
 if [[ ${desktop_status} == EXECUTED ]]; then
     echo "-- desktop feature 单测（Tauri）--"
     cargo test -p modlattice-desktop --features desktop

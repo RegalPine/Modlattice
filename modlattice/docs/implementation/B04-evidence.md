@@ -45,3 +45,25 @@
 - Phase 3／Phase 4 仍走示例侧 MiniJinja＋直接 fs 写入旁路，按 B06 第 10 条删除并改走正式 generation 应用入口；本批未改动其口径，`GP-E09~E13` 不作为生成链路交付证据。
 - Project Baseline、真实构建／测试、浏览器与增量属 B07／B12。
 - PG 17 真连库、Linux bwrap、可复现 Node 22、Tauri 原生窗口与 Remote MCP 生命周期仍为 BLOCKED／NOT_EXECUTED，本批不涉及、不判过。未提交、未推送、未改用户全局配置。
+
+## 执行身份绑定复补（2026-12-22，台账 B12-T3b）
+
+本文写作时无可回读的运行绑定：只留了基础 HEAD，未留执行编号。复补**不追溯**那次运行的日志，而是把本文所列
+结论重新锚定到一次可回读的真实运行：
+
+| 字段 | 值 |
+|---|---|
+| `commit_id`（本文原有记录） | `57de93d2a0ccef298915d980955bad66c6010ce9` — 已用 `git cat-file -e <sha>^{commit}` 验证为本仓库提交 |
+| 复补依据运行 `execution_id` | `EXEC-b7a8ef8-70077-162722` |
+| 该轮 `commit_id` | `b7a8ef8` |
+| 该轮 `worktree_digest` | `ff596c163208b99973c76b09f7ecebf84753d07ef57362fb84787bc985df9c74` |
+| 该轮 `cargo test --workspace` | 2167 passed / 0 failed，命令退出码 0 |
+| 运行身份回读位置 | `docs/implementation/RUN-LEDGER.md`（只追加，由 `scripts/run-ledger.py` 维护） |
+
+边界与不夸大声明：
+
+- 本节证明的是「本文所述内容在该轮真实运行的覆盖下仍然成立且可回读」，**不是**「当年那次运行
+  留有原始日志」；该轮逐 crate 明细见同轮 `CI-evidence.md` 与 `docs/adr/RISK-LEDGER.md` 的记录；
+- `scripts/acceptance-manifest.py` 对本文件按 `declared` ＋`execution_ref` 判定：正文里的执行编号
+  必须能在 `RUN-LEDGER.md` 中回读，否则判 FAILED；
+- 该轮无 git remote、未推送，不声明外部 CI／GitHub Actions 运行过。

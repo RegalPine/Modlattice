@@ -1,0 +1,14 @@
+# 门禁运行台账（RUN-LEDGER）
+
+本文件由 `scripts/run-ledger.py` **只追加**维护：每一行对应一次真实执行过的门禁运行，
+`execution_id`／`commit_id`／`worktree_digest` 均取自该轮 `scripts/evidence.py` 写出的
+`CI-evidence.md`。早期证据文档的执行身份复补（台账 B12-T3b）必须引用本表里真实存在的编号，
+`scripts/acceptance-manifest.py` 会交叉核对；引用不存在的编号判 FAILED。
+
+本表不构成通过结论：`test_status=FAILED` 的行同样会被记入，因为失败运行同样是发生过的事实。
+
+| execution_id | commit_id | worktree_digest | 原始日志 SHA-256 | 退出码 | test_status | passed | failed | timestamp | 工具链 |
+|---|---|---|---|---|---|---:|---:|---|---|
+| `EXEC-b7a8ef8-70077-162722` | `b7a8ef8` | `ff596c163208b999…` | `63049bb1afcc99bc…` | 0 | PASSED | 2167 | 0 | 2026-12-21T16:27:22Z | `cargo 1.99.1 (5f94df478 2026-08-27)` / `rustc 1.99.1 (58cf8f9c3 2026-10-13)` / host `aarch64-apple-darwin` |
+| `EXEC-b8c0121-11687-165508` | `b8c0121` | `4093c31745bd9c1e…` | `2ba0b5e42dbea905…` | 0 | PASSED | 2167 | 0 | 2026-12-21T16:55:08Z | `cargo 1.99.1 (5f94df478 2026-08-27)` / `rustc 1.99.1 (58cf8f9c3 2026-10-13)` / host `aarch64-apple-darwin` |
+| `EXEC-e08fbf1-24418-170259` | `e08fbf1` | `52536981cff9a186…` | `5b142dcbef17ffea…` | 0 | PASSED | 2167 | 0 | 2026-12-21T17:02:59Z | `cargo 1.99.1 (5f94df478 2026-08-27)` / `rustc 1.99.1 (58cf8f9c3 2026-10-13)` / host `aarch64-apple-darwin` |

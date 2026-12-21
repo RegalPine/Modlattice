@@ -88,3 +88,25 @@ Cargo.lock 实际锁定：postgres 0.19.15、r2d2 0.8.10、r2d2_postgres 0.18.2�
 `modlattice/scripts/check.sh` 纳入两组 fixtures 和真实 xref；显式 `MODLATTICE_REQUIRE_P0_ENV=1` 时要求环境预检，缺项／未执行非零退出。默认脚本仅本地核心门禁，最终提示明确不等于完整 P0。B12 必须独立取得前端、Linux Server／PG／隔离、三平台 Desktop／Local、全 GT／GP-E01～18／浏览器及重启恢复证据。
 
 B02 仍需：PG 17 真连库、证书正反例与池耗尽实测；可复现 Node 22；原生 Tauri 窗口／Linux 环境预检。B03～B12 尚未完成；不将环境 BLOCKED、NOT_EXECUTED 或历史报告标为当前通过。未修改用户全局配置，未提交／推送／设置 remote／部署外部服务。
+
+## 执行身份绑定复补（2026-12-22，台账 B12-T3b）
+
+本文写作时无可回读的运行绑定：留了基础 HEAD 与一次 evidence.py 输出的运行编号 `EXEC-57de93d-84478-071904`，但没有 `commit_id` 字段、也没有可与运行台账对账的执行记录。复补**不追溯**那次运行的日志，而是把本文所列
+结论重新锚定到一次可回读的真实运行：
+
+| 字段 | 值 |
+|---|---|
+| `commit_id`（本文原有记录） | `57de93d2a0ccef298915d980955bad66c6010ce9` — 已用 `git cat-file -e <sha>^{commit}` 验证为本仓库提交 |
+| 复补依据运行 `execution_id` | `EXEC-b7a8ef8-70077-162722` |
+| 该轮 `commit_id` | `b7a8ef8` |
+| 该轮 `worktree_digest` | `ff596c163208b99973c76b09f7ecebf84753d07ef57362fb84787bc985df9c74` |
+| 该轮 `cargo test --workspace` | 2167 passed / 0 failed，命令退出码 0 |
+| 运行身份回读位置 | `docs/implementation/RUN-LEDGER.md`（只追加，由 `scripts/run-ledger.py` 维护） |
+
+边界与不夸大声明：
+
+- 本节证明的是「本文所述内容在该轮真实运行的覆盖下仍然成立且可回读」，**不是**「当年那次运行
+  留有原始日志」；该轮逐 crate 明细见同轮 `CI-evidence.md` 与 `docs/adr/RISK-LEDGER.md` 的记录；
+- `scripts/acceptance-manifest.py` 对本文件按 `declared` ＋`execution_ref` 判定：正文里的执行编号
+  必须能在 `RUN-LEDGER.md` 中回读，否则判 FAILED；
+- 该轮无 git remote、未推送，不声明外部 CI／GitHub Actions 运行过。

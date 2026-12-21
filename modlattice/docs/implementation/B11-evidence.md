@@ -609,3 +609,24 @@ GP-E09 的 `registry_chain` 逐字九跳：
 - **Manifest 自述仍写 `validated`**：这是刻意保留的反差，用于证明报告里的 `PUBLISHED` 来自服务端而不是 Manifest；
   不得为了让两个字段相等而去改写包内容。
 
+## 执行身份绑定复补（2026-12-22，台账 B12-T3b）
+
+本文写作时无可回读的运行绑定：留了多个 `EXEC-…` 运行编号与 `worktree_digest`，但没有 `commit_id` 字段名，判定器按缺字段处理。复补**不追溯**那次运行的日志，而是把本文所列
+结论重新锚定到一次可回读的真实运行：
+
+| 字段 | 值 |
+|---|---|
+| `commit_id`（本文原有记录） | `84bb522`／`d130fa3`（本批平台侧与示例侧出口提交） — 已用 `git cat-file -e <sha>^{commit}` 验证为本仓库提交 |
+| 复补依据运行 `execution_id` | `EXEC-b7a8ef8-70077-162722` |
+| 该轮 `commit_id` | `b7a8ef8` |
+| 该轮 `worktree_digest` | `ff596c163208b99973c76b09f7ecebf84753d07ef57362fb84787bc985df9c74` |
+| 该轮 `cargo test --workspace` | 2167 passed / 0 failed，命令退出码 0 |
+| 运行身份回读位置 | `docs/implementation/RUN-LEDGER.md`（只追加，由 `scripts/run-ledger.py` 维护） |
+
+边界与不夸大声明：
+
+- 本节证明的是「本文所述内容在该轮真实运行的覆盖下仍然成立且可回读」，**不是**「当年那次运行
+  留有原始日志」；该轮逐 crate 明细见同轮 `CI-evidence.md` 与 `docs/adr/RISK-LEDGER.md` 的记录；
+- `scripts/acceptance-manifest.py` 对本文件按 `declared` ＋`execution_ref` 判定：正文里的执行编号
+  必须能在 `RUN-LEDGER.md` 中回读，否则判 FAILED；
+- 该轮无 git remote、未推送，不声明外部 CI／GitHub Actions 运行过。
