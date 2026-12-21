@@ -10,14 +10,13 @@ publish = true
 [lints]
 workspace = true
 
-# 生产 lib 仅依赖 kernel（摘要口径复用 ContentDigest，ADR-017）+ serde。
-# 契约校验栈（jsonschema / serde_yaml）只在 tests/ 使用，故落 dev-dependencies，
-# 保持 FV-P2「只增不改」与最小生产依赖面；执行器/加载器进 src/ 属 FVP3-01 职责。
+# 生产 lib 依赖 kernel（摘要口径复用 ContentDigest，ADR-017）+ serde/serde_json。
+# FVP3-01 起，契约 Registry/Validator 与五个执行器进 `src/`，故把校验栈
+# （jsonschema / serde_yaml）从 dev-dependencies 移入生产依赖；仍禁求解器绑定 /
+# 进程库 / 网络 / 异步 / DB 驱动 / 协议 SDK（deps-check 禁令，MLT-PLAN-FV-001 §11）。
 [dependencies]
 modlattice-kernel = { path = "../modlattice-kernel" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-
-[dev-dependencies]
 jsonschema = { workspace = true }
 serde_yaml = { workspace = true }

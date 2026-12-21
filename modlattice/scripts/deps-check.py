@@ -99,7 +99,7 @@ FORBIDDEN_THIRDPARTY = {
     "modlattice-repository": {"rusqlite", "sqlx", "diesel", "axum", "rmcp", "tokio", "schemars"},
     "modlattice-capability": {"rusqlite", "axum", "rmcp", "tokio", "jsonschema", "schemars"},
     "modlattice-application": {"rusqlite", "axum", "rmcp", "tokio", "schemars"},
-    # FV-P2：formal 允许复用 jsonschema/serde_yaml（dev-dep，校验栈）；禁求解器绑定 /
+    # FV-P2/P3：formal 允许复用 jsonschema/serde_yaml（FVP3-01 起为生产校验栈）；禁求解器绑定 /
     # 进程库 / 网络 / 异步 / DB 驱动 / 协议 SDK（MLT-PLAN-FV-001 §11 FV 禁令明细）。
     "modlattice-formal": {
         "z3-solver", "smtparse", "lean4", "tokio", "reqwest", "sqlx", "rusqlite",

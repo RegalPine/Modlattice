@@ -7,8 +7,9 @@
 //! 正负例夹具（`contracts/examples/**`）数量大且需保持「路径可 `ls`」，故不在此
 //! 嵌入，改由 `tests/` 运行期从 `contracts::CONTRACTS_DIR` 相对路径遍历。
 //!
-//! 说明：`jsonschema` / `serde_yaml` 校验栈只在 `tests/` 使用（dev-dependency），
-//! 本模块仅暴露静态文本，不引入校验依赖，符合 FV-P2「生产 lib 只依赖 kernel」纪律。
+//! 说明：自 FVP3-01 起，`jsonschema` / `serde_yaml` 校验栈已作为生产依赖供
+//! `registry` / `validation` 等执行器模块使用；本模块只暴露静态文本清单，
+//! 自身不引入校验依赖。
 
 /// 契约资产根目录（相对 crate 清单目录），供 `tests/` 运行期遍历 `examples/`。
 pub const CONTRACTS_DIR: &str = "contracts";
