@@ -2141,6 +2141,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "poc10-lean4-spike"
+version = "0.0.0"
+dependencies = [
+ "poc-probe-common",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

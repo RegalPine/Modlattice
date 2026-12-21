@@ -13,6 +13,7 @@
 | `poc07-z3-spike.md` | POC-07 | 已结论（Go） | 无（FV-P1 不新增 ADR） |
 | `poc08-alloy-spike.md` | POC-08 | 已结论（Go，限定有界语义） | 无（FV-P1 不新增 ADR） |
 | `poc09-tlaplus-spike.md` | POC-09 | 已结论（因环境 No-Go / BLOCKED） | 无（FV-P1 不新增 ADR） |
+| `poc10-lean4-spike.md` | POC-10 | 已结论（因环境 No-Go / BLOCKED） | 无（FV-P1 不新增 ADR） |
 
 > POC-01~03 属出口必须项，须齐备七要素；POC-04~06 属预研，允许未达全条件，但必须写「已知限制 + 后续验证计划」且不得写成既成事实。
 >

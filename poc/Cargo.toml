@@ -16,6 +16,7 @@ members = [
     "poc07-z3-spike",
     "poc08-alloy-spike",
     "poc09-tlaplus-spike",
+    "poc10-lean4-spike",
 ]
 
 # 独立 workspace：与阶段 1 的 modlattice/ 正式工程物理隔离。

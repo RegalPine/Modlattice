@@ -1,0 +1,12 @@
+[package]
+name = "poc10-lean4-spike"
+description = "FVP1-04 Lean4 引擎可行性探针：lean 子进程 + #print axioms 公理审计（sorryAx 检测）。"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+poc-probe-common = { path = "../poc-probe-common" }
