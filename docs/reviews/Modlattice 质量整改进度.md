@@ -9,14 +9,23 @@
 现行事实以本小节与 `docs/adr/RISK-LEDGER.md` §现行实施事实为准：
 
 - **批次完成度**：B01～B09 已交付；B10 整批 **SUPERSEDED**（存储收敛 SQLite-only，PostgreSQL 方案作废）；
-  B11 三个切片已交付但**整批未完成**；B12 **未开始**。
+  B11 三个切片已交付但**整批未完成**；B12 **已开工而未 VERIFIED**（原行写「未开始」属 2026-12-21
+  B12-0 对齐当时的快照，已被后续推进推翻）：B12-0 治理对齐（A1）、实施项 3 GT 真实化（A4）、
+  GP-E01～18 全量逐项证据＋`M8-evidence.md`（A6）与 Prototype Registry 接线（A7）已落，
+  其余实施项见下方「余下项」，批次出口未评估。
 - **环境预检**：`remote_mcp_lifecycle` 现由 `scripts/environment-check.py` 真实执行 B08 的
   `cargo test --locked -p modlattice-mcp --test remote_mcp_flow`（2026-12-21 实测 **PASSED，2 passed／0 failed**），
   不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
   `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
-- **仍未闭合的本机可闭合缺口**（顺序与出口判据见交付计划 §十一 A 组）：A2～A7 **已全部闭合**（见下面六行），
-  余 B12 实施项 1／2／4／5／6（全链路端点、用户文档、多租户强制与审批审计、
-  恢复用例、P0 验收结论）与 A7 新登记的两项残余（发布写侧治理端点、包正文受控内容接口）仍未做。
+- **§十一 A 组已清空**（顺序与出口判据见交付计划 §十一 A 组）：A1 治理对齐＋A2～A7 **全部闭合**
+  （A2～A7 见下面六行，A1 取证见 `modlattice/docs/implementation/B12-evidence.md` 开头节），
+  本机可闭合的缺口已无余留；余下只有 B 组环境阻塞项（Linux＋bubblewrap、Tauri 原生窗口、
+  Node 22 基线、远端 CI）与 B12 实施项 1／2／4／5／6（全链路端点、用户文档、
+  多租户强制与审批审计、恢复用例、P0 验收结论）。A7 另登记**六条残余**
+  （RISK-LEDGER「计划 §十一 A7」节）：发布无写侧治理端点、
+  包正文不入内容寻址存储、`prototype-packages/` 落在 A6 快照范围之外、登记后包目录的外部改动未巡检、
+  `PrototypeLoader` 未接远程拉取、测试一次性目录唯一性未收敛为共享夹具（A7-6 已修
+  `taskflow::support::DataDir` 的跨进程争用，但约定仍是各测试自实现）。
 - **A2 已闭合（2026-12-21）**：Local 宿主的 `GET /executions`、`/executions/{id}/logs`、projects／models／schemas／
   prototypes／generations 列表与详情、approvals 均已接真实读侧端口（不再回 503），非法查询参数改走统一
   `ErrorResponse`；取证见 `modlattice/docs/implementation/B11-evidence.md` §1。**出口判据的浏览器那一半由 A4 闭合**，
