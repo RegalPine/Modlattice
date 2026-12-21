@@ -13,20 +13,29 @@ CREATE TABLE IF NOT EXISTS tenants (
     created_at  TEXT NOT NULL DEFAULT (now() AT TIME ZONE 'utc')::text
 );
 
--- 项目：租户内名称唯一（映射为唯一冲突）。
+-- 项目：业务资产，租户内名称唯一（映射为唯一冲突）；`ProjectRepository` 全列镜像 SQLite 权威。
+-- created_at/updated_at 用 TEXT 承载 canonical 时间戳（`Timestamp::to_canonical_text`），
+-- 读路径经 `parse_canonical` 严格回解；默认按 canonical 口径渲染服务器 UTC 时刻。
 CREATE TABLE IF NOT EXISTS projects (
-    id          TEXT PRIMARY KEY,
-    tenant_id   TEXT NOT NULL REFERENCES tenants (tenant_id),
-    name        TEXT NOT NULL,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    project_id         TEXT PRIMARY KEY,
+    tenant_id          TEXT NOT NULL REFERENCES tenants (tenant_id),
+    name               TEXT NOT NULL,
+    description        TEXT NOT NULL DEFAULT '',
+    lifecycle_status   TEXT NOT NULL DEFAULT 'CREATED',
+    primary_model_id   TEXT,
+    active_baseline_id TEXT,
+    workspace_id       TEXT,
+    created_at         TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+    updated_at         TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_tenant_name ON projects (tenant_id, name);
+CREATE INDEX IF NOT EXISTS ix_projects_tenant ON projects (tenant_id);
 
 -- 模型：跨租户外键禁止（project_id 必须同租户存在，由下方触发器 + RLS 共同保证）。
 CREATE TABLE IF NOT EXISTS models (
     model_id         TEXT PRIMARY KEY,
     tenant_id        TEXT NOT NULL REFERENCES tenants (tenant_id),
-    project_id       TEXT REFERENCES projects (id),
+    project_id       TEXT REFERENCES projects (project_id),
     layer            TEXT NOT NULL,
     canonical_digest TEXT NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()

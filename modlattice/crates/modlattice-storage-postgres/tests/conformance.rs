@@ -58,6 +58,16 @@ fn reset_schema(admin: &PostgresPool) {
     let mut c = admin.get_control().unwrap();
     c.batch_execute(
         "DROP TABLE IF EXISTS models CASCADE;
+         DROP TABLE IF EXISTS artifacts CASCADE;
+         DROP TABLE IF EXISTS workspaces CASCADE;
+         DROP TABLE IF EXISTS journal_entries CASCADE;
+         DROP TABLE IF EXISTS validation_results CASCADE;
+         DROP TABLE IF EXISTS schemas CASCADE;
+         DROP TABLE IF EXISTS prototype_mappings CASCADE;
+         DROP TABLE IF EXISTS model_mappings CASCADE;
+         DROP TABLE IF EXISTS traces CASCADE;
+         DROP TABLE IF EXISTS provenance_sources CASCADE;
+         DROP TABLE IF EXISTS provenance_records CASCADE;
          DROP TABLE IF EXISTS projects CASCADE;
          DROP TABLE IF EXISTS tenants CASCADE;
          DROP TABLE IF EXISTS schema_migrations CASCADE;",
@@ -172,7 +182,7 @@ fn tenant_isolation_rls_and_cas() {
         )
         .unwrap();
         c.execute(
-            "INSERT INTO projects(id,tenant_id,name) VALUES ('pa',$1,'pA'),('pb',$2,'pB')",
+            "INSERT INTO projects(project_id,tenant_id,name) VALUES ('pa',$1,'pA'),('pb',$2,'pB')",
             &[&a.as_str(), &b.as_str()],
         )
         .unwrap();
@@ -227,7 +237,7 @@ fn tenant_isolation_rls_and_cas() {
         let mut c = app.get_business().unwrap();
         with_tenant(&mut c, &a, |tx, _| {
             Ok(tx
-                .query_opt("SELECT name FROM projects WHERE id = 'pb'", &[])
+                .query_opt("SELECT name FROM projects WHERE project_id = 'pb'", &[])
                 .unwrap()
                 .map(|r| r.get(0)))
         })
@@ -240,7 +250,7 @@ fn tenant_isolation_rls_and_cas() {
         let mut c = app.get_business().unwrap();
         with_tenant(&mut c, &a, |tx, _| {
             tx.execute(
-                "UPDATE projects SET tenant_id = 'tenant_b' WHERE id = 'pa'",
+                "UPDATE projects SET tenant_id = 'tenant_b' WHERE project_id = 'pa'",
                 &[],
             )
             .map_err(|e| RepositoryError::storage(e.to_string()))?;
@@ -257,7 +267,7 @@ fn tenant_isolation_rls_and_cas() {
         let mut c = app.get_business().unwrap();
         with_tenant(&mut c, &a, |tx, tenant| {
             tx.execute(
-                "INSERT INTO projects(id,tenant_id,name) VALUES ('pa2',$1,'pA')",
+                "INSERT INTO projects(project_id,tenant_id,name) VALUES ('pa2',$1,'pA')",
                 &[&tenant.as_str()],
             )
             .map_err(|e| RepositoryError::storage(e.to_string()))?;

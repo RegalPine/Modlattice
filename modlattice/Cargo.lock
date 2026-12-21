@@ -1571,6 +1571,7 @@ version = "0.1.0"
 dependencies = [
  "modlattice-kernel",
  "modlattice-repository",
+ "modlattice-schema",
  "native-tls",
  "postgres",
  "postgres-native-tls",

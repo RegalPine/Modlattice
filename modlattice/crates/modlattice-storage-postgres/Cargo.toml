@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 modlattice-kernel = { path = "../modlattice-kernel" }
 modlattice-repository = { path = "../modlattice-repository" }
+modlattice-schema = { path = "../modlattice-schema" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 postgres = { workspace = true }

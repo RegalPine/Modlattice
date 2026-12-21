@@ -65,6 +65,36 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0002_security_identity",
         sql: include_str!("../migrations/0002_security_identity.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_provenance",
+        sql: include_str!("../migrations/0003_provenance.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "0004_trace",
+        sql: include_str!("../migrations/0004_trace.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "0005_mapping",
+        sql: include_str!("../migrations/0005_mapping.sql"),
+    },
+    Migration {
+        version: 6,
+        name: "0006_workspace_journal",
+        sql: include_str!("../migrations/0006_workspace_journal.sql"),
+    },
+    Migration {
+        version: 7,
+        name: "0007_workspace_artifact",
+        sql: include_str!("../migrations/0007_workspace_artifact.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "0008_schema_validation",
+        sql: include_str!("../migrations/0008_schema_validation.sql"),
+    },
 ];
 
 /// `schema_migrations` 账本表自身。
