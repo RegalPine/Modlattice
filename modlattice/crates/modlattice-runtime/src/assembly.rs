@@ -17,9 +17,9 @@
 //!   RBAC＋ABAC，角色来自**可信主体存储**而非请求体。装配层不硬编码权限体系，
 //!   宿主按部署形态选择注入哪个端口。
 //!
-//! 依赖纪律：装配层只做端口拼装，不写业务规则；`Local` 走 `modlattice-storage-sqlite`，
-//! `Server`（同步 PostgreSQL＋双租户）在同一 `assemble` 上换 `RepositorySet` 的构造入口，
-//! 落在 B10。
+//! 依赖纪律：装配层只做端口拼装，不写业务规则；`Local` 与 `Server` 均走
+//! `modlattice-storage-sqlite`——存储层已收敛为 SQLite-only（PostgreSQL 方案作废，B10），
+//! 同一 `assemble` 共用 `RepositorySet` 构造入口。
 
 use std::path::Path;
 use std::sync::Arc;

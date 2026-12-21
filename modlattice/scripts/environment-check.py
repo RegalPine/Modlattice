@@ -55,12 +55,6 @@ def check_environment(runner=probe, environ=None, system=None):
     ]
     results.append({"name": "remote_mcp_lifecycle", "status": "NOT_EXECUTED",
                     "reason": "feature 编译不是握手／会话／生命周期；B08 真实协议测试尚未接入"})
-    if environ.get("MODLATTICE_PREFLIGHT_PG_DSN"):
-        results.append(runner("postgres17_tls_pool", ["cargo", "run", "--locked", "-p",
-                              "modlattice-storage-postgres", "--example", "preflight"]))
-    else:
-        results.append({"name": "postgres17_tls_pool", "status": "BLOCKED",
-                        "reason": "未配置只读预检 DSN；不输出或保存秘密"})
     if system != "Linux":
         results.append({"name": "linux_bwrap_namespace_mount", "status": "BLOCKED",
                         "reason": "当前不是 Linux；不能以 Local 受控进程替代 Server 隔离"})

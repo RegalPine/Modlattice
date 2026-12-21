@@ -4,7 +4,7 @@
 |---|---|
 | ADR ID | MLT-ADR-014 |
 | Title | 本地与服务端存储技术 |
-| Status | ACCEPTED（服务端存储子项 DEFERRED） |
+| Status | ACCEPTED（服务端存储子项已改判为 SQLite-only，原 PostgreSQL 候选方案 SUPERSEDED） |
 | 决策负责人 | 阶段 0 决策负责人 |
 | 日期 | 2026-12-19 |
 | 关联规范 | MLT-ARCH-015 §9、MLT-ARCH-005 §6.2、MLT-IMPL-01 §4/§10.2 |
@@ -29,11 +29,12 @@
 
 ## Decision
 
-### B02 现行 Server 决策（实施验收未完成）
+### 存储收敛决策（SQLite-only，取代原 PostgreSQL 服务端方案）
 
-- 用户已确认同步 Repository Port＋同步 PostgreSQL 驱动＋有界连接池；采用 `postgres 0.19`、`r2d2 0.8`、`r2d2_postgres 0.18`、`postgres-native-tls 0.5`、`native-tls 0.2`，具体 patch 由 Cargo.lock 固定。TLS 必须验证证书与主机名，禁止不安全跳过。
-- PostgreSQL 17 为验收基线；默认池上限 16、获取连接 2 秒、SQL statement timeout 5 秒；至少 2 个额度保留控制操作。短事务内 `SET LOCAL` 设置租户，作用域查询与 RLS 双重隔离；文件内容和 Workspace JSONL 不改由数据库作为主记录。
-- B02 验证驱动连库、TLS 与池耗尽；B10 完成全部现有及新增 Port、双租户、迁移与独立空实例恢复。没有这些运行证据，服务端子项保持 DEFERRED；已选择实现路线不等于已验证选型。对象存储仍属扩展点。
+- **服务端存储改判为 SQLite-only**：Server Edition 与 Local Edition 共用 `modlattice-storage-sqlite` 的单一 `RepositorySet`（`repo.db` + `content/` + WAL 伴生）。`modlattice-server` 的 `ServerAssembly::assemble` 在 SQLite 数据目录上打开仓储集合，内嵌迁移随打开施加，全部持久端口同源于同一个 store；REST／MCP／执行 Worker 共享同一 `RepositorySet`。
+- **原同步 PostgreSQL 方案作废（SUPERSEDED）**：`modlattice-storage-postgres` crate 及其 `postgres 0.19`、`r2d2 0.8`、`r2d2_postgres 0.18`、`postgres-native-tls 0.5`、`native-tls 0.2` 依赖、双池（admin 控制池 + `mlt_app` 业务池）与按租户 `SET LOCAL` + RLS 隔离模型已全部从代码、workspace 成员、依赖矩阵与治理脚本中移除。
+- **隔离模型变化**：租户内容仍按 `<content_root>/<tenant>/<project>` 隔离根落本机文件，实现内容级目录隔离；数据库层按租户 RLS 的强制隔离随 PostgreSQL 方案一并移除，SQLite 单库不再提供跨租户的数据库级强制隔离。
+- 对象存储仍属扩展点。如未来需要多用户服务端并发与集中治理，须另立 ADR 重新评估存储引擎，不得沿用本 ADR 已作废的 PostgreSQL 结论。
 
 ### 阶段 0 历史裁决
 
@@ -50,7 +51,7 @@
 ## Consequences
 
 - 阶段 1 落地形态：用户数据目录 = `repo.db` + `content/`（+ WAL 伴生文件），备份策略以「快照 + 内容目录」为最小一致单元。
-- 阶段 7 启动时须新建/更新本 ADR 的服务端子项（或另立 ADR 承接并置本子项 SUPERSEDED）。
+- 阶段 7 服务端存储经复审后**改判为 SQLite-only**（见上「存储收敛决策」）：`modlattice-storage-postgres` 及 PostgreSQL 双池 + 按租户 RLS 方案已移除，Server 与 Local 共用 `RepositorySet`。原 PG 候选差异点清单保留作历史参考。
 - 内容寻址目录格式属资产格式，后续变更须走兼容性与迁移治理。
 - **可逆性**：本地存储技术**半可逆**（端口隔离 + 内容寻址与 DB 解耦，元数据可导出重建）；内容寻址目录布局与「指针/正文分离」为**难逆**（影响已落盘资产）。
 
@@ -79,4 +80,4 @@ ADR-004（Repository Adapter 与两阶段协议）、ADR-010（Traceability 与 
 ## Supersedes / Superseded By
 
 - Supersedes: 无
-- Superseded By: 无（服务端存储子项待阶段 7 复审，可能由新 ADR 承接）
+- Superseded By: 无（本 ADR 内「存储收敛决策」已将服务端存储子项由 PostgreSQL 候选改判为 SQLite-only，原 PostgreSQL 服务端方案在本 ADR 内标记 SUPERSEDED）

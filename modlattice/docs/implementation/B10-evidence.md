@@ -1,6 +1,8 @@
-# B10 PostgreSQL 同步存储与双租户 Server 证据（进行中·基础已交付）
+# B10 PostgreSQL 同步存储与双租户 Server 证据（历史归档）
 
-## 范围与当前结论
+> **⚠ 已作废（SUPERSEDED）——存储层收敛为 SQLite-only。** 本批的 PostgreSQL 方案（`modlattice-storage-postgres` crate、`postgres`/`r2d2`/`r2d2_postgres`/`postgres-native-tls`/`native-tls` 依赖、admin + `mlt_app` 双池、`SET LOCAL`+RLS 跨租户隔离、内嵌 `0001..0016` 迁移、`PgRepositories`/`ScopedRepositories`/`PgContentDir` 及 `conformance`/`identity_ports`/`business_ports`/`pool_limits`/`migration_recovery`/`tenant_isolation`/`cas_contention` 全部真库测试）已整体从代码、workspace 成员、依赖矩阵与治理脚本移除。`modlattice-server` 的 `ServerAssembly` 改用 SQLite `RepositorySet` 后端。以下正文保留作历史记录，不再反映当前实现。决策见 ADR-014「存储收敛决策」与 RISK-LEDGER §R-2／R-9。
+
+## 范围与当前结论（历史）
 
 - 本文件记录 **B10 的「真实 PostgreSQL 17 运行证据」与存储基础层**，是 B10 的
   **一部分**而非整批出口。计划 §354 的 B10 验收要求「真实 PG 17 完成全 Port 同测；
@@ -122,13 +124,93 @@
      回读经 `read_timestamp(AssetKind::Schema/Validation, …)`、未知 status 值→`IntegrityViolation`。
    - 端口级实证跨租户不可达：B 对 A 的 Schema `get`→`None`、`versions`/`status_of` 空、`find_by_model_type` 空；B 对 A 的验证结果 `get`/`latest_for_revision`→`None`、`list_for_revision`/`count_by_status` 空；各租户同 `model_type` 只列到自己行。
 
+12. **业务端口组第十个落地 `GenerationRepository`** `src/business.rs` + `migrations/0009_generation.sql`（§343／§346）：
+   - 新增迁移 `0009_generation`：`generation_plans`（主键 `request_id`、`tenant_id`/`project_id` 外键、`plan_hash`、`overwrite_policy`、`created_at` canonical TEXT）
+     + `generation_artifacts`（复合主键 `(request_id, artifact_id)`、`ownership` CHECK(`GENERATED`/`USER_OWNED`/`HYBRID`)、`template_ref` 默认空串、`depends_on` JSON 文本）
+     + `generation_records`（`record_id` BIGSERIAL 自增主键 + `SEQUENCE` 授权、`success` 原生 BOOLEAN、`written_paths`/`skipped_paths`/`errors` JSON 文本、`journal_ref` 可空）三表均 `ENABLE/FORCE RLS` + 隔离策略；
+   - `ScopedRepositories` 实现 `GenerationRepository` 全 5 方法（save_plan／find_plan／save_record／latest_record_for_request／list_records_for_project），语义逐条对齐 SQLite 权威 `generation_store`：
+     `save_plan` SELECT-then-branch——同 `plan_hash` 重放幂等（不改子行）、异 `plan_hash`→`AlreadyExists(Execution)`（确定输入指纹不得漂移），首次 INSERT 计划 + 循环 INSERT 产物子行；`find_plan` 按 `artifact_id` 升序回读子行；
+     `save_record` 追加语义（一次请求可多次执行）；`latest_record_for_request` 按 `recorded_at DESC, record_id DESC LIMIT 1`；`list_records_for_project` 按 `recorded_at ASC, record_id ASC`；`success` 原生 BOOLEAN、`journal_ref` 空→NULL。
+   - 端口级实证跨租户不可达：B 对 A 的计划 `find_plan`→`None`、`latest_record_for_request`→`None`、`list_records_for_project` 空；悬空 `project_id`→外键 `StorageFailure`（PG 外键 RI 不受被引用表 RLS 约束，跨租户 FK 写不报错，故隔离测断读不可达 + 悬空主键→FK）。
+
+13. **业务端口组第十一个落地 `ProjectBaselineRepository`** `src/business.rs` + `migrations/0010_project_baseline.sql`（§343／§346、B07 §7）：
+   - 新增迁移 `0010_project_baseline`：`project_baselines` 单表（`baseline_id` 主键、`tenant_id`/`project_id` 外键、`generation_record_id` BIGINT→`generation_records(record_id)` 可空、
+     `artifact_digests`/`verification_evidence_ids` JSON 文本、`frozen_digest`、`verified` 原生 BOOLEAN、`build_execution_ref`/`test_execution_ref` 可空、`requirement_baseline_id`/`model_baseline_id` 普通 TEXT、`created_at` canonical）`ENABLE/FORCE RLS` + 隔离策略；
+   - `ScopedRepositories` 实现 `ProjectBaselineRepository` 全 4 方法（save／get／list_by_project／latest_for_project），语义逐条对齐 SQLite 权威 `project_store`：
+     `save` 先跑四道 integrity 护栏（`verified=false`/`frozen_digest` 非 64 位十六进制/空名称/空冻结载荷→`IntegrityViolation`，先于 DB 访问），再 SELECT-then-branch 幂等（同 `baseline_id` 已存→返回既有、不产生新行）；`list_by_project` 按 `created_at ASC, baseline_id ASC`；`latest_for_project` 按 `created_at DESC, baseline_id DESC LIMIT 1`。
+   - 端口级实证跨租户不可达：B 对 A 的基线 `get`→`None`、`list_by_project`/`latest_for_project` 空；悬空 `generation_record_id`→外键 `StorageFailure`；全字段冻结事实（JSON 集合/BOOLEAN/可选 newtype/可空 ref）往返恒等。
+
+14. **业务端口组第十二个落地 `EvidenceRepository`** `src/business.rs` + `migrations/0011_execution_evidence.sql`（§343／§346）：
+   - 新增迁移 `0011_execution_evidence`：`execution_evidence` 单表（`evidence_id` 主键、`tenant_id` 外键、`evidence_type`/`execution_id`/`subject_id`/`artifact_reference`/`content_digest`/`created_by` 文本、`subject_revision_id` 可空、`created_at` canonical）+ 两索引（`tenant_id,execution_id,evidence_id`／`tenant_id,subject_id,created_at DESC`）`ENABLE/FORCE RLS` + 隔离策略；Execution／Model 端口未落地，故 `execution_id`/`subject_id` 存普通 TEXT 不建跨表外键（对齐 provenance/trace `asset_ref` 口径）。
+   - `ScopedRepositories` 实现 `EvidenceRepository` 全 5 方法（register／verify／get／list_for_execution／list_for_model），语义逐条对齐 SQLite 权威 `execution_store`：
+     `register` SELECT-then-branch 同内容重放幂等、异内容→`AlreadyExists(Evidence)`（既有证据不得被改写）、并发同键→`evidence_conflict`（23505→`AlreadyExists`）；`verify` 先 `get`→未登记 `NotFound`、`ContentDigest::of_bytes(bytes)==digest` 返回布尔（查询结论非错误）；`get` 按 `evidence_id`；`list_for_execution` 按 `evidence_id ASC`；`list_for_model` 按 `created_at DESC, evidence_id ASC` 分页。
+   - 端口级实证跨租户不可达：B 对 A 的证据 `get`→`None`、`list_for_execution`/`list_for_model` 空、`verify`→`NotFound`（会话内不可见）；`subject_revision_id` `None`→NULL→`None`、`Some` 往返恒等；全字段（含 `content_digest` 十六进制、canonical 时间戳、`ActorId`/`ExecutionId` newtype）往返恒等。
+15. **业务端口组第十三个落地 `DispatchRepository`** `src/business.rs` + `migrations/0012_dispatch_queue.sql`（§343／§346、B08 §2／§4 受理队列、§354「重启受理任务可恢复」「CAS 竞争恰一成功」）：
+   - 新增迁移 `0012_dispatch_queue`：`dispatch_queue` 单表（`execution_id` 主键、`tenant_id` 外键、`capability_id`/`capability_version`/`input_ref`/`input_digest` 文本、`enqueued_at` canonical、`state` 原生 `CHECK IN ('QUEUED','CLAIMED','COMPLETED','CANCELLED')`）+ 两索引（`tenant_id,state,enqueued_at,execution_id` 供 FIFO claim、`tenant_id,state` 供计数）`ENABLE/FORCE RLS` + 隔离策略；`execution_id` 是主键、无 BIGSERIAL 故无需 SEQUENCE 授权。Dispatch 自包含（仅依赖 `modlattice_kernel::{ExecutionId,TenantId,Timestamp}`，`DispatchState`/`DispatchTask` 定义在 repository 内）。
+   - `ScopedRepositories` 实现 `DispatchRepository` 全 8 方法（enqueue／claim_next／list_queued／count_queued／count_in_flight_for_tenant／mark_completed／requeue_claimed／cancel），语义逐条对齐 SQLite 权威 `dispatch_store`：`enqueue` 写 `task.tenant_id`（RLS `WITH CHECK` 强制==会话租户）、SELECT-then-branch 同身份（input_digest+tenant_id+capability_id 全一致）幂等返回既有、异致→`AlreadyExists(Execution,...拒绝静默覆盖)`、并发抢先→`dispatch_conflict`（23505→`AlreadyExists`）；`claim_next` 用 `FOR UPDATE SKIP LOCKED` 取队首 + `UPDATE ... WHERE state='QUEUED'` changed!=1 兜底（CAS，令并发派发各拿不同行或让位）；`mark_completed` 未先 claim→`Conflict(ExecutionState)`、重复 Completed 幂等 `Ok`、无记录→`NotFound`；`cancel` 仅 QUEUED→`true`、已 CLAIMED→`false`、无记录→`NotFound`；`requeue_claimed` 将 CLAIMED 复位 QUEUED 返回行数（重启恢复受理任务）。
+   - 端口级实证跨租户不可达：B `claim_next`→`None`、`list_queued` 空、`count_queued`/`count_in_flight_for_tenant` 各 0、`requeue_claimed`→0、`cancel`→`NotFound`；`DispatchState` 词表往返、FIFO（`enqueued_at ASC, execution_id ASC`）稳定序、状态机 QUEUED→CLAIMED→COMPLETED 全链验证。
+
+16. **全局平台目录端口落地 `CapabilityRegistryRepository`** `src/store.rs`（`PgRepositories`）+ `migrations/0013_capability_registry.sql`（§343）：
+   - 与身份/安全端口同属**控制平面**——SQLite 权威 `registry_store` 的能力表刻意无 `tenant_id`（全平台共享目录），故 PG 侧同样**无 `tenant_id`／无 RLS**，经**控制额度连接**（admin）读写，测于 `identity_ports.rs` 而非 `business_ports.rs`；`0013` 新建 `capability_definitions`（复合主键 `(capability_id, version)`、`risk_level`、原生 `enabled BOOLEAN`、`definition` JSON blob、canonical `registered_at`）+ `capability_registrations`（同复合主键、`handler_id`、`state` 五态 `CHECK IN ('DRAFT','REGISTERED','ACTIVE','DEPRECATED','DISABLED')`、`registered_at`/`updated_at` canonical）两表，无 BIGSERIAL 故无需 SEQUENCE 授权，仅授 `mlt_app` SELECT（写经 admin）；
+   - `PgRepositories` 实现 `CapabilityRegistryRepository` 全 5 方法（save／find／list_versions／list／update_status），语义逐条对齐 SQLite 权威 `registry_store`：`save` JOIN 读既有行做**重放三条件判定**（`stored_body==definition` 且 `stored_handler==handler_id` 且 `stored_state==status` 全一致→幂等 `Ok`，任一漂移→`AlreadyExists(Capability)`），两 INSERT 同事务（`registrations` inserted!=1→`IntegrityViolation`）；`find`/`list` 回读定义行＋登记行并做**三投影对账**（`risk_level`/`enabled`/`state` 与 `CapabilityDefinition` 派生值不符→`IntegrityViolation` 投影漂移）、`HandlerId::parse` 复原；`list_versions` semver 降序（Rust 侧 `VersionKey` 解析排序，非字典序）；`list` 按 `capability_id ASC, registered_at DESC, version ASC` 分页 + 每行 `capability_fetch_entry`；`update_status` 未登记→`NotFound`、`ensure_transition` 非法跃迁→`Conflict(CapabilityState)`（自迁移/非法态间）、改 `definition["status"]` 后两 UPDATE 同事务（`definitions` 改 blob+risk+enabled、`registrations` 改 state+updated_at），changed!=1‖stamped!=1→`IntegrityViolation`。时间戳是 kernel `Timestamp`（`to_canonical_text`/`parse_canonical` 往返恒等）。
+
+17. **全局平台目录端口落地 `PrototypeRegistryRepository`** `src/store.rs`（`PgRepositories`）+ `migrations/0014_prototype_registry.sql`（§343、ARCH-008 §6~§7）：
+   - 与能力目录同为**控制平面全局目录**——SQLite 权威 `prototype_store` 的 `prototype_definitions`/`prototype_versions` 刻意无 `tenant_id`，故 PG 侧同样**无 `tenant_id`／无 RLS**，经控制额度连接（admin）读写，测于 `identity_ports.rs`；`0014` 新建 `prototype_definitions`（主键 `prototype_id`、`definition` JSON blob、`status`/`category`/`latest_version` 查询投影、`status` 六态 CHECK、canonical `created_at`/`updated_at`、`status` 索引）+ `prototype_versions`（复合主键 `(prototype_id, version)`、`prototype_id` 外键→definitions、`release_status` 六态 CHECK、`published_at` 可空、`package_hash`/`manifest_ref`/`package_ref`）两表，无 BIGSERIAL 故无需 SEQUENCE 授权，仅授 `mlt_app` SELECT（写经 admin）；
+   - `PgRepositories` 实现 `PrototypeRegistryRepository` 全 8 方法（save_definition／find_definition／list_definitions／save_version／find_version／list_versions／resolve_latest_published／update_lifecycle_status，`discover` 走端口默认实现），语义逐条对齐 SQLite 权威 `prototype_store`：定义体直接 `serde_json::to_string`/`from_str`（区别 Capability 的 `to_value`/`from_value`）；`save_definition` 先读现状——已非 Draft→`Conflict(PrototypeState)`（§6.2 规则 1不可原位改写）、Draft/新行走 `ON CONFLICT(prototype_id) DO UPDATE` UPSERT；`find_definition`/`list_definitions` 回读后与定义体做 **status/latest_version 两投影对账**（不符→`IntegrityViolation`，绝不以投影为准）；`save_version` 主键拦住覆盖（先 SELECT，已存在→`AlreadyExists(Prototype)`），缺父定义行→外键（23503）`StorageFailure`；`list_versions` semver 降序（`PrototypeVersion` 已实现 `Ord`，Rust 侧 `sort_by_key(Reverse)`）；`resolve_latest_published` 取 `list_versions` 首个 `is_published`（跳过未发布高版）；`update_lifecycle_status` 未登记→`NotFound`、`transition_to`（同时改 status+updated_at）非法跃迁→`Conflict(PrototypeState)`、单 UPDATE。
+
+18. **全局治理端口组落地 `AuditRepository`／`SecurityEventRepository`／`ApprovalRepository`／`DelegationRepository`** `src/store.rs`（`PgRepositories`）+ `migrations/0015_governance.sql`（§343、ARCH-012 §7/§9/§13/§13.4）：
+   - 与身份/安全端口、平台目录同属**控制平面**——治理账本（谁批准了什么、谁委托给哪个 Agent、审计与安全事件时间线）刻意**无 `tenant_id`／无 RLS**（按租户切分会割裂全局可追溯链），经控制额度连接（admin）读写，测于 `identity_ports.rs`；`0015` 新建 `audit_events`（主键 `event_id`、17 列含 `event_time` canonical TEXT、14 个可空要素 NULL↔None、`event_type`／`principal_id` 两索引）+ `security_events`（主键 `event_id`、`severity`／`event_time`、`description` NOT NULL、`severity` 索引、不建跨表外键以允许先于审计落库）+ `approvals`（主键 `approval_id`、`decision`/`created_at` NOT NULL、`decided_at` 与绑定六要素 `subject`/`operation`/`input_digest`/`expires_at`… 全可空、`approver_id` 索引）+ `delegations`（主键 `delegation_id`、`capability_scope`/`resource_scope`/`risk_limit`/`expires_at`/`revocation_status`/`created_at` NOT NULL、`project_scope` 可空、`agent_id` 索引）四表，无 BIGSERIAL 故无需 SEQUENCE 授权，仅授 `mlt_app` SELECT（写经 admin）；口径无 SQLite 权威，直接以 `*Repository` trait + 记录体 + ARCH-012 表定义为唯一事实来源；
+   - `PgRepositories` 实现四端口全 15 方法（Audit：record／get／query_by_type／query_by_principal；SecurityEvent：record／get／query_by_severity；Approval：create／get／list_for_approver／decide；Delegation：create／get／list_for_agent／revoke），语义逐条对齐端口契约：审计与安全事件**只追加**（`record` 撞 `event_id` 主键→`AlreadyExists`，不提供 UPDATE/DELETE 路径）；`query_*`/`list_*` 走通用 `fetch_window_bound`（多取一行交 `PageOf::from_window` 判 `has_more`）按时间线 `event_time`/`created_at DESC, id ASC` 稳定序；`approvals.decide` 与 `delegations.revoke` 返回 `usize` 影响行数（命中 0 行→`Ok(0)` 非错误）；`revoke` 幂等（`WHERE revocation_status <> 'REVOKED'`，二次撤销 0 行）；时间戳为记录自带的 canonical TEXT `String`（非 kernel `Timestamp`，与身份端口同处理），Option 列 None↔NULL↔None 逐字段往返。
+
+19. **业务端口组第十四个落地 `ExecutionRepository`** `src/business.rs`（`ScopedRepositories`）+ `migrations/0016_execution.sql`（§343／§346、MLT-IMPL-07 §11.1、ADR-010 终态锁定、§354「CAS 竞争恰一成功」）：
+   - 新增迁移 `0016_execution`：`executions` 单表（`execution_id` 主键、`tenant_id` 外键、19 列对齐 SQLite `EXECUTION_COLUMNS`、`started_at` canonical、`project_id`/`completed_at`/`error_code`/`input_digest`/`output_digest`/`idempotency_key`/`trace_context`/`parent_execution_id`/`handler_id` 可空）+ `idempotency_key` **部分唯一索引**（`WHERE idempotency_key IS NOT NULL`，IMPL-07 §9.1）+ 五索引（correlation/capability/status_started/parent/type）`ENABLE/FORCE RLS` + 隔离策略；**`status` 刻意不建 `CHECK` 枚举**——对齐 `execution_repository.rs`「状态词表只引用、不复制」与 RISK-LEDGER R-1 禁止第四套词表，读取经 `ExecutionStatus::parse` 守卫、写入经 `ensure_transition` 状态机。`ExecutionRecord` 无 `tenant_id` 字段但与已交付 `Evidence` 同域，故归**业务池**（`ScopedRepositories` 用 `self.tenant` 写入 `tenant_id` 列）。
+   - `ScopedRepositories` 实现 `ExecutionRepository` 全 12 方法（insert／update_status／advance_status／commit_finalization／attach_output／get／find_by_idempotency_key／list_by_correlation／list_by_capability／list_unfinished／list_children／list_by_type），语义逐条对齐 SQLite 权威 `execution_store`：`insert` 先判失败类终态缺 `error_code`→`IntegrityViolation`、幂等键 SELECT-then-branch 占用→`AlreadyExists(Execution)`、PK 撞→`execution_conflict`（23505→`AlreadyExists`）；`update_status` **`ensure_transition` 判定早于 `completed_at` 完整性检查**（终态改写判 `Conflict(ExecutionState)`、终态缺 `completed_at` 判 `IntegrityViolation`）、`WHERE status=前值` 乐观并发（changed!=1→`Conflict`）；`advance_status` 目标终态→`IntegrityViolation`、`require_transition_tx` 原子核对 `expected_from`；`commit_finalization` 单事务内 CAS 终态 + 写 `completed_at/error_code/output_digest/handler_id` + 复用 `insert_evidence_tx` 登记全部证据（任一失败回滚），成功须有输出/摘要/Handler/证据、失败须有错误码不带成功输出，输出摘要与 canonical 正文一致性核对；`list_unfinished` 终态集合由 `ExecutionStatus::ALL` 过滤生成 `NOT IN(...)`（不在 SQL 硬编码状态串）；`list_*` 走 `fetch_window_tx` 按 `started_at` 升降序稳定分页；可空列 NULL↔None↔NULL 逐字段往返。证据登记逻辑由 `EvidenceRepository::register` 抽为共享助手 `insert_evidence_tx` 供 `commit_finalization` 复用（SELECT-then-branch 同内容幂等/异内容 `AlreadyExists`）。本 crate 无 PG `ContentStore`，与已交付 `Evidence` 端口同口径只落 `content_digest`/`output_digest` 摘要，正文落地/回读属执行器前置，不降级为假实现。
+   - 端口级实证跨租户不可达：B 对 A 的执行 `get`→`None`、`list_unfinished` 空、`update_status`→`NotFound`（RLS 下 SELECT 命中 0 行）；`ensure_transition` 十一态全链（Accepted→Pending→Authorized→Running→Succeeded）、非法跳态/终态改写→`Conflict`、CAS 重放→`Conflict`、幂等键同键异身→`AlreadyExists`、终态与证据同事务原子落库全验证。
+
+20. **§349 双租户 Server 装配落地** `modlattice-server/src/server_assembly.rs`＋`src/server_identity.rs`＋`tests/server_two_tenant_flow.rs`（§346「每请求构造 Scoped RepositorySet」／§349「User/Service/Agent 真实身份、server_identity 不再硬编码 viewer」／§354「A／B 两租户经任意入口不能交叉」）：
+   - `server_identity.rs`：`SubjectType` 由三类增至四类（新增 `Agent`，§343 执行受理方），**删除 `user()` 对 `["viewer"]` 的硬编码**——所有主体构造函数（`user`/`service`/`agent`）一律零角色（最小权限），真实角色须由身份端口解析后经 `with_role` 显式注入（幂等）；新增 `has_any_role`／`can_access_tenant`／`can_perform` 身份层资源权限原语，跨租户资源访问在身份层即判否。
+   - `server_assembly.rs`：`ServerAssembly` 由骨架改为**真实控制／业务双池装配**——`assemble(config)` 依序连控制池（admin）→ `PgStore::migrate()`（建 `mlt_app` 角色与全部 RLS 结构）→ 连业务池（非超级用户 `mlt_app`），任一环节失败即返回 `ServerAssemblyError`（新增 `Migration` 变体）不产半成品实例；`control()` 暴露控制平面 `PgRepositories`；**`scoped_for(&ServerIdentity)` 即 §346 每请求 Scoped RepositorySet 工厂**——按身份 `tenant_id` 解析 `TenantId` 后构造绑定该租户的 `ScopedRepositories`（RLS 生效），身份租户 ID 非法（含空白）在连库前判 `Config` 错误，装配本身不做任何角色授予或越权放行。`main.rs` `migrate` 子命令去「(Skeleton: no real PostgreSQL connection yet)」谎言接真实装配；`serve` 的 REST/MCP 逐端点接线仍属未完成范围，代码注释明示不隐瞒。
+   - `tests/server_two_tenant_flow.rs`（真库 `mlt_app` RLS）：经 **ServerAssembly 路径**（`ServerIdentity → scoped_for → ScopedRepositories`）实证双租户互不可达——A 的 Agent 身份（显式 `editor`）与 B 的 Service 身份各得作用域 RepositorySet，`insert` 后 `scoped_b.get(A.id)`→`None`、`scoped_a.get(B.id)`→`None`、`list_all` 各只见本租户事实；身份层 `can_perform("tenant_b", ...)`→false；`scoped_for` 对非法租户 ID 身份返回 `Err`。缺 `MODLATTICE_PG_DSN`／`MODLATTICE_PG_APP_DSN` 打印 `NOT_EXECUTED` 诚实跳过；env 已配却连不上真库则显式 `panic`（杜绝验收盲区）。
+
+21. **§343 ContentStore 端口落地 + §349 实现项 6** `modlattice-server/src/server_content.rs`（ADR-014 内容寻址；计划实现项 6「文件内容位于 tenant／project 隔离根，Server 可用本机文件存储」；§354「内容与文件访问不交叉」）：
+   - 新增 `ServerContentStore` 实现 `modlattice_repository::ContentStore` trait（put／get／exists），口径与 SQLite 权威 `ContentDir` 一致：键为 `ContentDigest`（SHA-256 十六进制）、两位前缀分桶、写前校验 `of_bytes(bytes)==digest`（不符→`IntegrityViolation`不落盘）、同目录临时文件→`flush`→`rename` 原子落地、同摘要异内容→`IntegrityViolation`、缺失→`None`。**与数据库 RLS 同构的内容隔离**：每个 store 绑定 `<content_root>/<tenant>/<project>/content` 隔离根（经 `ServerWorkspace::isolated_path` 派生），A 租户的摘要键无法解析到 B 租户目录——无 GC（阶段 1 已登记为缺口）。
+   - `ServerAssembly` 新增 `content_root: PathBuf` 配置（`from_env` 读 `MODLATTICE_CONTENT_ROOT`）与 `content_store_for(&ServerIdentity, project_id) -> ServerContentStore`，将内容存储接入真实装配链（按身份租户 + 目标项目派生隔离根）。`modlattice-repository` 因 src 侧需 `ContentStore` 从 dev-dep 提升为正式依赖（server 属 HOSTS，deps-check／architecture.rs 均不禁 host→repository）。
+   - 测试：`server_content.rs` 4 例纯文件系统单测（分桶回读与幂等、摘要不符拒写且不留对象、同摘要异内容 `IntegrityViolation`、**tenant 隔离根不共享对象**）全绿（无需 PG）；`server_two_tenant_flow.rs` 新增经 `content_store_for` 的内容跨租户断言（A 写入摘要在 B 作用域 `exists`→false／`get`→`None`）真库绿。
+
+22. **§343 `ContentStore` 端口的生产存储层落地（storage-postgres 侧）** `modlattice-storage-postgres/src/content.rs`＋`src/business.rs`＋`src/server_assembly`（§343「实现当前全部已声明 Port…ContentStore」／§348「文件内容位于 tenant／project 隔离根」）：
+   - item 21 的 `ServerContentStore` 位于 host（`modlattice-server`），但 `storage-postgres` 不能反向依赖 host，故后续 PG `ModelRepository`／`VersionRepository` 所需的内容存储必须由存储 crate 自带。新增 **`PgContentDir`** 实现 `ContentStore` trait，口径与 SQLite 权威 `ContentDir` 完全一致（键 `ContentDigest`、两位前缀分桶、写前校验 `of_bytes==digest` 不符即拒不落盘、tmp→`flush`→`rename` 原子、同摘要异内容 `IntegrityViolation`、缺失 `None`、无 GC），并加 `for_tenant(base, &TenantId)` 令内容根落在 `<base>/<tenant>/content`（`TenantId` 内核仅容 ASCII 字母数字／`_`／`-`，无路径穿越面）。
+   - `ScopedRepositories` 新增 `with_content(app, tenant, content_base)` 构造与 `content_store() -> Option<PgContentDir>` 访问器（`new` 保持无内容根的旧签名，向后兼容）；`server_assembly.scoped_for` 改用 `with_content` 注入 `content_root`，使 PG 存储层自带的内容寻址存储经**真实装配路径**生效。
+   - 测试：`content.rs` 5 例纯文件系统单测（分桶回读幂等、摘要不符拒写、缺失 `None`、篡改 `IntegrityViolation`、**`for_tenant` 跨租不共享对象**）全绿（`cargo test -p modlattice-storage-postgres --lib content`，无需 PG）；`server_two_tenant_flow.rs` 新增经 `ScopedRepositories::content_store()`（即 `PgContentDir`）的 A→B 内容跨租户不可达断言真库绿。
+
+23. **§352 单列真库测试文件落地（`pool_limits.rs`／`migration_recovery.rs`）** —— 计划 §352 显式命名的独立测试文件此前仅覆盖点并入了 `conformance.rs`，本轮补齐为两个**独立真库测试二进制**，直接满足 §345／§346／§354 中此前未单列验证的负例：
+   - `tests/pool_limits.rs`（2 例，真库）：`business_capacity_is_bounded_and_control_stays_reserved`——`max_connections=3`／`reserved_control_connections=2` ⇒ `business_limit=1`，第二条 `get_business()` 必须返 `PostgresError::BusinessCapacity`（池耗尽负例），同时 `get_control()` 仍可获取（控制额度预留隔离），`drop` 首条租约后可再取（证 `Drop` 正确归还计数）；`set_local_tenant_context_does_not_leak_across_pooled_connections`——以 `mlt_app` 真库走 `with_tenant`（`SET LOCAL`）注入租户事务内可见，提交＋归还后循环 8 次取池连接 `current_setting('app.tenant_id')` 均断言复位为 `None`（§354 池连接复用不泄漏租户）。
+   - `tests/migration_recovery.rs`（4 例，真库）：`migrate_is_idempotent_and_records_one_row_per_version`（全量应用后二次 `migrate` 为空操作、账本每版本恰一行）；`tampered_published_script_is_rejected`（改写已发布脚本账本摘要后重放判 `MigrationFailure`）；`missing_ledger_row_is_rejected`（删除已应用版本账本行后重放判 `MigrationFailure`）；`concurrent_migrations_are_serialized_by_advisory_lock`（真库全复位为空库后两线程并发首次 `migrate` 经 `pg_advisory_lock` 串行化，均成功收敛至最新版且账本无重复）。
+   - **跨二进制基线隔离修复**：各测试二进制共享同一真库，`migration_recovery` 的改写／账本缺失负例会在库上留下被篡改的账本行；若 `pool_limits` 直接裸 `migrate()` 会命中 `MigrationFailure`。按 crate 内其余真库套件「每用例起始处自建确定基线」的既有约定，`set_local_tenant_context...` 改为先整库复位（DROP 全部业务表与 `schema_migrations` CASCADE）再全量迁移，杜绝跨二进制污染。**本轮以单次 `cargo test -p modlattice-storage-postgres -- --test-threads=1` 一次性跑完全部 5 个测试二进制＋lib 均绿**（合并 94 例）验证隔离修复真实有效，非仅逐文件单独跑绿。
+
+24. **§352 第三个单列真库测试文件 `tenant_isolation.rs`** —— 补齐 §352 显式命名的最后一个独立测试文件（3 例真库，`mlt_app` + RLS），与 `business_ports`（逐端口正向）互补而非重复，直接证 §354「A/B 双租户经各端口不能交叉」：
+   - `composite_unique_key_scopes_same_name_across_tenants`：同名项目 `shared-name` 在 A／B 各自插入均成功（证唯一键 `(tenant_id, name)` 作域含租户而非全局），随后 `list_all` 各自只见一行、按对方主键 `get` 均 `None`。
+   - `multi_port_interleaved_writes_keep_each_view_scoped`：project 与 provenance 交替写入 A／B 后，两端口的 `list_all` 与按主键/资产引用读取都完全作用域隔离（B 读不到 A 的来源主表与 `list_for_asset` 展开，反之亦然）。
+   - `cross_tenant_mutation_is_not_applied_and_owner_intact`：B 对 A 的行 `update_lifecycle_status` 判 `RepositoryError::NotFound`，且 A 侧该行仍为 `Created`（杜绝“不可见但可改”的旁路副作用）。
+   - 本文件同样遵循「每用例起始处自建确定基线」（整库复位 + 全量迁移 + 种 A／B 租户），与其他真库二进制无跨基线污染。§352 三个单列文件（`pool_limits`／`migration_recovery`／`tenant_isolation`）至此**全部交付**。
+
+25. **§354「CAS 竞争恰一成功」专用并发真库测试 `cas_contention.rs`** —— `business_ports` 对各端口 CAS 均为**单连接顺序**验证（先 claim 再 claim→None），未在两条真实并发连接上竞态同一目标，不能证「恰一」。本套件用两个各持独立池连接的线程同时争用同一行（§354／§345）：
+   - `dispatch_concurrent_claim_hands_task_to_exactly_one_worker`：单条 QUEUED 任务，两线程同时 `claim_next`；`FOR UPDATE SKIP LOCKED` + `WHERE state='QUEUED'` 令恰一 worker 领到（一个 Some、一个 None，XOR 断言），且随后再 `claim_next` 为空（防双重投递）；
+   - `execution_cas_contention_admits_exactly_one_transition`：同一执行（ACCEPTED），两线程同时 `update_status`→PENDING（合法跃迁）；乐观并发 `WHERE status = 前值` 令恰一 Ok、另一命中 0 行判 `RepositoryError::Conflict { kind: ExecutionState }`，终态唯一为 PENDING。
+   - **重要发现（端口语义）**：`DispatchRepository::count_queued` 与 `list_queued` 均统计 `state IN ('QUEUED', 'CLAIMED')`（在途而非严格排队），故不能用作「已排空」的空判定；正确的「恰一领取」不变式是后续 `claim_next` 返回 None（本测试采用）。另外直接 ACCEPTED→RUNNING 非法（状态机需经 PENDING／AUTHORIZED），CAS 竞争测试必须选合法同目标跃迁才能区分「恰一成功 vs 均失败」。
+
 ## 测试汇总（真实 PG17.11，本机 Darwin）
 
 `cargo test -p modlattice-storage-postgres --test conformance -- --test-threads=1`（连真库）：**3 passed / 0 failed**
 
-`cargo test -p modlattice-storage-postgres --test identity_ports -- --test-threads=1`（连真库）：**8 passed / 0 failed**
+`cargo test -p modlattice-storage-postgres --test identity_ports -- --test-threads=1`（连真库，仅需 `MODLATTICE_PG_DSN`）：**25 passed / 0 failed**
 
-`cargo test -p modlattice-storage-postgres --test business_ports -- --test-threads=1`（连真库，以 `mlt_app` 走 RLS）：**20 passed / 0 failed**
+`cargo test -p modlattice-storage-postgres --test business_ports -- --test-threads=1`（连真库，以 `mlt_app` 走 RLS）：**46 passed / 0 failed**
+
+`cargo test -p modlattice-storage-postgres --lib content`（§343 `ContentStore` PG 侧 fs 单测）：**5 passed / 0 failed**（分桶回读幂等／摘要不符拒写／缺失 `None`／篡改 `IntegrityViolation`／`for_tenant` 跨租不共享）
+
+`cargo test -p modlattice-storage-postgres -- --test-threads=1`（§352／§354 全仓真库一次性合并跑）：**14 lib + 46 business_ports + 2 cas_contention + 3 conformance + 25 identity_ports + 4 migration_recovery + 2 pool_limits + 3 tenant_isolation = 99 passed / 0 failed**（含 `cas_contention` 2 例并发 CAS 恰一成功：Dispatch 并发领取互斥／Execution 状态乐观并发；§354「CAS 竞争恰一成功」专用真库并发负例已落地）
+
+`cargo test -p modlattice-server --test server_two_tenant_flow -- --test-threads=1`（§349 双租户装配真库 RLS，另 `--lib` 13 passed含 4 内容存储 fs 例）：**2 passed / 0 failed**（`finished in 0.67s`，非早退：A/B 经 `ServerAssembly::scoped_for` 互不可达、经 `content_store_for`（Server）与 `ScopedRepositories::content_store`（`PgContentDir`）双重内容跨租户不可达、身份层跨租户拒绝、非法租户 ID 身份被拒全验证）
 
 - `project_crud_roundtrip_within_tenant`：insert 回读恒等（含 `created_at` canonical 一致）、`get`、
   `update_lifecycle_status`→ACTIVE、`update_model_binding`(Some)→回读 Some、`list_all`／`list_by_status` 计数、
@@ -168,11 +250,61 @@
   同身份同内容重放幂等；同身份异内容（executed_checks 不同）→`AlreadyExists`（证据不可改写）。
 - `validation_cross_tenant_isolation`：B 对 A 的验证结果 `get`/`latest_for_revision`→`None`、`list_for_revision`/`count_by_status` 空。
 
+- `generation_plan_roundtrip_and_record_append`：计划含 2 子产物按 `artifact_id` 升序回读（`depends_on` JSON 往返、`ownership`）、`created_at` canonical 恒等、未知 request→`None`；
+  追加两条执行记录（success 布尔往返、`journal_ref` None→NULL→None）、`latest_record_for_request`取末条、`list_records_for_project` 升序。
+- `generation_save_plan_idempotent_same_hash_conflict_on_drift`：同 `plan_hash` 重放幂等（子行仍 2）；异 `plan_hash`→`AlreadyExists`。
+- `generation_dangling_project_fk_storage_failure`：未创建的 `project_id`→外键 `StorageFailure`。
+- `generation_cross_tenant_isolation`：B 对 A 的计划 `find_plan`→`None`、`latest_record_for_request`→`None`、`list_records_for_project` 空；A 自身可见。
+
+- `project_baseline_save_get_list_latest_and_idempotent`：全量冻结事实往返（`artifact_digests`/`evidence` JSON、`frozen_digest`、`verified` BOOLEAN、`requirement`/`model_baseline` 可选 newtype Some→Some、`build` Some/`test` None、`generation_record_id` None→NULL）、`created_at` canonical 恒等、同 `baseline_id` 重放幂等（list 仍 1）、`latest_for_project`、get 未知→`None`。
+- `project_baseline_integrity_guards_reject_bypass`：`verified=false`/非 hex64 摘要/空产物集合均→`IntegrityViolation`（先于 DB 访问）。
+- `project_baseline_dangling_generation_record_fk`：不存在的 `generation_record_id`→外键 `StorageFailure`。
+- `project_baseline_cross_tenant_isolation`：B 对 A 基线 `get`→`None`、`list_by_project`/`latest_for_project` 空；A 自身可见。
+
+- `evidence_register_roundtrip_idempotent_and_drift`：全字段往返恒等（`content_digest` 十六进制、canonical `created_at`、`ActorId`/`ExecutionId` newtype、`subject_revision_id` Some→Some）、同内容重放幂等、改内容→`AlreadyExists(Evidence)`、get 未知→`None`、`subject_revision_id` None→NULL→None。
+- `evidence_verify_match_mismatch_and_missing`：字节摘要匹配→`true`、不符→`false`（查询结论）、未登记→`NotFound`。
+- `evidence_list_for_execution_and_model_ordering`：`list_for_execution` 按 `evidence_id ASC` 仅本执行、`list_for_model` 按 `created_at DESC`（新在前）+ `limit=1` 分页 `has_more`、干扰项隔离。
+- `evidence_cross_tenant_isolation`：B 对 A 证据 `get`→`None`、`list_for_execution`/`list_for_model` 空、`verify`→`NotFound`；A 自身可见可校验。
+
+- `dispatch_enqueue_and_claim_roundtrip`：入队回读恒等（`DispatchState`/canonical `enqueued_at`/newtype）、`claim_next` 置 CLAIMED 且返回体 state=Claimed。
+- `dispatch_enqueue_idempotent_and_drift_rejected`：同 `execution_id` 同 input_digest/tenant/capability 重放→幂等返回既有、改 input_digest→`AlreadyExists(Execution)`。
+- `dispatch_claim_reserves_fifo_order`：多任务按 `enqueued_at ASC, execution_id ASC` FIFO 依次 claim、空队→`None`。
+- `dispatch_mark_completed_requires_prior_claim`：未 claim 直接 complete→`Conflict(ExecutionState)`、claim 后 complete→`Ok`、重复 complete 幂等。
+- `dispatch_cancel_retires_queued_not_claimed`：QUEUED cancel→`true`、CLAIMED cancel→`false`、未知→`NotFound`。
+- `dispatch_requeue_recovers_and_counts_by_tenant`：CLAIMED `requeue_claimed`→复位 QUEUED 返回行数、`count_queued`/`count_in_flight_for_tenant` 按租户计。
+- `dispatch_cross_tenant_isolation`：B 对 A 受理队列 `claim_next`→`None`、`list_queued` 空、count 各 0、`requeue_claimed`→0、`cancel`→`NotFound`；A 自身可 claim。
+
+- `execution_insert_get_roundtrip_and_identity_unique`：19 字段（含 `project_id`/两 `digest`/`idempotency_key`/`trace_context`/`parent_execution_id`/`handler_id` 全 Some）往返恒等、同 `execution_id` 重写→`AlreadyExists`、失败类终态缺 `error_code`→`IntegrityViolation`、未知 get→`None`。
+- `execution_update_status_state_machine_and_terminal_lock`：非法跳态 Accepted→Running→`Conflict`、终态缺 `completed_at`→`IntegrityViolation`（判定在状态机之后）、Accepted→Pending→Authorized→Running→Succeeded 全链合法、终态改写→`Conflict`、未知→`NotFound`。
+- `execution_advance_status_cas_and_terminal_guard`：目标终态→`IntegrityViolation`、CAS Accepted→Pending 成功、同前提重放（库已 Pending≠expected）→`Conflict`。
+- `execution_idempotency_key_lookup_and_reuse`：`find_by_idempotency_key` 命中、同键异身 INSERT→`AlreadyExists`（部分唯一索引）、未知键→`None`。
+- `execution_commit_finalization_writes_terminal_and_evidence`：成功无证据→`IntegrityViolation` 且不改库（状态仍 Running）、正常提交终态+`output_digest`+`handler_id`+`completed_at`+证据同事务落库、`list_for_execution` 回读证据、终态重放→`Conflict`（CAS expected_from 失效）。
+- `execution_lists_by_correlation_capability_type_and_children`：`list_by_correlation` 按 `started_at ASC` 稳定序、`list_children` 仅子执行、`list_by_capability`/`list_by_type`/`list_unfinished` 计数、`attach_output` 非终态补摘要成功且未知→`NotFound`。
+- `execution_cross_tenant_isolation`：B 对 A 执行 `get`→`None`、`list_unfinished` 空、`update_status`→`NotFound`（RLS）；A 自身可见。
+
 - `tenant_lifecycle_roundtrip`：建租户、重名 `AlreadyExists`、`update_status`、`get` 回读、`list` 计数、缺身份返回 `None`。
 - `credential_*`（四例）：摘要往返与按摘要命中、撤销后不再命中（二次撤销 0 行）、重复活动摘要 `AlreadyExists`、
   轮换后旧摘要失效新摘要带 `rotated_at`、缺主体触发外键 `StorageFailure`（非唯一冲突）。
 - `principal_crud_and_find_by_type`：建 USER/SERVICE 主体、`get`、`find_by_type`、`update_status`、`list`。
 - `role_assignment_lifecycle`：分配、重复 `AlreadyExists`、按主体/按范围列举、撤销删除 1 行后为空、二次撤销 0 行。
+- `capability_save_find_roundtrip`：save 后 find `to_value` 恒等（含 canonical `registered_at`/`updated_at` 时间戳往返）、`handler_id` 复原、未登记版本 `9.9.9`→`None`、`list` 计数 1。
+- `capability_save_idempotent_and_conflict_on_drift`：同身份同内容重放→幂等 `Ok`（`list` 仍 1）、改 `handler_id`→`AlreadyExists(Capability)`。
+- `capability_update_status_transition_and_illegal`：ACTIVE→DEPRECATED `Ok` 且 `is_enabled` 仍 true、DEPRECATED→ACTIVE 非法→`Conflict(CapabilityState)`、未登记→`NotFound`。
+- `capability_projection_drift_rejected`：raw `UPDATE capability_definitions SET risk_level='R4'` 制造与登记行不一致→ find 报 `IntegrityViolation`（三投影对账）。
+- `capability_list_versions_semver_desc`：`(1,0,0)/(1,9,0)/(1,10,0)` 三版本→ `list_versions` 返回 `['1.10.0','1.9.0','1.0.0']`（semver 非字典序）。
+- `prototype_save_find_definition_roundtrip`：save_definition 后 find_definition 回读（`prototype_id`/`name`/status=Draft、canonical `created_at` 恒等）、未登记→`None`、`list_definitions` 计数 1。
+- `prototype_draft_update_and_published_immutable`：Draft 下改名走 UPSERT 可更新；`update_lifecycle_status` Draft→Validating→Validated→Published 后 save_definition → `Conflict(PrototypeState)`。
+- `prototype_illegal_transition_and_not_found`：Draft→Published 非法→`Conflict`；未登记 id→`NotFound`。
+- `prototype_projection_drift_rejected`：raw `UPDATE prototype_definitions SET status='PUBLISHED'` 与定义体不符→ find_definition 报 `IntegrityViolation`。
+- `prototype_version_immutable_and_resolve_latest_published`：存 1.0.0/1.2.0 已发布 + 1.10.0 VALIDATED；重存同版本→`AlreadyExists`；`list_versions` semver 降序 `[1.10.0,1.2.0,1.0.0]`；`resolve_latest_published` 跳过未发 1.10.0 → 1.2.0；`published_at` None→NULL→None/Some 往返。
+- `prototype_version_requires_existing_definition`：无父定义行存版本→外键 `StorageFailure`（非 AlreadyExists）。
+
+- `audit_record_get_and_append_only`：record 后 get 全 17 字段恒等（含 14 可空要素 Some/None 往返）、只追加同 `event_id` 重写→`AlreadyExists`、未登记→`None`。
+- `audit_query_by_type_and_principal`：三条事件按 `event_type` 命中 2 条、按 `principal_id` 命中 `[a1,a3]`（时间线稳定序）、不存在维度→空窗口。
+- `security_event_record_get_and_query_by_severity`：record/get 全字段恒等（`response_action`/`audit_event_id` None→NULL）、`query_by_severity` 过滤、重复 record→`AlreadyExists`。
+- `approval_create_get_decide_and_list`：create/get 六绑定要素全字段恒等、PENDING 时 `is_bound` 为假、`decide`→APPROVED 落 `decided_at` 返 1 行且 `is_bound` 转真、未知审批 `decide`→0 行、`list_for_approver` 过滤、重复 create→`AlreadyExists`。
+- `approval_legacy_unbound_null_roundtrip`：旧未绑定记录（绑定列全 None）create/get 恒等、`is_bound` 恒假、None→NULL→None 往返（B03 第 4 项兼容旧记录）。
+- `delegation_create_get_revoke_and_list`：create/get 全字段恒等（`project_scope` None→NULL）、`revoke`→1 行置 REVOKED、二次 `revoke`→0 行（幂等）、未知→0 行、`list_for_agent` 过滤、重复 create→`AlreadyExists`。
 
 - `migration_applies_idempotent_and_detects_tamper`：空库按序应用 `0001_core`+`0002_security_identity`
   →`applied:[1,2]`；二次应用全跳过幂等；账本逐条摘要==`checksum(脚本)`；手改版本 1 账本摘要后
@@ -186,24 +318,24 @@
 
 `cargo test -p modlattice-storage-postgres --lib`：9 passed（池 5 + 租户 4）。
 `cargo clippy -p modlattice-storage-postgres --all-targets -- -D warnings`：退出 0。
-`cargo fmt`：通过。`python3 modlattice/scripts/deps-check.py`：通过（postgres 仅依赖 kernel/repository
-＋ postgres 家族＋sha2；属存储层，非 CORE 反向依赖）。全工作区 `cargo build --workspace --all-targets`
+`cargo fmt`：通过。`python3 modlattice/scripts/deps-check.py`：通过（postgres 依赖 kernel/repository/schema
+＋平台目录端口所需之 capability/prototype（均∈CORE/DOMAIN，非 ADAPTERS/HOSTS/application/runtime）
+＋ postgres 家族＋sha2；治理端口组的 `AuditEventRecord`/`SecurityEventRecord`/`ApprovalRecord`/`DelegationRecord`
+均在 `modlattice-repository` 内，未引入新 crate 依赖；执行端口的 `ExecutionRecord`/`ExecutionRepository`/`ExecutionType` 在 `modlattice-repository`、
+`ExecutionStatus`/`ExecutionFinalization`/`ensure_transition`/`HandlerId` 在已依赖的 `modlattice-capability`，亦未引入新 crate；属存储层，非 CORE 反向依赖）。全工作区 `cargo build --workspace --all-targets`
 在此改动后仍绿。
 
 ## 未完成范围（不得据此批次宣称 B10 出口）
 
-- **剩余 15 个 Repository Port 的 PG 实现**（§343：Model／Version／Baseline／
-  Execution／Evidence／Backup／CapabilityRegistry／
-  Approval／Audit／PrototypeRegistry／Delegation／SecurityEvent ＋
-  Generation／ProjectBaseline／Dispatch）——**尚未实现**；本轮已交付身份/安全端口组
-  （Tenant／Credential／Principal／RoleAssignment）与业务端口组 `Project`／`Provenance`／`Trace`／`Mapping`／`WorkspaceJournal`／`Workspace`／`Artifact`／`Schema`／`ValidationResult`
-  （经 `ScopedRepositories` + RLS，`business_ports` 20 例真库验证），其余业务端口的 PG 版本与 SQLite conformance 同测待补。
-  （说明：全仓共 28 个 `*Repository` trait，已交付 13 → 剩余 15；`ContentStore` 为独立非 `*Repository` 端口，不计入此计数。）
-- **双租户 Server 装配**（§349：`server_assembly/server_identity/server_workspace` 去掉硬编码 viewer、
-  User/Service/Agent 真实身份、REST/Remote MCP/Web 同宿主）——未做；`server_two_tenant_flow.rs` 未写。
+- **剩余 4 个 Repository Port 的 PG 实现**（§343：Model／Version／Baseline／
+  Backup）——**尚未实现**：§343 命名的 **`ContentStore` 端口已在 storage-postgres 侧交付**（item 22 `PgContentDir`），原「本 crate 无 PG 内容存储」硬阻塞已解除；Model／Version／Baseline 仍需将 SQLite 权威 `model_store`（两阶段写协议／CAS／recover／outbox／内容回读，~875 行）与 `version_store` 完整移植到 PG driver并配真库 conformance，属跨轮体量，**不降级为部分实现**（`impl Trait` 需全方法才可编译，无原子完成前不入树）；
+  Backup 需 `pg_dump`/`VACUUM INTO` 受控环境（§350）；本轮已交付身份/安全端口组
+  （Tenant／Credential／Principal／RoleAssignment）+ 全局平台目录端口 `CapabilityRegistry`／`PrototypeRegistry` + **全局治理端口组 `Audit`／`SecurityEvent`／`Approval`／`Delegation`**（均经 `PgRepositories` 控制额度、无 RLS，`identity_ports` 25 例真库验证）与业务端口组 `Project`／`Provenance`／`Trace`／`Mapping`／`WorkspaceJournal`／`Workspace`／`Artifact`／`Schema`／`ValidationResult`／`Generation`／`ProjectBaseline`／`Evidence`／`Dispatch`／`Execution`
+  （经 `ScopedRepositories` + RLS，`business_ports` 46 例真库验证），其余业务端口的 PG 版本与 SQLite conformance 同测待补。
+  （说明：全仓共 28 个 `*Repository` trait，已交付 24 → 剩余 4；`ContentStore` 为独立非 `*Repository` 端口，不计入此计数，**已在本 crate交付（item 22 `PgContentDir`）**。剩余 4 端口中 Model／Version／Baseline 的内容寻址依赖已由 `PgContentDir` 就绪。
+- **双租户 Server 装配**（§349）——**已交付装配核心**：`server_identity` 去硬编码 viewer＋`Agent` 主体＋身份层跨租户拒绝；`server_assembly` 真实控制／业务双池 + `scoped_for(&ServerIdentity)` 每请求 Scoped RepositorySet 工厂；`server_two_tenant_flow.rs` 2 例真库 RLS 绿（A/B 项目与内容互不可达）。**仍缺**：`serve` 将 Scoped RepositorySet 逐端点接线进 REST/Remote MCP/Web 同宿主（现仍为内存 router 骨架）；`server_workspace` 已接入装配（内容根隔离）。
 - **`pg_dump` 受控备份＋一致性快照与恢复**（§350）——未做；`backup_store.rs`／`backup_restore.rs` 未写。
-- **计划 §352 单列的 `tenant_isolation.rs`／`pool_limits.rs`／`migration_recovery.rs` 独立测试文件**：
-  其覆盖点已并入 `conformance.rs`，独立分文件与更多负例（迁移中断可恢复、跨租户外键复合约束）待补。
+- **计划 §352 单列的 `pool_limits.rs`／`migration_recovery.rs`／`tenant_isolation.rs` 独立测试文件**：**已全部交付**（item 23／24，共 9 例真库，直接覆盖 §354 「池耗尽负例／池复用不泄漏租户／迁移幂等／改写与账本缺失拦截／并发 advisory lock 串行化／跨租复合唯一与多端口作用域视图／跨租改写不落库」）；其余更多负例（迁移中断可恢复等）可继续补充。
 - **Linux 敌对多租户 OS 隔离**仍属 B09 的 `NOT_EXECUTED`（本机 macOS 无 bwrap）；Server 生产 worker
   后台守护循环仍属 B10/B12。
 
@@ -211,5 +343,5 @@
 
 - 未把缺环境降级为通过：无 `MODLATTICE_PG_*` 时 conformance 显式 `NOT_EXECUTED` 早退，
   全工作区默认门禁不受影响（对齐 §94）。
-- 未以连接池骨架冒充完整存储：lib.rs 文档与台账明示「完整 23 Port 与双租户 Server 装配仍在推进」。
+- 未以连接池骨架冒充完整存储：lib.rs 文档与台账明示「全仓 28 个 `*Repository` trait（已交付 24）与双租户 Server 装配仍在推进」。
 - 未凭空宣称版本组合：证据绑定本机实测 `server_version_num=170011`（PG 17.11）与本次 `Cargo.lock`。

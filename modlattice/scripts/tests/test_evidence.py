@@ -46,8 +46,8 @@ class EvidenceTests(unittest.TestCase):
             self.assertNotEqual(self.invoke(raw)[0], 0)
 
     def test_same_case_names_keep_package_and_target(self):
-        rows = evidence.parse(suite() + suite("modlattice_storage_postgres"))
-        self.assertEqual([r["crate"] for r in rows], ["modlattice-kernel", "modlattice-storage-postgres"])
+        rows = evidence.parse(suite() + suite("modlattice_storage_sqlite"))
+        self.assertEqual([r["crate"] for r in rows], ["modlattice-kernel", "modlattice-storage-sqlite"])
         self.assertNotEqual(rows[0]["target"], rows[1]["target"])
 
     def test_ambiguous_integration_owner_is_not_guessed(self):

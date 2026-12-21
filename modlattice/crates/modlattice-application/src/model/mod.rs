@@ -11,8 +11,8 @@
 //! ## 端口注入
 //!
 //! 只依赖 [`modlattice_repository`] 的中立端口（`ModelRepository` / `SchemaRepository`），
-//! 不出现 SQL／Connection／驱动类型（IMPL-02 §5.2）。SQLite 与 PostgreSQL 用同一用例，
-//! 差异全部留在 adapter（B10）。
+//! 不出现 SQL／Connection／驱动类型（IMPL-02 §5.2）。存储层已收敛为 SQLite-only，
+//! 驱动差异全部留在 adapter。
 //!
 //! ## 回读是用例的一部分
 //!

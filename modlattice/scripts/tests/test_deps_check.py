@@ -30,7 +30,7 @@ class DependencyGateTests(unittest.TestCase):
     def test_every_delivery_member_is_required(self):
         for name in ["modlattice-adapter-common", "modlattice-rest", "modlattice-cli",
                      "modlattice-security", "modlattice-traceability", "modlattice-local",
-                     "modlattice-server", "modlattice-storage-postgres", "modlattice-desktop"]:
+                     "modlattice-server", "modlattice-storage-sqlite", "modlattice-desktop"]:
             with self.subTest(name=name):
                 meta = {**self.meta, "workspace_members": [n for n in self.meta["workspace_members"] if n != name]}
                 self.assertIn(name, "\n".join(GATE.validate(meta)))
@@ -61,13 +61,6 @@ class DependencyGateTests(unittest.TestCase):
     def test_adapter_cannot_use_sdk_even_when_renamed(self):
         self.add("modlattice-adapter-common", "rmcp", rename="protocol")
         self.assertIn("rmcp 只能位于 MCP", self.problems())
-
-    def test_postgres_transitive_tokio_is_not_core_async_api(self):
-        self.add("modlattice-storage-postgres", "postgres")
-        self.meta["packages"].append({"id": "tokio-dependency", "name": "tokio", "dependencies": []})
-        self.assertEqual(self.problems(), "")
-        self.add("modlattice-storage-postgres", "tokio")
-        self.assertIn("直接 Tokio", self.problems())
 
     def test_sync_driver_never_enters_core(self):
         for dependency in ["postgres", "r2d2_postgres", "postgres-native-tls"]:

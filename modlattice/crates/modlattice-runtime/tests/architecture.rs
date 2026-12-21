@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// 完整 P0 的源码扫描范围；宿主也参与依赖方向和环检测。
-const CRATES: [&str; 22] = [
+const CRATES: [&str; 21] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
@@ -27,7 +27,6 @@ const CRATES: [&str; 22] = [
     "modlattice-security",
     "modlattice-traceability",
     "modlattice-storage-sqlite",
-    "modlattice-storage-postgres",
     "modlattice-adapter-common",
     "modlattice-cli",
     "modlattice-rest",
@@ -71,9 +70,8 @@ const DOMAIN: [&str; 9] = [
 ];
 
 /// 基础设施与交付入口不能反向进入领域／应用／Port。
-const INFRA: [&str; 10] = [
+const INFRA: [&str; 9] = [
     "modlattice-storage-sqlite",
-    "modlattice-storage-postgres",
     "modlattice-runtime",
     "modlattice-mcp",
     "modlattice-adapter-common",
@@ -820,7 +818,6 @@ fn adapters_cannot_bypass_application() {
                 "modlattice-repository",
                 "modlattice-runtime",
                 "modlattice-storage-sqlite",
-                "modlattice-storage-postgres",
             ])
             .chain(HOSTS)
         {
@@ -830,7 +827,7 @@ fn adapters_cannot_bypass_application() {
             );
         }
     }
-    for name in ["modlattice-storage-sqlite", "modlattice-storage-postgres"] {
+    for name in ["modlattice-storage-sqlite"] {
         let deps = deps_of(name);
         for banned in ADAPTERS
             .into_iter()
@@ -874,10 +871,10 @@ fn direct_protocol_and_driver_references_stay_at_edges() {
                 "{}: 直接 Tokio 越界",
                 path.display()
             );
+            // 存储层已收敛为 SQLite-only：同步 PG 驱动在任何 crate 都不允许出现。
             for needle in ["postgres", "r2d2_postgres", "postgres_native_tls"] {
                 assert!(
-                    name == "modlattice-storage-postgres"
-                        || !external_path_reference(&text, needle),
+                    !external_path_reference(&text, needle),
                     "{}: 同步 PG 驱动越界",
                     path.display()
                 );
@@ -895,12 +892,12 @@ fn source_gate_recognizes_complete_delivery_edges() {
     ));
     assert!(external_path_reference("use postgres::Client;", "postgres"));
     let deps = referenced_crates(
-        "use modlattice_storage_postgres::Pool; modlattice_rest::routes(); modlattice_server::Host;",
+        "use modlattice_storage_sqlite::Store; modlattice_rest::routes(); modlattice_server::Host;",
     );
     assert_eq!(
         deps,
         BTreeSet::from([
-            "modlattice-storage-postgres".to_owned(),
+            "modlattice-storage-sqlite".to_owned(),
             "modlattice-rest".to_owned(),
             "modlattice-server".to_owned()
         ])

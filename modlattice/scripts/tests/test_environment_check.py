@@ -24,15 +24,9 @@ class EnvironmentTests(unittest.TestCase):
 
     def test_missing_environment_is_not_passed(self):
         results = {item["name"]: item for item in MODULE.check_environment(self.runner, {}, "Darwin")}
-        self.assertEqual(results["postgres17_tls_pool"]["status"], "BLOCKED")
         self.assertEqual(results["linux_bwrap_namespace_mount"]["status"], "BLOCKED")
         self.assertEqual(results["tauri_native_window"]["status"], "NOT_EXECUTED")
         self.assertEqual(results["remote_mcp_lifecycle"]["status"], "NOT_EXECUTED")
-
-    def test_pg_credentials_never_appear_in_command_or_result(self):
-        results = MODULE.check_environment(self.runner, {"MODLATTICE_PREFLIGHT_PG_DSN": "secret-dsn"}, "Darwin")
-        self.assertNotIn("secret-dsn", str(results))
-        self.assertIn("postgres17_tls_pool", [item["name"] for item in results])
 
     def test_missing_bwrap_on_linux_is_blocked(self):
         with patch.object(MODULE.shutil, "which", return_value=None):

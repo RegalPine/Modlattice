@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KERNEL = "modlattice-kernel"
 DOMAIN = ["modlattice-kernel", "modlattice-model", "modlattice-schema", "modlattice-requirement", "modlattice-prototype", "modlattice-generation", "modlattice-workspace", "modlattice-security", "modlattice-traceability"]
 CORE = DOMAIN + ["modlattice-repository", "modlattice-capability", "modlattice-application"]
-STORAGE = {"modlattice-storage-sqlite", "modlattice-storage-postgres"}
+STORAGE = {"modlattice-storage-sqlite"}
 ADAPTERS = {"modlattice-adapter-common", "modlattice-cli", "modlattice-rest", "modlattice-mcp"}
 HOSTS = {"modlattice-local", "modlattice-server", "modlattice-desktop"}
 INFRA = STORAGE | ADAPTERS | HOSTS | {"modlattice-runtime"}
@@ -164,8 +164,9 @@ def validate(meta: dict) -> list[str]:
             problems.append(f"{crate}: schemars 只能位于 MCP 边缘")
         if "tokio" in dependencies and crate not in {"modlattice-mcp", "modlattice-rest"} | HOSTS:
             problems.append(f"{crate}: 直接 Tokio 依赖只能位于协议边缘或宿主")
-        if dependencies & {"postgres", "r2d2_postgres", "postgres-native-tls"} and crate != "modlattice-storage-postgres":
-            problems.append(f"{crate}: PostgreSQL 驱动只能位于 PG adapter")
+        if dependencies & {"postgres", "r2d2_postgres", "postgres-native-tls"}:
+            # 存储层已收敛为 SQLite-only：同步 PostgreSQL 驱动不得在任何 crate 出现。
+            problems.append(f"{crate}: 存储层 SQLite-only，禁止 PostgreSQL 驱动")
     return problems
 
 

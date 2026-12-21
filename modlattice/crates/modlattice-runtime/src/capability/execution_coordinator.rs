@@ -95,8 +95,8 @@ impl ExecutionJournal for SqliteExecutionJournal {
             trace_context: (!draft.trace_context.is_empty()).then(|| draft.trace_context.clone()),
             // 执行类型与父链来自受理期 draft（由能力定义派生／可信装配层显式设置），
             // 不再在本层硬编码为 Generation/None（完整 P0 收口 B03）。
-            // 注：`draft.tenant_id` 不在 SQLite（Local Edition）落库——本地单租户无隔离面，
-            // 租户列与 RLS 属 Server Edition（B10 同步 PostgreSQL）；此处 SQLite 路径恒为 None。
+            // 注：`draft.tenant_id` 不在 SQLite 落库——存储层已收敛为 SQLite-only（Local／Server 共用
+            // SQLite `RepositorySet`），不再有数据库层按租户 RLS 强制隔离；此处 SQLite 路径恒为 None。
             execution_type: draft.execution_type,
             parent_execution_id: draft.parent_execution_id,
             handler_id: None,

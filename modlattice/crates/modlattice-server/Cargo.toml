@@ -13,8 +13,8 @@ path = "src/main.rs"
 
 [dependencies]
 modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-repository = { path = "../modlattice-repository" }
 modlattice-runtime = { path = "../modlattice-runtime" }
-modlattice-storage-postgres = { path = "../modlattice-storage-postgres" }
 modlattice-capability = { path = "../modlattice-capability" }
 modlattice-application = { path = "../modlattice-application" }
 modlattice-adapter-common = { path = "../modlattice-adapter-common" }
