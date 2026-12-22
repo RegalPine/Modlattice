@@ -92,6 +92,17 @@ pub struct LedgerOutcome {
     pub evidence_types: Vec<String>,
 }
 
+/// GT 逐条事件入平台链的登记结果（阶段 8 C6：GT verdict 入 `execution_evidence`）。
+#[derive(Debug, Clone, Serialize)]
+pub struct GtLedgerOutcome {
+    /// GT 台账专用平台执行身份（合法 UUID，FK 目标行）。
+    pub execution_id: String,
+    /// 登记的 GT 条数（与传入 verdicts 数一致）。
+    pub registered: usize,
+    /// 已登记的 GT 编号（升序）。
+    pub gt_ids: Vec<String>,
+}
+
 /// Phase 8 E2E 编排器。
 pub struct GoldenProjectE2E {
     data_dir: PathBuf,
@@ -577,6 +588,100 @@ impl GoldenProjectE2E {
             golden_execution_ref: self.run.execution_id.clone(),
             registered: registered.len(),
             evidence_types: registered,
+        })
+    }
+
+    /// 把逐条 GT 判定事件登记进平台 `execution_evidence` 表（阶段 8 C6：GT 事件入平台链）。
+    ///
+    /// 与 [`Self::persist_evidence_ledger`] 同理：先建一条真实 `ExecutionRecord`
+    /// （`ExecutionType::ModelValidation`）作 FK 目标，再把每条 [`GtVerdict`] 的 canonical
+    /// 载荷（[`gt_report::verdict_payload`]）按 `ContentDigest::of_canonical` 求摘要 register，
+    /// `evidence_type` 取 `GOLDEN_TEST::<gt>` 使「逐条事件」可按编号回读。返回登记结果供集成测试
+    /// 另开 store 回读与 `verify` 往返。
+    ///
+    /// **口径**：本方法只把「已发成、已由 [`gt_report::adjudicate`] 定论的判定」落平台链；
+    /// GT 观测本身来自生成工程真跑（属 C2 环境门控），未真跑时上层传入的 verdicts 为
+    /// NOT_EXECUTED，不伪装成 PASSED。
+    pub fn persist_gt_verdicts(
+        &self,
+        gt_run_ref: &str,
+        verdicts: &[gt_report::GtVerdict],
+    ) -> Result<GtLedgerOutcome, Box<dyn std::error::Error>> {
+        let host = self.host.as_ref().ok_or_else(|| {
+            std::io::Error::other(format!(
+                "核心宿主未装配，无法登记 GT 平台链：{}",
+                self.bootstrap_error.as_deref().unwrap_or("未知原因")
+            ))
+        })?;
+        let runtime = host.runtime();
+        let uuid_text = gt_run_ref.strip_prefix("EXEC-").unwrap_or(gt_run_ref);
+        let execution_id = if let Ok(parsed) = ExecutionId::parse(uuid_text) {
+            parsed
+        } else {
+            // 调用方未提供合法 UUID（如生成工程自带非 UUID 身份），另钉一个平台执行身份，
+            // 并把原始引用留在 subject，不伪造。
+            ExecutionId::new(EntityId::now_v7())
+        };
+        let now = Timestamp::now_utc();
+        let record = ExecutionRecord {
+            execution_id,
+            capability_id: "golden.test.gt".to_string(),
+            capability_version: "1.0.0".to_string(),
+            actor_id: host.actor(),
+            actor_type: ActorType::User,
+            workspace_id: host.workspace(),
+            project_id: None,
+            tenant_id: None,
+            correlation_id: CorrelationId::new(EntityId::now_v7()),
+            started_at: now,
+            completed_at: Some(now),
+            status: ExecutionStatus::Succeeded,
+            error_code: None,
+            input_digest: None,
+            output_digest: None,
+            idempotency_key: None,
+            trace_context: None,
+            execution_type: ExecutionType::ModelValidation,
+            parent_execution_id: None,
+            handler_id: None,
+        };
+        if let Err(error) = ExecutionRepository::insert(runtime.executions().as_ref(), &record)
+            && !matches!(error, RepositoryError::AlreadyExists { .. })
+        {
+            return Err(std::io::Error::other(format!("登记 GT 执行行失败：{error}")).into());
+        }
+
+        let mut gt_ids: Vec<String> = Vec::new();
+        for verdict in verdicts {
+            let payload = gt_report::verdict_payload(verdict);
+            let canonical = serde_json::to_string(&payload)
+                .map_err(|error| std::io::Error::other(format!("GT 载荷不可序列化：{error}")))?;
+            let platform = PlatformEvidenceRecord {
+                evidence_id: format!("GT-EV-{}", verdict.gt),
+                evidence_type: format!("GOLDEN_TEST::{}", verdict.gt),
+                execution_id,
+                subject_id: verdict.test.clone(),
+                subject_revision_id: None,
+                artifact_reference: format!("gt-report/{}.json", verdict.gt),
+                content_digest: ContentDigest::of_canonical(&canonical),
+                created_at: now,
+                created_by: host.actor(),
+            };
+            EvidenceRepository::register(runtime.evidences().as_ref(), &platform).map_err(
+                |error| {
+                    std::io::Error::other(format!(
+                        "登记 GT 证据 {} 失败：{error}",
+                        verdict.gt
+                    ))
+                },
+            )?;
+            gt_ids.push(verdict.gt.clone());
+        }
+        gt_ids.sort();
+        Ok(GtLedgerOutcome {
+            execution_id: execution_id.to_text(),
+            registered: gt_ids.len(),
+            gt_ids,
         })
     }
 }

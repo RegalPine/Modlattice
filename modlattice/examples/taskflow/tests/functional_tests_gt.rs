@@ -25,6 +25,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use modlattice_kernel::ExecutionId;
+use modlattice_repository::EvidenceRepository;
+use modlattice_storage_sqlite::SqliteStore;
 use taskflow::e2e::gt_report::{
     self, GtStatus, GtVerdict, UI_REPORT_ENV, adjudicate, adjudicate_ui, combine, gt_matrix,
     parse_report, parse_ui_report, render_combined_table, summary,
@@ -267,6 +270,9 @@ fn gt_real_run_passes_every_case_against_the_generated_project() {
         render_table_plain(&verdicts)
     );
     assert_eq!(summary(&verdicts)["passed"], serde_json::json!(13));
+    // 逐条 GT 判定事件入平台 execution_evidence 表并只读回读（阶段 8 C6）：真跑的 verdicts
+    // 不止落盘，还必须按执行身份落进平台链——回读条数 == 判定条数，缺一条即名不副实。
+    register_gt_verdicts_in_platform("EXEC-GT-REAL", &verdicts);
 }
 
 /// 真跑浏览器端到端，按 UI 矩阵判定「UI 可回读」是否成立。
@@ -452,4 +458,34 @@ fn persist_evidence(name: &str, value: &serde_json::Value) {
     let path = Path::new(&dir).join(format!("gt-verdict-{name}.json"));
     std::fs::write(&path, serde_json::to_string_pretty(value).unwrap()).unwrap();
     eprintln!("GT 判定已落盘: {}", path.display());
+}
+
+/// 把真跑得出的逐条 GT 判定登记进平台 `execution_evidence` 表，并另开 store 只读回读。
+///
+/// 阶段 8 C6：真跑的 verdicts 必须真的进平台链，而不只停在磁盘。独立临时宿主建
+/// `ExecutionRecord`（FK 目标）后逐条 register，再用 `SqliteStore::open` 另开实例断言回读
+/// 条数 == 判定条数（只认磁盘 repo.db 的真实副作用，不以登记返回值作数）。
+fn register_gt_verdicts_in_platform(run_ref: &str, verdicts: &[GtVerdict]) {
+    let host_dir = tempfile::tempdir().unwrap();
+    let outcome = {
+        let e2e = GoldenProjectE2E::new(host_dir.path());
+        e2e.persist_gt_verdicts(run_ref, verdicts)
+            .expect("宿主已装配，GT 平台链登记不应失败")
+    };
+    let store = SqliteStore::open(host_dir.path()).expect("应能重开同一 SQLite 实例");
+    let execution_id =
+        ExecutionId::parse(&outcome.execution_id).expect("台账应返回合法 UUID 执行身份");
+    assert!(
+        modlattice_repository::ExecutionRepository::get(&store, execution_id)
+            .expect("执行行读取不应报错")
+            .is_some(),
+        "GT 台账执行行必须已落 executions 表（FK 目标为真）"
+    );
+    let rows = EvidenceRepository::list_for_execution(&store, execution_id)
+        .expect("按执行身份回读不应报错");
+    assert_eq!(
+        rows.len(),
+        verdicts.len(),
+        "平台回读 GT 事件条数应与真跑判定条数一致"
+    );
 }

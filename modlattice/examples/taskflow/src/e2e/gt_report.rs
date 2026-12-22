@@ -154,6 +154,20 @@ pub struct GtVerdict {
     pub recorded_test: Option<String>,
 }
 
+/// GT 判定的平台侧**载荷权威**：把一条判定归一为可哈希、可回读的 JSON 事实。
+///
+/// 供 `execution_evidence` 登记时求摘要与事后 `verify` 回读共用同一口径（阶段 8 C6）：
+/// 落库摘要来自这份 canonical 载荷，回读时重建同结构再比对，篡改任一字段即摘要不符。
+#[must_use]
+pub fn verdict_payload(verdict: &GtVerdict) -> Value {
+    json!({
+        "gt": verdict.gt,
+        "test": verdict.test,
+        "status": verdict.status.as_str(),
+        "recorded_test": verdict.recorded_test,
+    })
+}
+
 /// 一条 GT 期望：键 = 观测键，值 = 规范要求的观测值。
 #[derive(Debug, Clone, PartialEq)]
 pub struct GtExpectation {
