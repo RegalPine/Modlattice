@@ -69,6 +69,27 @@
 - R（越权放行 G3）：把「记录入口已修」误读成「总验收已过／G3 已开」——由第 5 条口径与主计划轨道约束承接；MODEL 轨道不得据此宣布 G3。
 - R（规范冲突）：降级路径与 ARCH-015 §4.4 尾句冲突——本 ADR 明确不采降级，冲突面消解。
 
+## 实施跟进（2026-12-23）
+
+实施时发现同类缺口一处（不属上述四个 external job，但属同一「记录了却无人消费」形状）：
+
+- **现象**：`modlattice/scripts/check.sh` 把 desktop Tauri feature 的单测记在 `desktop-feature-test` 键上，
+  而 `acceptance-manifest.json` 无对应 job；`evaluate_jobs` 只按 job→step 映射取值，该结果因此完全不进
+  总验收（`desktop-feature` 的 note 却已写着「编译/lint/单测」——声明覆盖面大于实际记录）。
+- **采「并记录」而非「新增 job」**：clippy 与单测合并为**一条** `desktop-feature` 记录，任一步退出码非 0
+  即记 FAILED 并中断门禁。理由：新增 job 会使同一 tracked steps 快照在新旧 manifest 下复算得不同计数
+  （历史 42/6/8 的台账声明不再可复现），而合并保持 job 集合与计数不变——符合本 ADR 第 4 条「不触碰
+  `acceptance-manifest.json` 的 job 集合」。
+- **收紧而非放宽**：`PASSED` 的含义由「feature 编译/lint 已执行」变为「feature 编译/lint ＋单测均退出码 0」；
+  未新增也未删减任何必需项。
+- **防复发守卫**：`modlattice/scripts/tests/test_gate_step_keys.py` 把「每个记录键都要被 manifest 消费」
+  固化为机器约束，并在 fixture 上自证该守卫能报红（含历史上那个孤儿键）。
+- **实测**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → `CHECK_SH_EXIT=0`；steps 由 18 行降为
+  17 行（16 PASSED + 1 BLOCKED，无 FAILED、无孤儿键）；`cargo test --workspace` 仍 2400 passed；快照
+  `modlattice/docs/implementation/acceptance/steps-macos-arm64-20261222T201841Z-e93d1dd.tsv` 独立复算得同一
+  `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`；运行身份 `EXEC-e93d1dd-80619-201325`。
+- **可逆性**：仍可逆——撤除即把单测拆回独立步骤，但会重新引入一个不被消费的键（守卫用例会据此报红）。
+
 ## Validation Evidence
 
 本 ADR 为门禁治理决策记录，PROPOSED 待实施证据齐备后由决策负责人推进；建档时机器校验如下：

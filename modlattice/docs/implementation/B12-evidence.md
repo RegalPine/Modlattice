@@ -1393,6 +1393,28 @@ ACC_EXIT=2
   凭空补一个就是绕过待裁决的写侧特性。该前置已在脚本注释与用例注释里写明，不留「像是 UI 造出来的」误读。
 - 本项**未新增 check.sh 门禁步**（与既有 C8 口径一致，避免污染总验收语义）。
 
+## 追加（2026-12-23，主计划阶段 1 附带修正）：门禁孤儿记录键 `desktop-feature-test` 并入判定
+
+> 本批逐条对表阶段 1 时发现：计划字面列的「附带修正：`desktop-feature-test` key 不在 manifest 内」尚未落地。
+> 属同一「跑了但不算数」形状——`evaluate_jobs` 只按 job→step 映射取值，没有 job 消费的键不会进总验收。
+
+- **变更**：`scripts/check.sh` 把 Tauri feature 的 clippy 与单测合并为**一条** `desktop-feature` 记录（任一步
+  退出码非 0 即记 FAILED 并中断）。采「并记录」而不是「新增 job」，是为了不让同一 tracked 快照在新旧
+  manifest 下复算出不同计数（那会作废已登记的 42/6/8 台账声明）。未动 `acceptance-manifest.json` 的 job
+  集合，也未改任何判定语义（MLT-ADR-031 第 4 条），详见该 ADR「实施跟进」节。
+- **防复发守卫**：新增 `scripts/tests/test_gate_step_keys.py`（5 例）把「每个记录键都要被 manifest 消费」
+  固化为断言，并用 fixture 自证该守卫能报红（含 `desktop-feature-test` 本身）与识别 `PASSED) record …`
+  这类同行分支写法。整套 fixtures 由 118 → **123 例全过**。
+- **门禁复跑（真实退出码）**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → **`CHECK_SH_EXIT=0`**；
+  steps 由 18 行降为 **17 行 = 16 PASSED + 1 BLOCKED**（仅 `fv-bench`）**无 FAILED、无孤儿键**；
+  `cargo test --workspace` 仍 **2400 passed / 0 failed**；运行身份 `EXEC-e93d1dd-80619-201325`；快照入 tracked
+  `docs/implementation/acceptance/steps-macos-arm64-20261222T201841Z-e93d1dd.tsv`，独立复算得同一
+  `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`——**计数不变**是本项未改判的直接证据。
+  （该轮跑在 HEAD `e93d1dd` ＋本批未提交改动的工作树上，绑定关系由台账里的 `worktree_digest` 承载。）
+- **顺手一项仓库卫生**：`modlattice/scripts/__pycache__/*.pyc` 等 9 个字节码文件历史上误入版本库，导致任何
+  一次本地跑测试都会把工作树弄脏（「干净」不再可判）。本轮解除追踪并在根 `.gitignore` 补 `__pycache__/`
+  与 `*.pyc` 规则；不删任何源文件、不影响任何门禁判定。
+
 
 
 
