@@ -106,6 +106,45 @@
   `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`；运行身份 `EXEC-e93d1dd-80619-201325`。
 - **可逆性**：仍可逆——撤除即把单测拆回独立步骤，但会重新引入一个不被消费的键（守卫用例会据此报红）。
 
+### 追加（同日第二轮）：记录器有实现但无触发入口——「能算但没人触发」
+
+上一节关掉的是「记录了却无人消费」；本轮实测发现同一门禁里还留着一个**反向形状**的缺口：
+
+- **残余缺口**：`MODLATTICE_GATE_REMOTE_CI`／`MODLATTICE_GATE_TAURI_WINDOW` 两个开关在全仓只出现于
+  `modlattice/scripts/check.sh` 与其自测 `test_gate_recorders.py`，`.github/workflows/ci.yml` **从不设置**它们。
+  于是即使真 runner 具备条件（Actions 自带 `GITHUB_ACTIONS=true`、macOS job 有图形会话），那两条记录仍是
+  `NOT_RECORDED`→BLOCKED：本 ADR「让总验收在数学上可达」的目标实际未被解除，只是把判定器修好了而没人按下开关。
+- **修法（入口 + 可审计的触发面）**：`ci.yml` 增设**开关消费矩阵**注释块，把 9 个 `MODLATTICE_(GATE|REQUIRE)_*`
+  开关逐条登记为 `job: <名>`／`no-runner:`／`internal:`（6/2/1），并给 `check` job 设 `MODLATTICE_GATE_REMOTE_CI: "1"`、
+  给 `desktop-native` job 增设 `MODLATTICE_GATE_TAURI_WINDOW: "1"`。两个 `no-runner` 项是**故意不设入口**：
+  `MODLATTICE_REQUIRE_P0_ENV` 在本机必然 BLOCKED（缺 node22／bwrap／真窗口，且缺 tauri CLI 还会记 FAILED
+  把核心门禁压红），`MODLATTICE_GATE_FV_BENCH` 因基准三轮实测不可复现（见 `B12-evidence.md`）——理由写在矩阵里，
+  由测试断言「非 job 类开关不得出现在任何 job env 且理由文本 ≥20 字符」。
+- **防复发守卫**：`modlattice/scripts/tests/test_ci_workflow_switches.py`（10 例）解析 `ci.yml` 原文与 YAML 结构，
+  断言脚本消费集与矩阵登记集**双向相等**（漏登记与拼写漂移都报红）、`job:` 声明的 job 等于实际设该 env 的 job、
+  以及每个跑 `check.sh` 的 job 都必须带 `python3 scripts/steps-snapshot.py` 步骤且 artifact 收
+  `modlattice/docs/implementation/acceptance/`。
+- **阶段 3「聚合」工具落地**：新增 `modlattice/scripts/steps-snapshot.py`（命名即身份
+  `steps-<host>-<UTC stamp>-<commit>.tsv`；commit 在 `RUN-LEDGER.md` 无行、steps 为空或同键互斥状态均拒绝入档；
+  同名异内容无 `--force` 拒绝覆盖；自动维护 `modlattice/docs/implementation/acceptance/INDEX.md` 同一文件只占一行）
+  与 `modlattice/scripts/steps-merge.py`（针对 `acceptance-manifest.py::parse_steps` 同键**静默取末条**的陷阱：
+  合并产物每 key 单条且 detail 带 `host=/commit=`，同键异状态判为冲突→退出 2 且**不落盘**，`--resolve` 必须配
+  `--note` 且裁决状态属于候选集，execution_id 查不到写 `exec=?` 而不编造）。两脚本对命名的理解由
+  `test_steps_merge.py::test_names_emitted_by_snapshot_script_are_parseable` 交叉锁死（该用例首轮即抓到
+  `host_id()` 产 `linux-x86_64` 而被合并器判非法的漂移）。
+- **实测**：`Ran 169 tests / OK`（基线 131，本轮 +10 开关守卫 +16 快照 +12 合并）；
+  `MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → **`CHECK_SH_EXIT=0`**，17 行 = 16 PASSED +
+  `fv-bench` BLOCKED、无 FAILED，`cargo test --workspace` 2400 passed，运行身份 `EXEC-a83dbc6-49849-230632`；
+  本轮快照 `modlattice/docs/implementation/acceptance/steps-macos-arm64-20261222T230927Z-a83dbc6.tsv` 是
+  **由 `steps-snapshot.py` 自己产出**（身份反查与命名校验现场执行），`acceptance-manifest.py --steps <绝对路径>`
+  独立复算仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`ACC_EXIT=2`、`OPEN_LEGACY` 0 次。
+- **边界（不把静态可达冒充远端实测）**：本批**没有任何一份证据来自 GitHub Actions**——仓库无 remote、未推送，
+  `yaml.safe_load` 解析通过只证明 workflow 文件语义合法，不证明那些 job 真跑绿。因此 `remote-ci`／
+  `tauri-native-window`／`linux-sandbox`／`node22-browser-baseline` 四项**仍为 BLOCKED**，本 ADR 的分级闭合口径不变；
+  本轮改的是「等外部 runner 就位时无需再改门禁」，而非「外部条件已满足」。
+- **可逆性**：两个新 env 均可逐行删除，删后对应记录回到 `NOT_RECORDED`（守卫用例会因消费矩阵仍登记该开关而报红，
+  提醒同步改矩阵）；两个新脚本不在 `check.sh` 主链上，仅由 CI 步骤与自测调用，撤除不影响现有门禁退出码。
+
 ## Validation Evidence
 
 本 ADR 为门禁治理决策记录，PROPOSED 待实施证据齐备后由决策负责人推进；建档时机器校验如下：

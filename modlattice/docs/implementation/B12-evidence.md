@@ -1477,6 +1477,81 @@ ACC_EXIT=2
   已将其列为剩余实施项）＋需真正图形会话跑起来。两项本批均未实现，故本行仍记 BLOCKED；更正只为了
   不把「缺工具」当成阻塞理由误报。
 
+## 追加（2026-12-23，主计划阶段 1 残余＋阶段 3「聚合」）：记录器有实现但无触发入口，以及 steps 快照／合并工具落地
+
+定位手段只有一条 grep：`grep -rn "MODLATTICE_GATE_REMOTE_CI\|MODLATTICE_GATE_TAURI_WINDOW"` 全仓——结果只命中
+`scripts/check.sh` 与 `scripts/tests/test_gate_recorders.py`，`.github/workflows/ci.yml` 一次都没出现。
+
+### 这一轮补的是上一节的反向形状
+
+- 阶段 1 那批关掉的是「记录了却无人消费」（`desktop-feature-test` 孤儿键）；本批实测发现同一个门禁里还留着
+  「**有人消费但无人触发**」：`remote-ci`／`tauri-native-window` 两个记录器**在 `check.sh` 里实现完了，但
+  workflow 从不设对应开关**——即使真 runner 具备条件（Actions 自带 `GITHUB_ACTIONS=true`、macOS job 有图形会话），
+  这两条记录仍永远 `NOT_RECORDED`→BLOCKED。换句说：MLT-ADR-031 宣称的「总验收数学不可达已解除」当时**并未真正
+  解除**，只是把判定器修好了而没人按下开关。
+- 同样在本机可闭范围内排查过的其余缺口：仓内**没有任何 steps 快照／聚合工具**（`ls scripts/` 无 `steps-*`），
+  tracked 的 9 份快照也没有「runner·commit·exec」对表文档；而 `acceptance-manifest.py::parse_steps`（`:102-111`）
+  对同键**静默取末条**——直接 `cat` 多份 steps 会让一台的 FAILED 被另一台的 PASSED 悄悄盖掉。这两件都是
+  阶段 3「聚合」的前置，不依赖外部资源，因此本批一并闭。
+
+### 变更
+
+- `.github/workflows/ci.yml`：新增**开关消费矩阵**注释块，把 9 个 `MODLATTICE_(GATE|REQUIRE)_*` 开关逐条登记为
+  `job: <名>`／`no-runner:`／`internal:`（6/2/1）；`check` job 加 `MODLATTICE_GATE_REMOTE_CI: "1"`，`desktop-native`
+  job 加 `MODLATTICE_GATE_TAURI_WINDOW: "1"`（与原有 `MODLATTICE_GATE_DESKTOP` 共存）；四个跑 `check.sh` 的 job 各加
+  `python3 scripts/steps-snapshot.py`（`if: always()`）步骤，artifact 路径补 `modlattice/docs/implementation/acceptance/`；
+  两处 grep 键集扩充 `remote-ci|tauri-native-window`；`desktop-native` 的边界注释与「Declare what this job does NOT
+  prove」文案改为明写 `tauri-native-window` 在无图形会话时记 BLOCKED。
+- 新脚本 `modlattice/scripts/steps-snapshot.py`：命名即身份 `steps-<host>-<UTC stamp>-<commit>.tsv`；steps 缺失／
+  为空／同键互斥状态 → 退出 1；**commit 在 `RUN-LEDGER.md` 无行 → 退出 1**（不让身份不明的记录入档）；同名异内容
+  无 `--force` 拒绝覆盖；自动维 `docs/implementation/acceptance/INDEX.md`（同文件只替换自己那一行）。
+- 新脚本 `modlattice/scripts/steps-merge.py`：只收符合上述命名的快照（命名不合法→退出 1）；合并产物**每 key 单条**
+  且 detail 带 `host=/commit=` 溯源；同键异状态判为冲突 → 退出 2 且**不落盘**，冲突报告留双方原文；已裁决行必须
+  `--resolve KEY=STATUS` 配 `--note KEY=依据`，且裁决状态属于候选集；execution_id 查不到写 `exec=?` 而不编造。
+- 新文档 `modlattice/docs/implementation/acceptance/INDEX.md`：10 份快照（9 份历史 ＋ 本轮）的 runner／commit／
+  execution_id 台账（两份早于命名约定的快照人工补登并写明命名缺陷），并明写「没有任何一份快照来自远端 CI」；
+  `test_steps_snapshot.py::TrackedRepoTest` 断言该表与目录里的文件**一一对应**（不只 fixture 自证）。
+- 三个测试模块共 38 例：`test_ci_workflow_switches.py`（10）／`test_steps_snapshot.py`（16）／`test_steps_merge.py`（12）。
+  开关守卫断言脚本消费集与矩阵登记集**双向相等**、`job:` 声明等于实际 env、跑门禁的 job 必须有快照步骤且
+  artifact 含 tracked 目录；命名交叉用例把「两脚本对 `steps-<host>-…` 的理解一致」锁住（该用例首轮即抓到
+  `host_id()` 产 `linux-x86_64` 而被合并器判非法的真实缺陷，故 `NAME_RE` 的 host 字符类补下划线）。
+
+### 真跑证据（只认退出码与产物，不拿解析当执行）
+
+1. **定稿门禁**（本批代码／配置／守卫均已在工作树内；两份文档新节按该轮结果回写）：
+   `MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
+   **`CHECK_SH_EXIT=0`**；`target/gate/steps.tsv` 终态 17 行 = **16 PASSED + 1 BLOCKED**（`fv-bench`）、无 FAILED，
+   含末行 `taskflow-real-run	PASSED`；运行台账 `EXEC-a83dbc6-49849-230632`（退出码 0／2400 passed／0 failed）；
+   门禁内 `scripts/tests 自测` 那一步的日志即为 **`Ran 169 tests / OK`**（基线 131 → 本轮 +38），即新守卫用例
+   确实跑在真门禁里而非旁路日志。
+2. **快照 dogfood**：本轮快照 `docs/implementation/acceptance/steps-macos-arm64-20261222T230927Z-a83dbc6.tsv`
+   由 `steps-snapshot.py` 自己产出（`SNAP_EXIT=0`，现场做台账反查与命名校验），回显
+   `runner=macos-arm64 commit=a83dbc6 execution_id=EXEC-a83dbc6-49849-230632 计数={'PASSED': 16, 'BLOCKED': 1}`；
+   再用 `acceptance-manifest.py --steps <绝对路径>` **独立复算**得 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、
+   **`ACC_EXIT=2`**、`OPEN_LEGACY` 0 次——计数与历轮一致，说明本批未新增也未删减必需项。
+3. **合并正例**（三份 tracked 快照）：`steps-merge.py --input …ce112a7.tsv --input …f210c04.tsv --input …a83dbc6.tsv`
+   → `MERGE_EXIT=0`，`# inputs=3 份快照 / keys=17`，每 key 单条且 detail 同时带三个 `commit=` 溯源头。
+4. **冲突负控**（真实两状态）：macos 真实快照的 `fv-bench BLOCKED` 上合成一份 Linux 快照的 `fv-bench PASSED` →
+   **`CONFLICT_EXIT=2`** 且经 `[ -f 输出文件 ]` 实测**未落盘**；冲突报告逐行保留双方原文（status／host／commit／
+   文件名／detail）并给出处置提示「不得手改快照其中一份来对齐」。
+5. **裁决正例**：加 `--resolve fv-bench=BLOCKED --note fv-bench="…"` → `RESOLVE_EXIT=0`，得 18 个 key，裁决行原文
+   `fv-bench	BLOCKED	裁决：…｜候选：BLOCKED@macos-arm64/a83dbc6；PASSED@linux-x86_64/abcdfff`；再喂回
+   `acceptance-manifest.py --steps /tmp/mtest/merged.tsv` → **`ACC_EXIT=2` 且合计仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`**，
+   BLOCKED 明细行直接带着裁决依据——即「凭空造一台 runner 的 PASSED」翻不动判定，必须留人工裁决痕迹。
+
+### 边界（本批不把任何 external job 翻绿）
+
+- **没有一份证据来自 GitHub Actions**：仓库无 remote、未推送，本批 workflow 变更**从未在真 runner 上执行过**；
+  `yaml.safe_load` 解析通过只证明文件语义合法，不证明那些 job 跑绿。因此 `remote-ci`／`tauri-native-window`／
+  `linux-sandbox`／`node22-browser-baseline` 四项**仍 BLOCKED**，总验收仍 `ACC_EXIT=2`。
+- `p0-environment` 在本机必 BLOCKED（`environment-check.py` 硬要求 node22／linux bwrap／tauri 真窗口，本机
+  Node 24 且非 Linux）；`fv-bench` 维持 BLOCKED（三轮实测不可复现，本批未开 `MODLATTICE_GATE_FV_BENCH`）。
+- 唯一「本机接近可达」的是 `tauri-native-window`：`~/.cargo/bin/cargo-tauri` 实测存在（`tauri-cli 2.12.3`）、
+  `crates/modlattice-desktop` 为真 Tauri 2 装配，但仍缺 `tests/native_window_smoke.rs` harness 且需真图形会话
+  跑起来（会在用户桌面弹出真实窗口）——**需用户许可，本批未擅自实施**，因此开关入口先接上而记录仍诚实 BLOCKED。
+- 未动 `acceptance-manifest.json` 的 job 集合、未降级任何 `required`、未删 job、未手改 steps；计数不变即本批
+  未改判定语义的旁证。
+
 
 
 
