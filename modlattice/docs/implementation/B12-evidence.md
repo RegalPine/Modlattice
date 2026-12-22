@@ -631,7 +631,7 @@ detail: "0001_init：table models already exists" })`：
 |---|---|---|---|
 | 1 E2E 按真实资产依赖运行、固定夹具、确定性不被随机 plan_id／时间戳破坏 | **已闭合** | `crates/modlattice-generation/src/template/mod.rs::deterministic_render`、`modlattice-runtime/tests/prototype_engineering_e2e.rs::engineering_plan_executes_deterministically_through_coordinator`、`modlattice-workspace/tests/project_baseline_freeze.rs::frozen_digest_is_deterministic_across_freeze_calls`；执行 ID 每次不同由 `e2e_golden_project.rs::e2e_execution_id_is_unique` 守住 | — |
 | 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论** |
-| 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4） | 见上面 A4 节（变异注入均真实报红） | 逐条 GT 事件仍未入平台侧链路（A4 残余） |
+| 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4＋C6） | 见上面 A4 节（变异注入均真实报红）；**C6 补 `GoldenProjectE2E::persist_gt_verdicts` 让逐条 GT 判定事件真的入 `execution_evidence` 表**（提交 `daa386d`，见下面「C6」节，回读用例 `golden_gt_ledger.rs` 2 例） | 判定→平台链登记管道已闭合；GT **观测**权威来自生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`，属 C2 环境门控），未真跑时上层传入 NOT_EXECUTED，不伪装 PASSED |
 | 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属 C4）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读归 C8 |
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc` 只跑默认 features：`modlattice-desktop --features desktop` 的 Tauri 树文档未入门禁（属边界，不是已验） |
@@ -980,6 +980,43 @@ ACC_EXIT=2
     （属 C4/C5）。
 - **C1 完成 ≠ G3 开闸**：本批只消对表实施项 4 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定；
   阶段 3–5 的外部环境／授权依赖不受本批影响。
+
+## 追加（2026-12-22，主计划阶段 8 · C6）：逐条 GT 判定事件入 `execution_evidence` 平台表
+
+> 承接 A4 诚实边界里登记的「逐条 GT 事件未入平台链」（本文件 §A4 与对表实施项 3 的
+> 旧未闭合列），作为对表实施项 3「已闭合」列的第二支柱（A4＋C6）。
+
+- **背景与真实副作用**：C6 之前，`examples/taskflow/src/e2e/gt_report.rs` 把生成工程跑出的
+  JSONL 解析成 `GtVerdict` 后就止步——平台 `execution_evidence` 表对逐条 GT 事件**零行**，
+  `functional_tests_gt.rs::persist_evidence` 也只 `fs::write`。本批把「GT 事件已入平台台账」
+  从磁盘事实升级为库表事实。
+- **落点**（提交 `daa386d`）：
+
+  | 文件 | 内容 |
+  |---|---|
+  | `examples/taskflow/src/e2e/gt_report.rs` | 新增 `verdict_payload(&GtVerdict)->Value`：把一条判定归一为可哈希 canonical 载荷（gt/test/status/recorded_test），登记摘要与事后 `verify` 共用同一口径 |
+  | `examples/taskflow/src/e2e/mod.rs` | 新增 `GoldenProjectE2E::persist_gt_verdicts(gt_run_ref, verdicts)`：先建真实 `ExecutionRecord`（`ExecutionType::ModelValidation`）作 FK 目标，再逐条 register `evidence_type=GOLDEN_TEST::<gt>`、`content_digest=of_canonical(payload)`；调用方非合法 UUID 时另钉平台执行身份并保留原引用，不伪造 |
+  | `examples/taskflow/tests/golden_gt_ledger.rs` | 新建 2 例（hermetic）：用 `gt_matrix()` 期望值数据驱动合成全 PASSED 报告→`adjudicate`→`persist`→另开 `SqliteStore` 回读条数==矩阵、`evidence_type` 集合匹配、逐条 `verify` 往返；负控——篡改 status 后 `verify` 必假 |
+  | `examples/taskflow/tests/functional_tests_gt.rs` | 真跑主用例在落盘外接入 `register_gt_verdicts_in_platform`：`MODLATTICE_TASKFLOW_REAL_BUILD=1` 时真跑产出的 verdicts 除磁盘取证外，必须逐条落平台链并只读回读条数==判定条数 |
+
+- **真跑取证**（macOS arm64，HEAD 基线 `fad4e86`）：
+
+  | 命令 | 结果 |
+  |---|---|
+  | `cargo test -p taskflow --test golden_gt_ledger` | **2 passed / 0 failed / EXIT=0** |
+  | `cargo test -p taskflow --test functional_tests_gt` | **8 passed / 0 failed**（真跑体未开 env 时早退，无回归） |
+  | `cargo test -p taskflow --test golden_evidence_ledger --test e2e_golden_project` | **2 + 9 passed**（C1 基线无回归） |
+  | `cargo clippy -p taskflow --tests --bins` | 干净（`if let Some(..).ok()` 改 `if let Ok(..)`） |
+  | `python3 ../poc/scripts/xref-check.py` | **XREF_EXIT=0** |
+
+- **口径与边界（不夸大）**：
+  - **登记管道真、观测源环境门控**：本批以 hermetic 用例证明「判定→平台链登记→回读保真」这段
+    管道为真；但 GT **观测**的权威来源是生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`），属 C2 环境
+    门控。未真跑时上层传入的 verdicts 为 NOT_EXECUTED，C6 不把它伪装成 PASSED。
+  - **C6 完成 ≠ GT 真跑通过**：真跑退出码 0 且逐条 GT 落库的现场结论需 C2 环境开关，本批不代位。
+  - **`artifact_reference` 非 CAS**：GT 证据现为 `gt-report/<gt>.json` 受控相对引用，未入 ADR-004
+    内容寻址存储（属 C4/C5）。
+- **C6 完成 ≠ G3 开闸**：本批只消对表实施项 3 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定。
 
 
 
