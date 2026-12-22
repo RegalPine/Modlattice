@@ -634,9 +634,9 @@ detail: "0001_init：table models already exists" })`：
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4＋C6） | 见上面 A4 节（变异注入均真实报红）；**C6 补 `GoldenProjectE2E::persist_gt_verdicts` 让逐条 GT 判定事件真的入 `execution_evidence` 表**（提交 `daa386d`，见下面「C6」节，回读用例 `golden_gt_ledger.rs` 2 例） | 判定→平台链登记管道已闭合；GT **观测**权威来自生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`，属 C2 环境门控），未真跑时上层传入 NOT_EXECUTED，不伪装 PASSED |
 | 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属证据台账自身的残余；本批 C4 已把 **Prototype 包正文**入 `content/`，与证据表引用不同一物）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读机制已在 C8 用**真实租户会话**跑通（新执行行携 `tenant=local`→`GET /executions/:id/logs` 可见，见下「C8」节）；但 golden **遗留行** `tenant_id=None` 的 REST 可见性仍未翻绿（需补真实租户归属、触 C1 台账口径，另议，不随 C8 关闭） |
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节）；**T-1 里登记的「带标签的新工程仍跑对旧 GT」残余已于 2026-12-23 由 C7 闭合**（`regenerate_from_journal_with_model` ＋ `tag_incremental_model_drives_an_in_place_re_render_of_the_project`，重渲染工程 build/test/GT 真退码全 0，见下面「C7 渲染链模型化」节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
-| 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc` 只跑默认 features：`modlattice-desktop --features desktop` 的 Tauri 树文档未入门禁（属边界，不是已验） |
+| 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc --workspace` 只跑默认 features 的缺口**已于 2026-12-23 闭合**：`modlattice-desktop --features desktop` 的 rustdoc（`RUSTDOCFLAGS="-D warnings"`）已并入 `desktop-feature` 记录，现场见下面「阶段 1 附带修正」节；残余仅发生在 Tauri 系统依赖缺失的宿主，那时该步随 `desktop-feature` 一起记 BLOCKED，不伪称已验 |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
-| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（23 例）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 清单本身只能证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿：仍有 **18 份早期证据文档未绑定 `execution_id`／`commit_id`**（判 `OPEN_LEGACY`），需逐份补写或明确归档豁免 |
+| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（现 31 例）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 早期身份绑定欠账**已于 2026-12-23 核实为零**：本行原写的「18 份未绑定判 `OPEN_LEGACY`」是 T-3 当时的现场数。现 `acceptance-manifest.json` 的 34 项资产中标 `early` 的 18 份已全部收敛：**10 份按 `declared` ＋ `execution_ref=EXEC-b7a8ef8-70077-162722` 复补**（该编号在 `RUN-LEDGER.md` 可回读），**8 份按 `B12-T3b-EX-1`～`EX-8` 归档豁免**（豁免编号均已在 `docs/adr/RISK-LEDGER.md` 登记，自宣布的豁免不算豁免）；以最新快照复算得 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且**`OPEN_LEGACY` 出现 0 次**（现场见下面「阶段 1 附带修正」节）。本项只证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿；6 项 BLOCKED 全是环境／外部维度（属实施项 7），不因本行消列而变绿 |
 | 9 无 remote 时只声明本地门禁 | **已闭合（纪律）** | 本文件与 B11／M8／进度各节逐次写明「未推送、无 remote、不声称 GitHub Actions 运行过」 | — |
 
 对表结论（三处新登记）：
@@ -1398,7 +1398,7 @@ ACC_EXIT=2
 > 本批逐条对表阶段 1 时发现：计划字面列的「附带修正：`desktop-feature-test` key 不在 manifest 内」尚未落地。
 > 属同一「跑了但不算数」形状——`evaluate_jobs` 只按 job→step 映射取值，没有 job 消费的键不会进总验收。
 
-- **变更**：`scripts/check.sh` 把 Tauri feature 的 clippy 与单测合并为**一条** `desktop-feature` 记录（任一步
+- **变更**：`scripts/check.sh` 把 Tauri feature 的 clippy、单测与文档合并为**一条** `desktop-feature` 记录（任一步
   退出码非 0 即记 FAILED 并中断）。采「并记录」而不是「新增 job」，是为了不让同一 tracked 快照在新旧
   manifest 下复算出不同计数（那会作废已登记的 42/6/8 台账声明）。未动 `acceptance-manifest.json` 的 job
   集合，也未改任何判定语义（MLT-ADR-031 第 4 条），详见该 ADR「实施跟进」节。
@@ -1414,6 +1414,28 @@ ACC_EXIT=2
 - **顺手一项仓库卫生**：`modlattice/scripts/__pycache__/*.pyc` 等 9 个字节码文件历史上误入版本库，导致任何
   一次本地跑测试都会把工作树弄脏（「干净」不再可判）。本轮解除追踪并在根 `.gitignore` 补 `__pycache__/`
   与 `*.pyc` 规则；不删任何源文件、不影响任何门禁判定。
+
+### 同一条记录里顺带关掉的两列对表欠账（实施项 6 与 8）
+
+逐项对表本批前面「九项对表」那节时，发现两列「未闭合」已经陈旧：
+
+- **实施项 6（工程质量门禁）——`cargo doc` 不覆盖 Tauri 树**：5/9 的 `cargo doc --workspace --no-deps`
+  只走默认 features，`modlattice-desktop --features desktop` 下的断链与私有项链接从不被 rustdoc 检。已把
+  `env RUSTDOCFLAGS="-D warnings" cargo doc --locked -p modlattice-desktop --features desktop --no-deps` 并入
+  `desktop-feature` 链（同样不新增 key，守卫用例仍绿）。**先实测再进门禁**：单独跑该命令
+  → `DOC_EXIT=0`（Tauri 树文档本来就干净，无需修警告）；入链后的整轮门禁也回 `CHECK_SH_EXIT=0`。
+  缺 Tauri 系统依赖的宿主上该步随 `desktop-feature` 一起记 BLOCKED，不伪称已验。
+- **实施项 8（证据绑定）——「18 份早期文档未绑定」已不成立**：按当前清单复算，34 项资产里标 `early`
+  的 18 份已全部收敛（10 份 `declared` ＋ `execution_ref` 且编号在 `RUN-LEDGER.md` 可回读，8 份
+  `archived-exempt` 且豁免编号在 `RISK-LEDGER.md` 已登记），**`OPEN_LEGACY` 出现 0 次**。同时把本行
+  引用的自测例数由旧的 23 例订正为现值 **31 例**（`python3 -m unittest scripts.tests.test_acceptance_manifest`）。
+- 两列改写都只拆「已不成立的旧说法」，**不拿它当翻绿**：6 项 BLOCKED 全是环境／外部维度（属实施项 7），
+  总验收仍 `ACC_EXIT=2`／verdict BLOCKED。
+- **定稿后的整轮门禁复跑**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → **`CHECK_SH_EXIT=0`**；
+  steps **17 行 = 16 PASSED + 1 BLOCKED**、无 FAILED；`desktop-feature` 记录明细为「Tauri feature clippy
+  -D warnings、cargo test 与 rustdoc 均退出码 0」；`cargo test --workspace` **2400 passed / 0 failed**；运行身份
+  `EXEC-ce112a7-93591-202449`；快照入 tracked `docs/implementation/acceptance/steps-macos-arm64-20261222T203137Z-ce112a7.tsv`，
+  独立复算仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`。
 
 
 

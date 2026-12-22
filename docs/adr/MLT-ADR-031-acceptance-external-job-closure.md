@@ -82,6 +82,11 @@
   `acceptance-manifest.json` 的 job 集合」。
 - **收紧而非放宽**：`PASSED` 的含义由「feature 编译/lint 已执行」变为「feature 编译/lint ＋单测均退出码 0」；
   未新增也未删减任何必需项。
+- **同一条记录再收紧一次（对表 B12 实施项 6）**：`desktop-feature` 追加第三步文档检查
+  （`RUSTDOCFLAGS="-D warnings" cargo doc --locked -p modlattice-desktop --features desktop --no-deps`），补上
+  「`cargo doc --workspace` 只走默认 features，Tauri 树文档从不被 rustdoc 检」的残余缺口。此处只改
+  `acceptance-manifest.json` 里该 job 的 **note 文本**（描述性字段），job 集合、`required`、判定语义与总验收
+  计数均未变动；实测该树在 `-D warnings` 下干净（`DOC_EXIT=0`），故这一步是拦住未来退化而非放行存量。
 - **防复发守卫**：`modlattice/scripts/tests/test_gate_step_keys.py` 把「每个记录键都要被 manifest 消费」
   固化为机器约束，并在 fixture 上自证该守卫能报红（含历史上那个孤儿键）。
 - **实测**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → `CHECK_SH_EXIT=0`；steps 由 18 行降为
