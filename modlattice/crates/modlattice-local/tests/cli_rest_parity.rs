@@ -6,8 +6,9 @@
 //!   随后**直接 REST** `GET /executions/{id}` 回读到同一 `execution_id`／能力／关联链；
 //! - 再经 `modlattice execution inspect` 子进程回读同一事实（三协议同一入口，§5）；
 //! - `modlattice execution cancel` 子进程落「执行前取消」（§4），REST 回读为 `REJECTED`；
-//! - 未接线的业务端点（如 `model validate`）经真实宿主仍回 503 → CLI 非零退出（§300）；
-//!   已接线的读侧则如实回 404／400（B11 剩余 §1 接线后的口径变更，见下方用例）。
+//! - 已接线的读侧则如实回 404／400（B11 剩余 §1 接线后的口径变更，见下方用例）；
+//! - FVP4-01 后 `model validate` 已接真实 `model.verify.formal` 能力入口（三入口同源），
+//!   未提供义务时诚实回 `NOT_EXECUTED`，`valid` 只反映工程符合性（绝不等于 PROVED）。
 //!
 //! 服务器运行在**独立线程 + 专用 runtime** 上，测试主体用阻塞式 `reqwest` 与
 //! `std::process` 驱动，避免单线程 tokio 被阻塞导致服务停摆。
@@ -168,8 +169,8 @@ fn cli_and_rest_observe_the_same_execution() {
 }
 
 #[test]
-fn cli_business_command_against_unwired_service_is_not_success() {
-    let dir = temp_dir("unwired");
+fn cli_model_validate_is_wired_and_reports_honest_projection() {
+    let dir = temp_dir("validate-wired");
     let config = LocalAssemblyConfig {
         data_dir: dir.clone(),
         rest_listen_addr: Some("127.0.0.1".to_string()),
@@ -178,12 +179,37 @@ fn cli_business_command_against_unwired_service_is_not_success() {
     let instance = LocalInstance::assemble(&config).unwrap();
     let addr = spawn_server(&instance);
 
-    // `POST /models/{id}/validate` 仍无真实验证接线（验证要跑 Worker，属 B12-3/A4）
-    // → 宿主保持 fail-closed 回 503，CLI 非零且不打印成功负载。
+    // FVP4-01：`POST /models/{id}/validate` 已接真实 `model.verify.formal` 能力入口（与 CLI/MCP 同源）。
+    // CLI 以 `{}` 调用→未提供义务→能力诚实 NOT_EXECUTED→REST 200；不得再当未接线回 503。
     let (code, stdout, stderr) = run_cli(&addr, &["model", "validate", "m-1"]);
-    assert_eq!(code, Some(10), "未接线端点不得成功退出，stderr={stderr}");
-    assert!(stdout.is_null(), "失败时 stdout 应为空：{stdout}");
-    assert_eq!(stderr["error_code"], "RESOURCE_UNAVAILABLE");
+    assert_eq!(code, Some(0), "已接线端点应成功退出，stderr={stderr}");
+
+    // 形状不变：valid / diagnostics / execution_id 三字段俱在。
+    assert!(stdout.get("valid").is_some(), "须保留 valid 字段：{stdout}");
+    assert!(
+        stdout.get("diagnostics").is_some(),
+        "须保留 diagnostics：{stdout}"
+    );
+
+    // 红线（REV-008/D4）：valid 只反映工程符合性，绝不等于 PROVED；未执行必留 warning，不省略。
+    let diags = stdout["diagnostics"]
+        .as_array()
+        .expect("diagnostics 为数组");
+    assert!(
+        diags.iter().any(|d| d["severity"] == "warning"
+            && d["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("不作为通过依据")),
+        "未执行必须留一条 warning 说明，不得省略或伪通过：{stdout}"
+    );
+    // 未提供义务→不得把 PROVED 当作 valid 的来源（valid 与 PROVED 解耦）。
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d["message"].as_str().unwrap_or_default().contains("PROVED")),
+        "无义务时不应凭空出现 PROVED 结论：{stdout}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
