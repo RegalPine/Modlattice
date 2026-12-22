@@ -1096,13 +1096,13 @@ ACC_EXIT=2
 
 > 对表实施项 2/4 边界（REST 作用域回读、浏览器维度「属 C8」）与本节。**部分闭合**——
 > 四段中「模型」全链路真跑 + 「来源导入」新接 UI 真跑 + 「审批」读侧接线均已立证；仅「生成」因
-> 宿主无 `POST /projects`（造不出项目→无法驱动）保持阻塞（见边界）。
+> 后端写侧端点未接线（`generations` plan/run 恒 503 存根 + 无 `POST /projects`）保持阻塞（见边界）。
 
 - **工具链本机可闭（纠前判过保守）**：node v24.13.0、`apps/workbench/node_modules/.bin` 含
   playwright/vitest/vite/tsc、Chromium 已装（`chromium-1255`/`headless-1255`）。可复现编排脚本
   `scripts/c8-browser-e2e.sh`：临时数据目录起真实 `modlattice-local serve`（`MODLATTICE_CORS_ALLOWED_ORIGINS=http://127.0.0.1:5173`）
   → Playwright 打真实 HTTP → `sqlite3 "file:<data>/.modlattice/repo.db?mode=ro"` 只读回读。**不污染仓库**。
-- **四步链真实退出码全 0**（HEAD `8a6cda0`，重编 serve 二进制后现场）：
+- **四步链真实退出码全 0**（serve 二进制自 `8a6cda0` 后无 Rust 改动；HEAD `c41fee0` 复跑现场、全链绿）：
 
   | 步骤 | 命令 | 退出码 | 事实 |
   |---|---|---|---|
@@ -1130,9 +1130,12 @@ ACC_EXIT=2
   漏捕此失败，已改为断言 **未出现「能力执行未成功」**（真 SUCCEEDED）+ 发送前 **剔除空白 `sourceId`**
   交服务端生成（与 `requirementId` 留空生成同口径）。修后现场 `requirement.source.import|SUCCEEDED`。
 - **仍未闭合（诚实边界，不宣称 C8 全闭）**：
-  - **生成**：`Execution.tsx` 有 `planGeneration` 入口但需 `project_id`；宿主**无 `POST /projects`**（见
-    `ModelEditor.tsx` `ProjectCreateNotice`），空宿主无法造项目→计划必失败；`runGeneration` 前端未接。属后端
-    端点缺口（非前端可补），归阶段 4 与 A 系写侧收口一并裁决。
+  - **生成**：根因是**后端生成写侧端点本身即未接线的 503 存根**——`controllers/generations.rs:104-109`
+    `plan_generation` 与 `:112-117` `run_generation` 无条件 `Err(RestError::unavailable())`（非按状态判定，而是
+    硬编码占位）；且宿主**无 `POST /projects`**（见 `ModelEditor.tsx` `ProjectCreateNotice`），空宿主连项目都造不出。
+    故即便前端 `Execution.tsx` 已接 `planGeneration`/`runGeneration`，真实驱动链仍断在两个写侧存根上（读侧
+    `list/get/diff` 已接线，`state.assets()` 可用，但造不出 `generation` 记录可读）。属后端写侧端点缺口
+    （非前端可补，补即凭空实现未经裁决的写侧特性），与 C3 同一治理类，归阶段 4 与 A 系写侧收口一并裁决。
   - **golden REST 租户作用域回读**（C1 残余「归 C8」）：golden 执行行 `tenant_id=None`，`GET /executions/:id/logs`
     按 fail-closed 对无主行不可见——本批以**真实租户会话**跑通 workbench 主流程回读，但未把 golden 遗留行的
     REST 可见性一并翻绿（那需给 golden 执行补真实租户归属，触 C1 台账口径，另议）。故 C1 该残余不随本节关闭。
