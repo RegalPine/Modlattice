@@ -1046,7 +1046,8 @@ ACC_EXIT=2
 
 - **口径与边界（不夸大）**：
   - **总验收仍 BLOCKED**：taskflow-real-run 单 job 翻 PASSED 不等于 `acceptance-manifest` 总判 PASSED——
-    余 6 项 BLOCKED 属需 Linux 宿主／Node22／图形会话／git remote 的阶段 3 外部 job，非本机可闭。
+    余 6 项 BLOCKED 中 5 项属需 Linux 宿主／Node22／图形会话／git remote 的阶段 3 外部 job；
+    另 1 项 `fv-bench` 本机有开关且能真跑，但实测不可复现（见下面「`fv-bench` 本机开关实测」节），均不得记 PASSED。
   - **单宿主单次运行**：本快照仅证明 macOS arm64 本机的 taskflow-real-run 真实通过，不声称多环境已聚合。
 - **C2 完成 ≠ G3 开闸**：本批只把一条本机可达的真实副作用入台账，阶段 3–5 的外部依赖不受本批影响。
 
@@ -1163,11 +1164,52 @@ ACC_EXIT=2
   需渲染链模型化；属架构演进，本路线图不预排其代码。
 - **阶段 3/4/5 — 外部资源阻塞**：node22（需 Node 22 安装授权）、linux-sandbox（需 Linux 宿主）、
   tauri-native-window（需图形会话）、remote-ci（需 git remote + push 授权）均无本机可达途径；
-  `acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2），与上述一致。
+  `p0-environment` 亦属外部——`environment-check.py` 的三项子探针在本宿主只能出 BLOCKED／NOT_EXECUTED
+  （node22 版本不符、非 Linux 故 bwrap 探针 BLOCKED、`tauri_native_window` 写死 NOT_EXECUTED），
+  整体 status 永不为 PASSED，且 `tauri_cli_detected` 子进程若非零会把总判由 BLOCKED 拖成 **FAILED**，故不开该开关。
+  **据实修正（2026-12-23）**：本节原写「6 项 BLOCKED 均无本机可达途径」不准确——`fv-bench` 有本机开关
+  且确实能真跑，只是量测不可复现（见下面「`fv-bench` 本机开关实测」节），应归「本机可跑但证据不稳定」
+  而非「无途径」。`acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2）。
 
 **阶段 2 本机可闭项收口现状**：C1/C2/C4/C5/C6/C9 已闭；C8 三段（模型/来源导入/审批）已闭、生成段如上阻塞。
 **G3 仍 BLOCKED**：条件(b)（P0/P1/P2 闭合）=TRUE，条件(a)（阶段8 VERIFIED）=FALSE。解锁需用户提供外部资源
 （remote+push/Linux/Node22/GUI）或对 C3/C7/generations 写侧、golden 遗留行租户归属作治理口径裁决。
+
+## 追加（2026-12-23，主计划阶段 2/4）：`fv-bench` 本机开关实测——跑得起来但不可复现，据实保持 BLOCKED
+
+> 触发：排查「6 项 BLOCKED 中有没有本机可闭项」。答案是**有一条本机入口**（此前「均无本机可达途径」
+> 的说法已在上节据实修正），但**同一 HEAD 三次真跑结论互相矛盾**，因此不得翻 PASSED。
+
+- **入口与口径**：`scripts/check.sh:146-153` 在 `MODLATTICE_GATE_FV_BENCH=1` 下执行
+  `cargo bench -p modlattice-formal` → `scripts/fv-bench-aggregate.py` → `scripts/fv-bench-diff.py`，
+  与 tracked 基线 `scripts/fv-bench-baseline.json`（7 条，`commit_id=ed6ad70`，本机 2026-12-22T06:05Z 产出）
+  比对，判定为「中位回退 >10% 即红」。该项不依赖 Linux／Node22／图形会话／git remote，属纯本机可执行步。
+- **同一 HEAD 三次真跑，结果不一致**（HEAD `469473e`，其间无任何 Rust 代码改动）：
+
+  | 次序 | 运行上下文 | 真实退出码 | 实测回退 |
+  |---|---|---|---|
+  | 1 | 单独跑三步链（开工时） | `BENCH/AGG/DIFF = 0/0/0` → **通过** | 7 条全部 ≤10% |
+  | 2 | `MODLATTICE_GATE_FV_BENCH=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` | `CHECK_SH_EXIT=1`，记 **`fv-bench FAILED`** | 7 条**齐涨** +10.4%～+27.2% |
+  | 3 | 门禁结束后再单独跑（机器已空闲） | `BENCH/AGG = 0/0`、`DIFF_EXIT=1` → **不通过** | 5 条 +10.3%～**+44.4%** |
+
+  同一条 `registry_compile` 三轮为 7 213 973 ns（基线）→ 9 175 399 ns → 10 417 858 ns：**代码未变而量测漂移 >30%**。
+  第 2 轮「七条同向齐涨」正是前序 `cargo test --workspace`／`cargo check --all-targets`／`cargo doc`
+  把核心占满后的系统性偏移，而非七项彼此独立的真实回退。
+- **处置（严格 fail-closed，不放行、不洗绿）**：
+  - **不改判定口径**：未调 `scripts/fv-bench-diff.py` 的 10% 阈值、未加容差、未删基准条目；
+  - **不重做基线**：没有把 `scripts/fv-bench-baseline.json` 刷成今天更慢的数字——那会把可能的真实回退
+    与宿主噪声一起抹掉，与计划「Rejected Alternatives：改脚本放行」同源，属禁行区；
+  - **还原门禁状态**：失败轮的 `steps.tsv`（含 `fv-bench FAILED`）已还原为本轮开工前的已验证快照
+    （`fv-bench BLOCKED` ＋ 17 项 PASSED）；该次运行重写的两份 tracked 产物
+    `docs/implementation/CI-evidence.md` 与 `docs/implementation/RUN-LEDGER.md` 一并回退，
+    以免「证据绑定同次运行」被跨运行混排破坏（实施项 8 口径）。原始失败现场只留在 gitignored 目录，
+    **刻意不作为文档里的可核对证据路径**（干净检出不可复现，见既有教训）。
+  - 还原后复算 `python3 scripts/acceptance-manifest.py` → `ACC_EXIT=2`、合计 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`，
+    与本轮开工前基线**逐项一致**；`git status` 干净——本次探查未留下任何状态损伤。
+- **诚实结论**：`fv-bench` 判 BLOCKED 不变。它的真实阻塞点从「默认开关没开」修正为
+  「**开发宿主的时间噪声大于门禁容差**」：要闭合需一台空闲／专用 runner 上重复多轮取稳定中位
+  （正是阶段 3「CI 按真实环境划分」的用途），或按 MLT-PLAN-FV-001 §1.5⑥ 把它明确定位成 CI 专属证据。
+  **不得**以「三轮里有一轮绿了」记 PASSED，也不得因两轮红就断言存在真实性能回退——现有证据不足以区分二者。
 
 
 
