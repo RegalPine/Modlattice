@@ -26,10 +26,8 @@ use modlattice_kernel::ExecutionId;
 use modlattice_repository::{EvidenceRepository, ExecutionRepository};
 use modlattice_storage_sqlite::SqliteStore;
 use serde_json::json;
-use taskflow::e2e::gt_report::{
-    GtVerdict, adjudicate, gt_matrix, parse_report, verdict_payload,
-};
 use taskflow::e2e::GoldenProjectE2E;
+use taskflow::e2e::gt_report::{GtVerdict, adjudicate, gt_matrix, parse_report, verdict_payload};
 
 /// 用矩阵期望值反向合成一份「全部命中」的 GT 观测报告 JSONL。
 ///
@@ -95,11 +93,7 @@ fn every_gt_verdict_lands_in_platform_execution_evidence() {
 
     let rows = EvidenceRepository::list_for_execution(&store, execution_id)
         .expect("按执行身份回读不应报错");
-    assert_eq!(
-        rows.len(),
-        matrix_len,
-        "回读 GT 事件条数应与判定条数一致"
-    );
+    assert_eq!(rows.len(), matrix_len, "回读 GT 事件条数应与判定条数一致");
 
     let expected_types: BTreeSet<String> = gt_matrix()
         .into_iter()
@@ -151,7 +145,9 @@ fn tampered_gt_payload_fails_verification() {
         .expect("回读行应能对应到一条 verdict");
     let mut tampered_payload = verdict_payload(matching);
     tampered_payload["status"] = json!("TAMPERED");
-    let tampered_bytes = serde_json::to_string(&tampered_payload).unwrap().into_bytes();
+    let tampered_bytes = serde_json::to_string(&tampered_payload)
+        .unwrap()
+        .into_bytes();
 
     assert!(
         !EvidenceRepository::verify(&store, &first.evidence_id, &tampered_bytes)

@@ -503,16 +503,19 @@ impl GoldenProjectE2E {
         })?;
         let runtime = host.runtime();
         // golden 展示身份 EXEC-E2E-<uuid> → 剥离前缀取 UUID 段作平台 ExecutionId。
-        let uuid_text = self.run.execution_id.strip_prefix("EXEC-E2E-").ok_or_else(|| {
-            std::io::Error::other(format!(
-                "golden 执行身份形制非预期：{}",
-                self.run.execution_id
-            ))
-        })?;
-        let execution_id = ExecutionId::parse(uuid_text)
-            .map_err(|error| {
-                std::io::Error::other(format!("golden UUID 非法：{}", error.message))
+        let uuid_text = self
+            .run
+            .execution_id
+            .strip_prefix("EXEC-E2E-")
+            .ok_or_else(|| {
+                std::io::Error::other(format!(
+                    "golden 执行身份形制非预期：{}",
+                    self.run.execution_id
+                ))
             })?;
+        let execution_id = ExecutionId::parse(uuid_text).map_err(|error| {
+            std::io::Error::other(format!("golden UUID 非法：{}", error.message))
+        })?;
         let now = Timestamp::now_utc();
 
         // 1. 先登记真实执行行（FK 目标）。同键重放：golden UUID 每次运行都是新 v7，
@@ -542,10 +545,7 @@ impl GoldenProjectE2E {
         if let Err(error) = ExecutionRepository::insert(runtime.executions().as_ref(), &record)
             && !matches!(error, RepositoryError::AlreadyExists { .. })
         {
-            return Err(std::io::Error::other(format!(
-                "登记 golden 执行行失败：{error}"
-            ))
-            .into());
+            return Err(std::io::Error::other(format!("登记 golden 执行行失败：{error}")).into());
         }
 
         // 2. 逐份证据：读磁盘原文求摘要 → register（FK 已满足）。
@@ -556,10 +556,7 @@ impl GoldenProjectE2E {
         for rec in self.evidence.records() {
             let file = evidence_dir.join(format!("{}.json", rec.evidence_id));
             let bytes = std::fs::read(&file).map_err(|error| {
-                std::io::Error::other(format!(
-                    "读取证据原文失败 {}：{error}",
-                    file.display()
-                ))
+                std::io::Error::other(format!("读取证据原文失败 {}：{error}", file.display()))
             })?;
             let platform = PlatformEvidenceRecord {
                 evidence_id: rec.evidence_id.clone(),
@@ -574,10 +571,7 @@ impl GoldenProjectE2E {
             };
             EvidenceRepository::register(runtime.evidences().as_ref(), &platform).map_err(
                 |error| {
-                    std::io::Error::other(format!(
-                        "登记证据 {} 失败：{error}",
-                        rec.evidence_id
-                    ))
+                    std::io::Error::other(format!("登记证据 {} 失败：{error}", rec.evidence_id))
                 },
             )?;
             registered.push(rec.evidence_id.clone());
@@ -668,12 +662,7 @@ impl GoldenProjectE2E {
                 created_by: host.actor(),
             };
             EvidenceRepository::register(runtime.evidences().as_ref(), &platform).map_err(
-                |error| {
-                    std::io::Error::other(format!(
-                        "登记 GT 证据 {} 失败：{error}",
-                        verdict.gt
-                    ))
-                },
+                |error| std::io::Error::other(format!("登记 GT 证据 {} 失败：{error}", verdict.gt)),
             )?;
             gt_ids.push(verdict.gt.clone());
         }

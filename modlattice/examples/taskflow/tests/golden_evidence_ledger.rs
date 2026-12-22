@@ -71,7 +71,11 @@ fn golden_evidence_lands_in_platform_execution_evidence_table() {
         "登记条数应与磁盘证据份数一致"
     );
     assert_eq!(
-        outcome.evidence_types.iter().cloned().collect::<BTreeSet<_>>(),
+        outcome
+            .evidence_types
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>(),
         disk_ids,
         "登记的证据类型集合应与磁盘 GP-Exx.json 集合一致"
     );
@@ -112,7 +116,9 @@ fn golden_evidence_lands_in_platform_execution_evidence_table() {
         );
         assert!(
             row.artifact_reference.starts_with("evidence/")
-                && !row.artifact_reference.contains(&data_dir.display().to_string()),
+                && !row
+                    .artifact_reference
+                    .contains(&data_dir.display().to_string()),
             "产物引用应为受控相对引用，不得含服务器绝对路径，实得 {}",
             row.artifact_reference
         );

@@ -99,8 +99,10 @@ impl Sandbox {
         // 目录名带进程号：`cargo test --workspace` 并行拉起多个测试二进制，`SEQ` 是**进程内**
         // 静态量，不含 pid 时不同进程会算出同名目录、同时在同一个 `repo.db` 上跑迁移，
         // 后到一方撞上已存在的表（B12-A7-6 已就 taskflow 夹具修过，本文件同源收敛）。
-        let path = std::env::temp_dir()
-            .join(format!("modlattice-f6-contract-{}-{tag}-{seq}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "modlattice-f6-contract-{}-{tag}-{seq}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&path)
             .unwrap_or_else(|error| panic!("临时目录不可建 {}：{error}", path.display()));
         Self(path)
