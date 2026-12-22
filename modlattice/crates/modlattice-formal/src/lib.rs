@@ -48,3 +48,6 @@ pub mod aggregation;
 
 /// 契约校验编排 + 审计事件（§10.5 形态）+ 幂等去重口径（FVP3-05）。
 pub mod audit;
+
+/// 台账纪律：执行覆盖记账与四段优先级状态推导，移植 `engine.rs:5-23`（FVP4-03）。
+pub mod tally;
