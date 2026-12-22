@@ -65,7 +65,7 @@ FVP4 要零 FFI 复用 runtime 受控子进程跑通首个真引擎 Z3（`MLT-FV
 落点决策建立在 FV-P4 真实门禁与真跑证据之上（本地 `scripts/check.sh` 七步全绿）：
 - `poc/reports/poc07-z3-spike.md`：Z3 子进程 spike 已证「stdout 独占一行 sat/unsat/unknown」口径（本 ADR D5 classify 红线来源）与零 FFI 命令行调用可行。
 - `crates/modlattice-runtime/tests/fv_engine_wiring.rs`（真 Z3 端到端 env 门控 `MODLATTICE_REQUIRE_Z3=1` + 缺引擎诚实 NOT_EXECUTED 保留义务行 + SAT→SATISFIABLE 绝不 PROVED + 变异翻转 + 两次调用摘要一致；本机 Z3 版本 `5.5.0` 实跑自报）。
-- `modlattice/target/gate/fv-z3.json`（子进程 `exit_code=0` + stdout 原文 + `ContentDigest` + 版本指纹 + 逐义务一行映射结论；由上述门控测试产出并回读校验）。完整证据链见 FVP4-evidence.md（FVP4-07，随后一 commit 入库）。
+- `modlattice/docs/implementation/FVP4-evidence.md`（FVP4-07 完整证据链：子进程 `exit_code=0` + stdout 原文 + `ContentDigest` + 版本指纹 `5.5.0` + 逐义务一行映射结论，由上述门控测试产出并回读校验后逐项固化。运行期原始产物 target/gate/fv-z3.json 不入版本库，故不作门禁路径）。
 - `python3 scripts/deps-check.py`（formal-engine 叶子 + 第三方黑名单，RC=0）；`cargo test -p modlattice-runtime --test architecture`（23 成员无环）。
 - commit_id：`910ab07`（FVP4-04 formal-engine crate + 四处双锁）、`fd44539`（FVP4-04b runtime 端口实现 + 能力注册）；execution_id 见 `fv-z3.json`。
 

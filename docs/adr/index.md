@@ -37,7 +37,7 @@
 | MLT-ADR-025 | FV 与平台权威口径对齐（状态/结果/错误/编号命名空间） | PROPOSED | 无 | - | - | docs/fv/registries/state-registry.yaml；docs/fv/registries/interface-registry.yaml | - |
 | MLT-ADR-026 | FV 工程落点（双叶子 crate）与存储 SQLite-only 收敛 | PROPOSED | 无 | - | - | docs/plans/Modlattice 形式化验证分阶段执行计划.md | - |
 | MLT-ADR-027 | FV 实现语言与技术选型冻结（Rust 全同步栈复用；关闭 FV-IMPL-ADR-008 语言维度） | ACCEPTED | 无 | FV 轨道 | 2026-12-22 | modlattice/docs/implementation/FVP3-evidence.md@e8d2bed | - |
-| MLT-ADR-028 | FV 引擎适配落点与进程端口倒置（叶子 crate + 依赖倒置 + Z3 安全边界，FV-P4 FVP4-04/05/06 建档） | ACCEPTED | POC-07 | FV 轨道 | 2026-12-22 | modlattice/target/gate/fv-z3.json@fd44539 | - |
+| MLT-ADR-028 | FV 引擎适配落点与进程端口倒置（叶子 crate + 依赖倒置 + Z3 安全边界，FV-P4 FVP4-04/05/06 建档） | ACCEPTED | POC-07 | FV 轨道 | 2026-12-22 | modlattice/docs/implementation/FVP4-evidence.md@a3d3b26 | - |
 | MLT-ADR-029 | MODEL 轨道与平台/FV 权威口径对齐（V 级命名 / PoC 编号空间 / 状态词表 / L3 准入 / FSIR↔FV） | PROPOSED | 无 | 待定 | - | - | - |
 | MLT-ADR-030 | MODEL 轨道工程落点与 crate 归并原则（复用/扩展/新建三态判据） | PROPOSED | 无 | 待定 | - | - | - |
 

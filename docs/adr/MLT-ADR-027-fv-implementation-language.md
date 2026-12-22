@@ -62,8 +62,7 @@ FVP3 已以真实门禁与审计事实确立 FV 工程地基稳定，冻结语�
 ## Validation Evidence
 
 选型冻结建立在 FV-P3 真实门禁与审计之上（本地 `check.sh` 七步全绿，非以 CI 名义宣称）：
-- `modlattice/docs/implementation/FVP3-evidence.md`（FVP3-10 工程准入审计，结论 `PASSED_WITH_CONDITIONS`，execution_id `EXEC-a78785f-07506-004048`）
-- `modlattice/target/gate/bench.json`（FVP3-08 criterion 同步基准 baseline）
+- `modlattice/docs/implementation/FVP3-evidence.md`（FVP3-10 工程准入审计，结论 `PASSED_WITH_CONDITIONS`，execution_id `EXEC-a78785f-07506-004048`；FVP3-08 criterion 同步基准 baseline 数值亦逐项固化于该报告。运行期原始产物 target/gate/bench.json 不入版本库，故不作门禁路径）
 - `modlattice/scripts/deps-check.py`（formal 生产引入 jsonschema/serde_yaml 后门禁零改动，RC=0）
 - commit_id：`e8d2bed`（FVP3-evidence 入库 commit，@后取该证据 commit）。
 
