@@ -6,8 +6,8 @@
 |---|---|
 | ADR ID | MLT-ADR-030 |
 | Title | MODEL 轨道工程落点与 crate 归并原则 |
-| Status | PROPOSED |
-| 决策负责人 | 待定（MODEL 轨道，批准时补录） |
+| Status | ACCEPTED |
+| 决策负责人 | 项目负责人（MODEL 轨道单人身兼，2026-12-22 登记） |
 | 日期 | 2026-12-22 |
 | 关联规范 | MLT-ARCH-004、MLT-ARCH-011、MLT-IMPL-02 §5.3、MLT-MODEL-IMPL-02 §2.1、MLT-ADR-016、MLT-ADR-014 |
 | 关联 POC | 无 |
@@ -83,7 +83,7 @@ MODEL-P0 docs-only，免代码验证理由如下并附登记证据（本阶段�
 - `modlattice/crates/modlattice-runtime/tests/architecture.rs` 内 `CURATED_API_CRATES`（15，含 `modlattice-model`）与模型层词表越界断言，为本 ADR 第 1、3 条的机器依据。
 - `modlattice/scripts/deps-check.py` 为第 1 条新建态「四处同 commit」中依赖分组一侧的判定点（本 ADR 不改动它）。
 - `docs/model/` 下 35 篇为 MC-06 / MC-07 / MC-08 冲突来源；`docs/plans/` 下 MLT-PLAN-MODEL-001 §12.1 为裁决登记处。
-- 机器校验：本 ADR 建档前后各实跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0；明细见 MDP0-evidence.md（由 MDP0-08 建，故此处不以反引号声明路径存在性）。
+- 机器校验：本 ADR 建档前后各实跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0；明细见 `modlattice/docs/implementation/MDP0-evidence.md`（MDP0-08 已建并入库）。
 
 ## Related Documents
 

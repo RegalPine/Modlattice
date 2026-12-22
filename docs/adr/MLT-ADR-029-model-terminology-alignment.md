@@ -6,8 +6,8 @@
 |---|---|
 | ADR ID | MLT-ADR-029 |
 | Title | MODEL 轨道与平台/FV 权威口径对齐 |
-| Status | PROPOSED |
-| 决策负责人 | 待定（MODEL 轨道，批准时补录） |
+| Status | ACCEPTED |
+| 决策负责人 | 项目负责人（MODEL 轨道单人身兼，2026-12-22 登记） |
 | 日期 | 2026-12-22 |
 | 关联规范 | MLT-MODEL-01 §7.1/§10、MLT-MODEL-POC-19 §3.1、MLT-MODEL-POC-12 §3.2、MLT-BASE-01 §3.1、MLT-ARCH-015 §4.4 |
 | 关联 POC | 无 |
@@ -62,7 +62,7 @@
 - MODEL-P2 的探针产物命名一律 `MPOC-nn`，且**不得**落 `poc/reports/pocNN-*`；`MLT-MODEL-POC-12` §3.2 的 `MPOC-*` 保留空间据此坐实。
 - MODEL-P1 之后如需状态登记，必须复用 `state-registry.yaml` 既有 namespace；申请新增 namespace 需另立 ADR。
 - MODEL-P6 启动前必须先按 MC-09 闭合 FSIR↔FV 契约关系；在此之前任何「新建证明内核」的任务卡都视为越闸。
-- G1 由 MC-01~MC-04 四行裁决闭合构成，**条件闭合**：本 ADR 处于 `PROPOSED`，转 `ACCEPTED` 的前置为决策负责人登记。
+- G1 由 MC-01~MC-04 四行裁决闭合构成，**已闭合**：本 ADR 已于 2026-12-22 转 `ACCEPTED` 且决策负责人已登记（满足原「转 ACCEPTED 前置为决策负责人登记」条件）。
 
 - **可逆性**：半可逆。改名与映射目前只落在文档与 ADR 层，撤除即净退；一旦 MODEL-P1 之后写进 `state-registry.yaml` namespace 或 `contracts/` 契约文件，即成为破坏性变更源，回退需同步撤登记与断言。
 
@@ -85,8 +85,8 @@ MODEL-P0 docs-only，免代码验证理由如下并附登记证据（本阶段�
 - `docs/fv/registries/state-registry.yaml`（MC-03 映射目标三套词表的实际权威源，本 ADR 不改动它）。
 - `poc/scripts/xref-check.py`：报告集 ↔ POC-RESULTS 双向相等与 ADR 集合相等判定的实现位置，本 ADR 的 MC-02 依据（`pocNN-*` 命名空间不可占用）。
 - `poc/reports/` 与 `modlattice/crates/`：MC-02 与 FSIR↔FV 复用面所指的现仓既有资产。
-- 机器校验：本 ADR 建档前后各实跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0；明细见 MDP0-evidence.md（由 MDP0-08 建，故此处不以反引号声明路径存在性）。
-- `MLT-ARCH-015` §4.2 定义 PROPOSED 为「已提出、尚未批准」，故本 ADR 的确认口径为**建档确认**，批准与负责人登记待后续补录。
+- 机器校验：本 ADR 建档前后各实跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0；明细见 `modlattice/docs/implementation/MDP0-evidence.md`（MDP0-08 已建并入库）。
+- `MLT-ARCH-015` §4.2 定义 PROPOSED 为「已提出、尚未批准」；本 ADR 于 2026-12-22 决策负责人登记后转 ACCEPTED（批准口径由「建档确认」升级为「负责人签字确认」）。
 
 ## Related Documents
 
