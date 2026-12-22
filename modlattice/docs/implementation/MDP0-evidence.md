@@ -94,7 +94,7 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 | MDP0-07 责任人 8 格「待定」 | 用户决策：责任人先留待定 | 补签后 MDP0-07 → VERIFIED |
 | `docs/adr/README.md` 既有漂移 | 其「001～024」编号范围句在 ADR-025~028 建档时已未同步，现又多 029/030 | 该文件不匹配 `MLT-ADR-*.md` glob，xref 从不读它 → 本轮零改动，随下一次 ADR 治理轮统一收口 |
 | ADR-012 登记未建档 | ARCH-015 §4.4 登记但无文件 | 既有状态，非本轮因由 |
-| xref 干净检出不可复现 | `MLT-ADR-027/028` 的 Validation Evidence 指向 gitignored 的 `modlattice/target/gate/*`（详 §10 附带发现） | 属平台侧既有缺陷；下一次门禁治理轮改为指向已入库报告 |
+| xref 干净检出不可复现 | `MLT-ADR-027/028` 的 Validation Evidence 指向 gitignored 的 `modlattice/target/gate/*`（详 §10 附带发现） | 属平台侧既有缺陷；**已于 `30b2977` 闭合**（改指已入库报告，未动 `xref-check.py`），见 §11 |
 
 ## 7. 偏差登记（诚实披露）
 
@@ -140,3 +140,25 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 **结论**：上列 revert 组的失效集与对照组逐字相同（同为 2 项且同一措辞），即**本轮任一刀单独回退均不引入集合相等失败或路径悬空**，逐卡可净退；ADR 三文件四位点的耦合由 xref 自身保障（参 §3 M2）。
 
 **附带发现（非本轮因由，已归入 §6）**：`xref-check.py` 在干净检出 / CI 环境不可复现——`MLT-ADR-027` 与 `MLT-ADR-028` 将 `modlattice/target/gate/*`（已 gitignore 的运行期产物）当作 Validation Evidence 路径。本地 `target/` 存在时绿，不存在时红。属平台侧既有缺陷，与 MODEL 轨道无关，本轮不改（D7 = 本次否，且改 `xref-check.py` 属门禁变更需单列）。
+
+## 11. §6 缺口闭合：ADR-027/028 证据路径（MODEL-P0 收官后的追加轮）
+
+**触发**：复查时发现主工作树 `xref-check.py` 转为 **EXIT=1**（同一 2 项）。原因不是回归，而是交付时本地存在的未入库运行期产物 `modlattice/target/gate/bench.json` / `fv-z3.json` 此后被清除。**故本文件头部与 §2 的「落盘后 EXIT=0」是环境依赖结果**：它当时在本地为真，但在干净检出下从来不成立（§10 对照组已记录该恒红事实）。本节即该红的确因与闭合记录。
+
+**改动（3 处，docs-only，`30b2977`）**：
+
+| 位点 | 改前 | 改后 |
+|---|---|---|
+| `MLT-ADR-027` Validation Evidence | 单列反引号路径 `` `modlattice/target/gate/bench.json` `` | 合入既有 `` `modlattice/docs/implementation/FVP3-evidence.md` `` 一条（baseline 数值已固化于该报告），运行期产物名改正文裸写 |
+| `MLT-ADR-028` Validation Evidence | 单列反引号路径 `` `modlattice/target/gate/fv-z3.json` `` | 改指 `` `modlattice/docs/implementation/FVP4-evidence.md` ``（FVP4-07 完整证据链），裸写原产物名 |
+| `docs/adr/index.md` 台账 ADR-028 第 7 列 | `modlattice/target/gate/fv-z3.json@fd44539` | `modlattice/docs/implementation/FVP4-evidence.md@a3d3b26`（该文件首次入库 commit，实测存在且含该文件） |
+
+**取证**：
+- 改前 `git worktree add --detach` 干净副本实跑 → EXIT=1，恰 2 项（`✗ … Validation Evidence 路径不可解析 → modlattice/target/gate/bench.json` 与 `fv-z3.json`）。
+- 改后主树 → **EXIT=0 / 检查 39 个文件**，仅余 ADR-023/024 两条既有非阻断提示。
+- 改后干净 worktree（`modlattice/target` 整体不存在）→ **EXIT=0** → 门禁在 CI 语义下可复现。
+- 反向对照：在该 worktree 内 `git revert --no-commit 30b2977` 应用干净（apply EXIT=0）→ xref 回到 **EXIT=1 且恰同那 2 项** → 证明本次转绿完全由这 3 处改动产生，无夹带。
+- 红线不变：`poc/scripts/xref-check.py` **零改动**（判定逻辑未动，只把证据写到可被校验的位置）；`RISK-LEDGER.md`、`docs/model`、`modlattice/crates`、`Cargo.toml`、`state-registry.yaml` 均 0 改动。
+- 交付主体文档未被本轮触碰：`wc -l` 581 / `wc -c` 56,259 / SHA-256 `831a1d32…` 与头部声明逐字一致；附录 B 十项复跑 **ALL PASS**。
+
+**方法学结论**：任何 ADR / 报告的 Validation Evidence 一律只写已纳入版本控制的路径；指向 `target/`、`_raw/` 等运行期产物等于把门禁结果绑定到本机状态。
