@@ -234,14 +234,14 @@ FV 业务对象态一律带对象前缀书写（如 `Attempt=FAILED`），避免
 
 | 编号 | 任务 | 交付物 | 验收判据（可证伪） | 状态 |
 |---|---|---|---|---|
-| FVP5-01 | 三适配器 | `modlattice-formal-engine/src/{alloy,tlaplus,lean}.rs` | 各自满足 §12 组合语义；冲突产 `CONFLICT` 且不用多数投票冒充证明 | NOT_STARTED |
-| FVP5-02 | 依赖图扩展 | 扩 `modlattice-traceability/src/impact.rs` 的 `ImpactType` 边类型 | **不建第二张依赖图**；新增边类型被既有 integrity / query 路径消费 | NOT_STARTED |
-| FVP5-03 | 语义指纹 | `SemanticFingerprint`（复用 `kernel::canonical` + `ContentDigest::of_canonical`） | 禁止 `of_value` 直取；同语义改动指纹不变、无关改动必变，两向各有测试 | NOT_STARTED |
-| FVP5-04 | 验证缓存 | `VerificationCacheEntry` | 键为 §13.2 五元组，缺一即判设计不合格；命中后过 §13.4 检查；改 `Engine_Version` 必须击穿缓存（场景 F 反向测试）；遵守 :818 禁令 | NOT_STARTED |
-| FVP5-05 | 四维指标采集 | `MetricsCollector`（覆盖率 / 充分性 / 可信度 / 风险） | 全部落到 FV-P3 已定的契约字段；空实现必须返回 `NOT_EXECUTED` 而非 `PASSED`；分母为零报 N/A（FV-011:382） | NOT_STARTED |
-| FVP5-06 | 门禁并入 | `VerificationGate` 作为 `MLT-IMPL-01` §8.2 关键质量门禁的附加判定源接入 `check.sh` | **不新建第二套门禁**；FV-014 §7.4 规则 5/6/8（FAIL 不得自动转 PASS、BLOCKED 不得视为通过、关键安全门禁不得由 Agent 自行豁免）各有自动化断言 | NOT_STARTED |
-| FVP5-07 | 基准 diff 门禁 | `check.sh` 基准步 + baseline 比对 | 相对 `target/gate/bench.json` baseline 回退 > 10% 即红；禁止复用上期日志；一条"人为注入回退必须变红"的变异用例 | NOT_STARTED |
-| FVP5-08 | 冻结候选 | FV 系列冻结候选材料 | 走 `MLT-BASE-06` §14 基线变更治理流程（实测 L490 起）；§9.3 全表无空缺 | NOT_STARTED |
+| FVP5-01 | 三适配器 | `modlattice-formal-engine/src/{alloy,tlaplus,lean}.rs` | 各自满足 §12 组合语义；冲突产 `CONFLICT` 且不用多数投票冒充证明 | VERIFIED（FVP5-evidence §1–4，含 Alloy/Lean 真跑台账 + TLA+ 诚实 NOT_EXECUTED + CONFLICT 负例；alloy 探测/分类修正 `bc5771e`） |
+| FVP5-02 | 依赖图扩展 | 扩 `modlattice-traceability/src/impact.rs` 的 `ImpactType` 边类型 | **不建第二张依赖图**；新增边类型被既有 integrity / query 路径消费 | VERIFIED（`a9ebf29`；忠实读法=扩 FV `TraceKind` 传播边、零新 TraceKind/不加 ImpactType 变体，见 Findings F-3） |
+| FVP5-03 | 语义指纹 | `SemanticFingerprint`（复用 `kernel::canonical` + `ContentDigest::of_canonical`） | 禁止 `of_value` 直取；同语义改动指纹不变、无关改动必变，两向各有测试 | VERIFIED（`cf07b57`；两向测试 + `canonical_discipline.rs` 源码扫描 allowlist，见 F-1） |
+| FVP5-04 | 验证缓存 | `VerificationCacheEntry` | 键为 §13.2 五元组，缺一即判设计不合格；命中后过 §13.4 检查；改 `Engine_Version` 必须击穿缓存（场景 F 反向测试）；遵守 :818 禁令 | VERIFIED（`6749593`；CacheKey≠回执五元组 F-2，场景 F 击穿 + :818 + §13.4 七检各负例） |
+| FVP5-05 | 四维指标采集 | `MetricsCollector`（覆盖率 / 充分性 / 可信度 / 风险） | 全部落到 FV-P3 已定的契约字段；空实现必须返回 `NOT_EXECUTED` 而非 `PASSED`；分母为零报 N/A（FV-011:382） | VERIFIED（`18dc986`；落 extensions、19 Schema 不变，空→NOT_EXECUTED/分母零→N/A 负例，可信度用既有四字段组合 F-5） |
+| FVP5-06 | 门禁并入 | `VerificationGate` 作为 `MLT-IMPL-01` §8.2 关键质量门禁的附加判定源接入 `check.sh` | **不新建第二套门禁**；FV-014 §7.4 规则 5/6/8（FAIL 不得自动转 PASS、BLOCKED 不得视为通过、关键安全门禁不得由 Agent 自行豁免）各有自动化断言 | VERIFIED（`ed6ad70`；判定在 Rust + 自变异穷举，`fv-gate-check.py` 只审计不重判→非第二门禁） |
+| FVP5-07 | 基准 diff 门禁 | `check.sh` 基准步 + baseline 比对 | 相对 `target/gate/bench.json` baseline 回退 > 10% 即红；禁止复用上期日志；一条"人为注入回退必须变红"的变异用例 | VERIFIED（`d88d63b`；tracked 基线 + median/CI 二次判据，+20%/+9%/缺项三态变异，conditional 步默认 BLOCKED） |
+| FVP5-08 | 冻结候选 | FV 系列冻结候选材料 | 走 `MLT-BASE-06` §14 基线变更治理流程（实测 L490 起）；§9.3 全表无空缺 | VERIFIED（`modlattice/docs/implementation/FVP5-FREEZE-CANDIDATES.md` + `FVP5-evidence.md`；§9.3 25 行逐行 VERIFIED/DEFERRED 无空缺；FREEZE 因 `xref-check` docs/fv 编号命名不变量移出 `docs/fv/`，见 Findings F-7） |
 
 **前置规范满足性核查**：FV-P4 的 T 级证据已可机器推导；FV-P1 对 Alloy / TLA+ / Lean 的结论已登记（No-Go 亦为合法前置，触发降级而非停摆）。
 
@@ -310,31 +310,31 @@ FV 业务对象态一律带对象前缀书写（如 `Attempt=FAILED`），避免
 
 | 文档 | 主题（原标题为准） | 承接阶段 | 判定 |
 |---|---|---|---|
-| MLT-FV-001 | 形式化验证总体架构 | FV-P0（§17 修订）、FV-P4（接线） | NOT_STARTED |
-| MLT-FV-002 | 形式化语义 | FV-P2（契约）、FV-P5（语义覆盖口径）；可执行规则 DEFERRED | NOT_STARTED |
-| MLT-FV-003 | 形式化属性 | FV-P2（`formal-property.schema.json` + 状态机） | NOT_STARTED |
-| MLT-FV-004 | 证明义务管理 | FV-P2、FV-P3（`proof-obligation` 状态机） | NOT_STARTED |
-| MLT-FV-005 | 验证引擎集成 | FV-P1（探针）、FV-P4（Z3）、FV-P5（多引擎） | NOT_STARTED |
-| MLT-FV-006 | 模型一致性证明 | FV-P4（属性类端到端）、FV-P5（引擎组合） | NOT_STARTED |
-| MLT-FV-007 | 模型精化与转换证明 | FV-P5（转换性质 + 依赖图边类型） | NOT_STARTED |
-| MLT-FV-008 | 模型行为与时序性质验证 | FV-P1（TLC 探针）、FV-P5（行为适配器 + 状态空间预算） | NOT_STARTED |
-| MLT-FV-009 | 验证结果可信度与证据治理 | FV-P3（T 级字段）、FV-P4（证据链）、FV-P5（AC 否定式禁令） | NOT_STARTED |
-| MLT-FV-010 | 增量形式化验证与变更影响分析 | FV-P5（依赖图、缓存、指纹）；C13 主文档 | NOT_STARTED |
-| MLT-FV-011 | 覆盖率与验证充分性 | FV-P5（FVP5-05 + 场景 H 防护） | NOT_STARTED |
-| MLT-FV-012 | 风险分析与验证策略 | FV-P5（深度等级、预算、剩余风险） | NOT_STARTED |
-| MLT-FV-013 | 增量分析与变更影响（与 FV-010 重复） | FV-P0（C13 合并裁决）、FV-P5（细化章节承接） | NOT_STARTED |
-| MLT-FV-014 | 生命周期与治理 | FV-P5（FVP5-06/08 门禁与冻结候选） | NOT_STARTED |
-| MLT-FV-REVIEW-001 | 体系一致性审查 | FV-P0（§9.1 全表承接） | NOT_STARTED |
-| MLT-FV-CORE-001 | 统一元模型与核心契约 | FV-P2（Schema 全集） | NOT_STARTED |
-| MLT-FV-CORE-002 | 统一状态机与结果语义 | FV-P2（状态机 YAML）、FV-P3（执行器） | NOT_STARTED |
-| MLT-FV-CORE-IMPL-001 | 核心契约工程化实施方案 | FV-P2 / FV-P3（本轨道骨架来源） | NOT_STARTED |
-| MLT-FV-CORE-IMPL-002 | 公共契约与 FormalProperty Schema | FV-P2 / FVP2-02~03 | NOT_STARTED |
-| MLT-FV-CORE-IMPL-003 | 证明义务与验证执行对象 Schema | FV-P2 / FVP2-03 | NOT_STARTED |
-| MLT-FV-CORE-IMPL-004 | 验证结果与证明证据 Schema | FV-P2 / FVP2-03；FV-P4 / FVP4-07 | NOT_STARTED |
-| MLT-FV-CORE-IMPL-005 | 结果聚合与核心契约注册 | FV-P2 / FVP2-04（registry）；FV-P3 / FVP3-04 | NOT_STARTED |
-| MLT-FV-CORE-REVIEW-002 | 机器可读契约可实现性评估 | FV-P0（§9.2）、FV-P2（§4/§9 约束） | NOT_STARTED |
-| MLT-FV-ARCH-001 | 机器契约工程架构设计 | FV-P0（§11 审计）、FV-P2（落点裁决） | NOT_STARTED |
-| MLT-FV-ARCH-002 | 机器契约审计与一致性验证 | FV-P3（§11.2 测试 + §13.1 准入 + ART） | NOT_STARTED |
+| MLT-FV-001 | 形式化验证总体架构 | FV-P0（§17 修订）、FV-P4（接线） | VERIFIED（V0→V1/V2 接线达成，V3 按 FVP1 显式声明不支持） |
+| MLT-FV-002 | 形式化语义 | FV-P2（契约）、FV-P5（语义覆盖口径）；可执行规则 DEFERRED | DEFERRED（语义覆盖口径/契约承接 VERIFIED；可执行规则本轨道未落地，带理由挂账） |
+| MLT-FV-003 | 形式化属性 | FV-P2（`formal-property.schema.json` + 状态机） | VERIFIED |
+| MLT-FV-004 | 证明义务管理 | FV-P2、FV-P3（`proof-obligation` 状态机） | VERIFIED |
+| MLT-FV-005 | 验证引擎集成 | FV-P1（探针）、FV-P4（Z3）、FV-P5（多引擎） | VERIFIED（Z3/Alloy/Lean 真跑台账；TLA+ 诚实 NOT_EXECUTED） |
+| MLT-FV-006 | 模型一致性证明 | FV-P4（属性类端到端）、FV-P5（引擎组合） | VERIFIED（多引擎 CONFLICT 复用聚合真源） |
+| MLT-FV-007 | 模型精化与转换证明 | FV-P5（转换性质 + 依赖图边类型） | DEFERRED（依赖图边承接 VERIFIED；精化/转换证明的数学能力未达，诚实上限 T2，见 FREEZE §3） |
+| MLT-FV-008 | 模型行为与时序性质验证 | FV-P1（TLC 探针）、FV-P5（行为适配器 + 状态空间预算） | DEFERRED（本机无 tlc + 无限性质有界语义；行为适配器留后续，FVP1 No-Go 合法前置） |
+| MLT-FV-009 | 验证结果可信度与证据治理 | FV-P3（T 级字段）、FV-P4（证据链）、FV-P5（AC 否定式禁令） | VERIFIED（T1/T2 由工件机器推导；T3/T4 显式 DEFERRED 见 §8 可信层次） |
+| MLT-FV-010 | 增量形式化验证与变更影响分析 | FV-P5（依赖图、缓存、指纹）；C13 主文档 | VERIFIED（CacheKey 五元组 + 场景 F 击穿 + :818） |
+| MLT-FV-011 | 覆盖率与验证充分性 | FV-P5（FVP5-05 + 场景 H 防护） | VERIFIED（四维度量，空→NOT_EXECUTED/分母零→N/A） |
+| MLT-FV-012 | 风险分析与验证策略 | FV-P5（深度等级、预算、剩余风险） | VERIFIED（:845/:867/:871 三禁令各负例） |
+| MLT-FV-013 | 增量分析与变更影响（与 FV-010 重复） | FV-P0（C13 合并裁决）、FV-P5（细化章节承接） | DEFERRED（与 FV-010 重复，合并裁决已落 FVP0；实质承接并入 FV-010，本行不重复计 VERIFIED） |
+| MLT-FV-014 | 生命周期与治理 | FV-P5（FVP5-06/08 门禁与冻结候选） | VERIFIED（gate 规则 5/6/8 + 冻结候选清单） |
+| MLT-FV-REVIEW-001 | 体系一致性审查 | FV-P0（§9.1 全表承接） | VERIFIED |
+| MLT-FV-CORE-001 | 统一元模型与核心契约 | FV-P2（Schema 全集） | VERIFIED |
+| MLT-FV-CORE-002 | 统一状态机与结果语义 | FV-P2（状态机 YAML）、FV-P3（执行器） | VERIFIED |
+| MLT-FV-CORE-IMPL-001 | 核心契约工程化实施方案 | FV-P2 / FV-P3（本轨道骨架来源） | VERIFIED |
+| MLT-FV-CORE-IMPL-002 | 公共契约与 FormalProperty Schema | FV-P2 / FVP2-02~03 | VERIFIED |
+| MLT-FV-CORE-IMPL-003 | 证明义务与验证执行对象 Schema | FV-P2 / FVP2-03 | VERIFIED |
+| MLT-FV-CORE-IMPL-004 | 验证结果与证明证据 Schema | FV-P2 / FVP2-03；FV-P4 / FVP4-07 | VERIFIED |
+| MLT-FV-CORE-IMPL-005 | 结果聚合与核心契约注册 | FV-P2 / FVP2-04（registry）；FV-P3 / FVP3-04 | VERIFIED |
+| MLT-FV-CORE-REVIEW-002 | 机器可读契约可实现性评估 | FV-P0（§9.2）、FV-P2（§4/§9 约束） | VERIFIED |
+| MLT-FV-ARCH-001 | 机器契约工程架构设计 | FV-P0（§11 审计）、FV-P2（落点裁决） | VERIFIED |
+| MLT-FV-ARCH-002 | 机器契约审计与一致性验证 | FV-P3（§11.2 测试 + §13.1 准入 + ART） | VERIFIED |
 
 ### 9.4 决策编号归并表
 
