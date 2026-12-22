@@ -3,10 +3,10 @@
 - execution_id：`EXEC-4e80131-10510-094459`（形制与合成规则见 §9 第 1 条）
 - timestamp：`2026-12-22T09:44:59Z`
 - 基线 commit：`c4787f0`（文档编写时绑定）→ `80c12bd`（MODEL-P0 开工时 HEAD，35 篇 `docs/model` 已入库）
-- 本轮提交序列（7 卡 → 8 刀）：`3e2fadb`（MDP0-03）→ `aedb2f4`（MDP0-04）→ `aedf54f`（MDP0-02）→ `dbb4d6a`（MDP0-05）→ `93e462c`（MDP0-07）→ `4e80131`（MDP0-06）→ `9457375`（MDP0-08 主体）→ 本文件最后一次编辑所在 commit（MDP0-08 补 §10）。MDP0-01 无 commit，达成于先行的 `80c12bd`。
+- 本轮提交序列（7 卡 → 10 刀）：`3e2fadb`（MDP0-03）→ `aedb2f4`（MDP0-04）→ `aedf54f`（MDP0-02）→ `dbb4d6a`（MDP0-05）→ `93e462c`（MDP0-07）→ `4e80131`（MDP0-06）→ `9457375`（MDP0-08 主体）→ `8b8be98`（补 §10 净退验证）→ `ad2e33b`（逐刀标注卡号）→ 本文件最后一次编辑所在 commit（MDP0-05 §12.1 表头补正 + 本文件同步）。MDP0-01 无 commit，达成于先行的 `80c12bd`。
 - 交付文档：`docs/plans/Modlattice 多建模语言集成分阶段执行计划.md`
-  - `wc -l` = 581（≤ 700）；`wc -c` = 56,250（≤ 56,320 = 55 KiB）
-  - SHA-256 = `c43253ab16fa28f8eeea7b16e64dccfddd5d9d789e1bb10c1695d2593cbeb4ac`
+  - `wc -l` = 581（≤ 700）；`wc -c` = 56,259（≤ 56,320 = 55 KiB，余 61）
+  - SHA-256 = `831a1d323d4274ce269121ebeecb0efee7a5064c62ea47acb4558b48927eb851`
 - 唯一门禁：`python3 poc/scripts/xref-check.py` → 落盘前 **EXIT=0 / 检查 37 个文件**，落盘后 **EXIT=0 / 检查 39 个文件**
 - 工作树：本轮全程除刻意编辑外无改动；`git remote -v` 为空 → **禁以 CI 名义宣称通过**
 
@@ -20,7 +20,7 @@
 | MDP0-02 | `MLT-BASE-01` §3.1 追加 MLT-MODEL 行 + §14 CH-002 行（同 commit `aedf54f`） | `grep -c MLT-MODEL` = 2；行内含「独立轨道，未纳入 Baseline 1.0」；版本 1.1.0 → 1.2.0 | VERIFIED |
 | MDP0-03 | `docs/adr/MLT-ADR-029-model-terminology-alignment.md`（`3e2fadb`） | 覆盖 V 级 / 状态词 / PoC 编号空间 / FSIR↔FV；三文件四位点同 commit（ADR 文件 + index 主表 + index 逐条表 + ARCH-015 §4.4）；xref EXIT=0 | VERIFIED |
 | MDP0-04 | `docs/adr/MLT-ADR-030-model-engineering-placement.md`（`aedb2f4`） | 记录复用 / 扩展 / 新建三态判据与 crate 落点原则；三文件四位点同 commit；xref EXIT=0 | VERIFIED |
-| MDP0-05 | 本文 §12 MC-01~MC-04 四行 + 新增 §12.3（`dbb4d6a`） | 三列全非空（建档前即成立）且经 MLT-ADR-029 建档确认；§12.1 表头标注 `[MC-01~04 经 ADR-029 确认]` | VERIFIED |
+| MDP0-05 | 本文 §12 MC-01~MC-04 四行 + 新增 §12.3（`dbb4d6a`，表头补正在本 commit） | 三列全非空（建档前即成立）且经 MLT-ADR-029 建档确认；§12.1 表头翻转为 `裁决方向[MC-01~04 经 ADR-029 确认，余为建议]`，`grep -c 建议裁决方向` = 0 | VERIFIED |
 | MDP0-06 | 主计划 §15.3 尾条后 +1 bullet（`4e80131`） | `git diff HEAD~1 --stat -- <主计划>` = `1 file changed, 1 insertion(+)`；§15.1 三层表与阶段 0~8 零改动 | VERIFIED |
 | MDP0-07 | 本文 §12.2 八行 → 拍板结论 + 责任人列（`93e462c`） | 八项结论齐备；**责任人 8 格均为「待定」** → 判据「无『待定』」正面未达 | IN_PROGRESS |
 | MDP0-08 | 本文件 + `_raw/` 三份日志 | 落盘前后各一跑 xref 均 EXIT=0；日志落 `_raw/`（gitignored，故正文摘录，不入库原件） | VERIFIED |
@@ -74,7 +74,7 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 | B5 | 55 张任务卡均六列无空格；状态集 `{NOT_STARTED, IN_PROGRESS, VERIFIED}` ⊂ 七态 |
 | B6 | MODEL-P0~P7 八个阶段八标签齐全且顺序不变 |
 | B7 | 裸 `R-` / `AC-` / `C-` 0 处 |
-| B8 | 581 行 / 56,250 B / 最大表 6 列 / 最大单元格 119 字 |
+| B8 | 581 行 / 56,259 B / 最大表 6 列 / 最大单元格 119 字 |
 | B9 | 见第 3 节（M1~M3 变红、M4 负结论登记） |
 | B10 | 全大写词 79 个，自造 0 个 |
 
@@ -98,7 +98,7 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 
 ## 7. 偏差登记（诚实披露）
 
-1. **§12.1 表头未按计划翻转为「裁决方向（ADR-029 确认）」**。原因：该表含 MC-01~MC-18 共 18 行，翻转会令未拍板的 14 行被过度宣称，触 §14「结论不得超出证据范围」。改为表头追加限定 `[MC-01~04 经 ADR-029 确认]`，仅点名已确认四项。副作用：计划 C4 的 `grep -c "建议裁决方向"` → 0 未达成（实测 1，即该表头行）；`待拍板` 仅残留于 `CH-MODEL-001` 历史行，按 §16「历史不回写」保留。
+1. **§12.1 表头采限定式，非计划原式**。计划 C4 拟写 `裁决方向（ADR-029 确认）`；但该表含 MC-01~MC-18 共 18 行，其中 14 行未拍板，无限定翻转会令未裁决行被过度宣称，触 §14「结论不得超出证据范围」。终稿写 `裁决方向[MC-01~04 经 ADR-029 确认，余为建议]`——既达成计划判据 `grep -c "建议裁决方向"` = **0**，又不越权。残留差异：`待拍板` 仍存 1 处，位于附录 A `CH-MODEL-001` 历史行（描述首版状态），按 §16「历史不回写」保留，故计划的合并 grep 判据实测 1 而非 0。
 2. **MDP0-06 的状态翻转随 `4e80131` 而非 `MDP0-08` 提交**。原因：用户决策为「按任务卡分 commit」，卡的证据与状态应同刀落地。主计划本体仍严格 `1 insertion(+)`。
 3. **不跑 `check.sh` / `deps-check.py` / `fv-contract-check.py` / `acceptance-manifest.py`**。偏离本文 §16.4 字面要求。理由：MODEL-P0 为 docs-only 零代码零 crate，四者均为 cargo / contract / manifest 门禁，不可能被 `.md` 改动影响；且 `check.sh` 首行 `exec > >(tee target/gate/gate.log)` 会清空重写 gate 产物（状态变更），`FVP0-evidence.md` 已记录既有 taskflow WIP 预存失败。MDP0-01~08 八张卡的验收判据只要求 `xref-check.py`。
 4. **`_raw/` 原件不入库**。`modlattice/.gitignore:7` = `/docs/implementation/_raw/`，故本文 §2 以摘录承载；原件路径与 SHA 见下。
@@ -122,7 +122,7 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 
 ## 10. 逐卡净退验证（worktree 隔离实跑）
 
-方法：`git worktree add --detach /tmp/mdp0-revert HEAD`，在副本内逐刀 `git revert --no-commit <sha>` → 跑 xref → `git revert --abort`。主工作树全程未被触碰（测后 `git status --porcelain` = 0 行，仅 `git worktree remove` 回收）。
+方法：`git worktree add --detach /tmp/mdp0-revert* HEAD`，在副本内逐刀 `git revert --no-commit <sha>` → 跑 xref → 回收。主工作树全程未被触碰（测后 `git status --porcelain` = 0 行，仅 `git worktree remove` 回收）。
 
 | 组 | xref 问题数 | 结论 |
 |---|---|---|
@@ -134,8 +134,9 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 | revert 93e462c（C5/MDP0-07） | 2（同上） | 无新增失效 |
 | revert 4e80131（C6/MDP0-06） | 2（同上） | 无新增失效 |
 | revert 9457375（C7/MDP0-08） | 2（同上） | 无新增失效 |
+| revert 本 commit（末刀·§12.1 表头补正） | 2（同上） | 无新增失效；失效集与对照组 `diff` = 0 行逐字相同 |
 | revert P0 七刀（全量） | — | `检查 37 个文件` → 回到基线文件数，确认本轮 +2 文件恰为 ADR-029/030 |
 
-**结论**：七组 revert 的失效集与对照组逐字相同（同为 2 项且同一措辞），即**本轮任一刀单独回退均不引入集合相等失败或路径悬空**，逐卡可净退；ADR 三文件四位点的耦合由 xref 自身保障（参 §3 M2）。
+**结论**：上列 revert 组的失效集与对照组逐字相同（同为 2 项且同一措辞），即**本轮任一刀单独回退均不引入集合相等失败或路径悬空**，逐卡可净退；ADR 三文件四位点的耦合由 xref 自身保障（参 §3 M2）。
 
 **附带发现（非本轮因由，已归入 §6）**：`xref-check.py` 在干净检出 / CI 环境不可复现——`MLT-ADR-027` 与 `MLT-ADR-028` 将 `modlattice/target/gate/*`（已 gitignore 的运行期产物）当作 Validation Evidence 路径。本地 `target/` 存在时绿，不存在时红。属平台侧既有缺陷，与 MODEL 轨道无关，本轮不改（D7 = 本次否，且改 `xref-check.py` 属门禁变更需单列）。
