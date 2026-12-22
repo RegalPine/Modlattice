@@ -54,3 +54,6 @@ pub mod tally;
 
 /// 多引擎结果组合：§12.4 语义一致性前置 + 任一分歧即 `CONFLICT`（复用 `aggregation`/`audit`，FVP5-01c）。
 pub mod multi_engine;
+
+/// 语义指纹 `SemanticFingerprint`：§6.4 规范化语义表示摘要（缓存地基，ADR-017 唯一口径 D6，FVP5-03）。
+pub mod fingerprint;
