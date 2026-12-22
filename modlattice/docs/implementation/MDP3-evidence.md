@@ -112,3 +112,22 @@ G3_open := P0_closed ∧ P1_closed ∧ P2_closed ∧ Phase8_VERIFIED
 - 落盘前基线：`xref EXIT=0 / 39 文件`（见文首）。
 - 本轮计划本体改动（§6 翻卡 + 附录 A + 对冲压缩）后复跑：`xref EXIT=0 / 39 文件`（不变，实测记录于 §8 运行日志）。
 - **净退方式**：本轮全部改动＝`modlattice/docs/implementation/MDP3-evidence.md`（新增，`git rm` 即净退）＋计划文档单刀（`git revert` 即回退）。净退后：`MDP3-evidence.md` 不存在、`grep 'MDP3-06' 计划` 状态回 NOT_STARTED、`grep CH-MODEL-005 计划` 空、xref 仍 EXIT=0 / 39 文件。每刀独立可退，对 MODEL-P0/P1/P2 已入库链零影响。
+
+## 9. 复核更新（同日晚些：闭合 MDP0-07 后的 G3 重估）
+
+> 本节为 §2~§4 取证（绑定开工基线 `e9addb3`）之后的**追加复核**，不回写原快照——原 §3 各实测值在其取证时点为真。当前状态基线计划 sha256 已推进至 `30648aa9…`。
+
+**变化事实**（依计划 §5 B1 路线图执行，非本轨道外的动作）：
+- §12.2 D1~D8 责任人 8 格由「待定」补签为「项目负责人」（单人项目：治理上「责任人」指对决策签字的 owner，非编制人数，8 格同一人为合法登记）。
+- 计划 §3 `MDP0-07` `IN_PROGRESS → VERIFIED`（正向判据「无『待定』+ 结论齐备 + 与 MC 行关闭时点互指」正面达成）；§3 P0 八卡现全 VERIFIED。
+- MLT-ADR-029/030 由 `PROPOSED → ACCEPTED`（四处同 commit：ADR 文件 + `docs/adr/index.md` 主表/逐条表 + `MLT-ARCH-015` §4.4）；计划 §12.3 G1 由「条件闭合」升级为「已闭合」。
+- 附录 A 追加 `CH-MODEL-006`。
+
+**G3 谓词重估**（对照 §2）：
+- 条件(b) `P0_closed ∧ P1_closed ∧ P2_closed`：P0 现全 VERIFIED → 条件(b) = **TRUE**（原 FALSE）。
+- 条件(a) `Phase8_VERIFIED`（B11_done ∧ B12_VERIFIED ∧ M8_done）：**仍 FALSE** —— `acceptance-manifest.py` 只读实测 verdict=BLOCKED/退出码 2（§3(b2)），4 个 `external:true` job 无真实 runner 记录，B12/M8 横幅未撤。
+- 求值：`G3_open = 条件(a) ∧ 条件(b) = FALSE ∧ TRUE = FALSE` → **G3 仍 BLOCKED，结论不变**。
+
+**§5 B1 状态**：由「硬阻塞·本轮未执行」→ **已闭合**。印证 B1 关键论断——「闭合 MDP0-07 单独满足条件(b)，但条件(a) 属主计划轨道，故 **B1 完成 ≠ G3 开闸**」。现余 T7（主计划把阶段 8 推到 VERIFIED，含 4 external job 真 runner / 需 ADR 的门禁重分类）+ T8（G3 复验翻 OPEN 后 MDP3-06 方 VERIFIED、MDP3-01 才可启动）。
+
+**MDP3-06 状态不变**：其正向判据「阶段 8 VERIFIED 证据可 ls」中的 VERIFIED 语义仍未满足（条件(a) FALSE），故 MDP3-06 保持 **IN_PROGRESS**；MDP3-01~05 保持 NOT_STARTED。本轨道仍零代码、零 crate。
