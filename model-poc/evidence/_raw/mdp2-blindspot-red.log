@@ -1,0 +1,23 @@
+[C1 rc=0 files=39]
+[C2 rc=1]
+-ADR-022=DEFERRED, MLT-ADR-023=ACCEPTED, MLT-ADR-024=ACCEPTED, MLT-ADR-025=PROPOSED, MLT-ADR-026=PROPOSED, MLT-ADR-027=ACCEPTED, MLT-ADR-028=ACCEPTED, MLT-ADR-029=PROPOSED, MLT-ADR-030=PROPOSED
+
+提示（不阻断）：
+  · adr/docs/adr/MLT-ADR-023-model-revision-discovery.md: ACCEPTED 但 commit_id 待提交后回填（阶段 0 产物未入库）
+  · adr/docs/adr/MLT-ADR-024-type-semantics-unification.md: ACCEPTED 但 commit_id 待提交后回填（阶段 0 产物未入库）
+
+✗ 发现 4 项问题：
+  ✗ reports/poc99-decoy.md: 测试目录不存在 → poc/poc-probe-common/tests
+  ✗ reports/README.md: 未索引 poc99-decoy.md
+  ✗ 报告集与 POC-RESULTS 行集不一致：有行无报告 []；有报告无行 [99]
+  ✗ POC-RESULTS.md: 缺 POC-99 行
+
+[C3 rc=1]
+ MLT-ADR-016=ACCEPTED, MLT-ADR-017=ACCEPTED, MLT-ADR-018=ACCEPTED, MLT-ADR-019=ACCEPTED, MLT-ADR-020=SUPERSEDED, MLT-ADR-021=ACCEPTED, MLT-ADR-022=DEFERRED, MLT-ADR-023=ACCEPTED, MLT-ADR-024=ACCEPTED, MLT-ADR-025=PROPOSED, MLT-ADR-026=PROPOSED, MLT-ADR-027=ACCEPTED, MLT-ADR-028=ACCEPTED, MLT-ADR-029=PROPOSED, MLT-ADR-030=PROPOSED
+
+提示（不阻断）：
+  · adr/docs/adr/MLT-ADR-023-model-revision-discovery.md: ACCEPTED 但 commit_id 待提交后回填（阶段 0 产物未入库）
+  · adr/docs/adr/MLT-ADR-024-type-semantics-unification.md: ACCEPTED 但 commit_id 待提交后回填（阶段 0 产物未入库）
+
+✗ 发现 1 项问题：
+  ✗ 报告集与 POC-RESULTS 行集不一致：有行无报告 [98]；有报告无行 []

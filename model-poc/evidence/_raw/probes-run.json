@@ -1,0 +1,220 @@
+=== stats ===
+{"selftest": "PASS", "cases": 8}
+=== identity ===
+{
+ "selftest": "PASS",
+ "languages": {
+  "uml": {
+   "digest": "2655ea4787f2af27",
+   "dual_process_equal": true,
+   "rename_invariant": true,
+   "unknown_detected": 5,
+   "unknown_injected": 5,
+   "unknown_count_equal": true,
+   "unknown_ids_match_manifest": true,
+   "every_unknown_locatable": true,
+   "PASS": true
+  },
+  "bpmn": {
+   "digest": "09d0d64d76fa0c0f",
+   "dual_process_equal": true,
+   "rename_invariant": true,
+   "unknown_detected": 5,
+   "unknown_injected": 5,
+   "unknown_count_equal": true,
+   "unknown_ids_match_manifest": true,
+   "every_unknown_locatable": true,
+   "PASS": true
+  },
+  "c4": {
+   "digest": "47c5a9311ff5fb30",
+   "dual_process_equal": true,
+   "rename_invariant": true,
+   "unknown_detected": 5,
+   "unknown_injected": 5,
+   "unknown_count_equal": true,
+   "unknown_ids_match_manifest": true,
+   "every_unknown_locatable": true,
+   "PASS": true
+  }
+ }
+}
+=== consistency ===
+{
+ "selftest": "PASS",
+ "matrix": {
+  "type": {
+   "expected": 1,
+   "detected": 1,
+   "recall_ok": true,
+   "counterexamples": [
+    {
+     "link": "L_type",
+     "pair": [
+      "c_probe_1",
+      "c_probe_4"
+     ],
+     "offending": [
+      [
+       "c_probe_4",
+       "Package"
+      ]
+     ]
+    }
+   ]
+  },
+  "cardinality": {
+   "expected": 1,
+   "detected": 1,
+   "recall_ok": true,
+   "counterexamples": [
+    {
+     "assoc": "c_probe_6",
+     "actual": 3,
+     "max": 1,
+     "pair": [
+      "c_probe_6",
+      [
+       "c_probe_1",
+       "c_probe_2",
+       "c_probe_5"
+      ]
+     ]
+    }
+   ]
+  },
+  "direction": {
+   "expected": 1,
+   "detected": 1,
+   "recall_ok": true,
+   "counterexamples": [
+    {
+     "link": "L_dir",
+     "pair": [
+      "c_probe_3",
+      "c_probe_3"
+     ]
+    }
+   ]
+  },
+  "dangling": {
+   "expected": 1,
+   "detected": 1,
+   "recall_ok": true,
+   "counterexamples": [
+    {
+     "link": "L_dangling",
+     "missing": [
+      "MISSING_X"
+     ],
+     "pair": [
+      "MISSING_X",
+      "c_probe_5"
+     ]
+    }
+   ]
+  }
+ }
+}
+=== mapping ===
+{
+ "selftest": "PASS",
+ "mapping": {
+  "uml": {
+   "fidelity": {
+    "source_elements": 75,
+    "distinct_identities": 75,
+    "structural_restorable": true,
+    "inverse_lookup_ok": true
+   },
+   "semantic_loss_dropped_attrs": {
+    "name": 75
+   },
+   "PASS": true
+  },
+  "c4": {
+   "fidelity": {
+    "source_elements": 75,
+    "distinct_identities": 75,
+    "structural_restorable": true,
+    "inverse_lookup_ok": true
+   },
+   "semantic_loss_dropped_attrs": {
+    "description": 75,
+    "name": 75
+   },
+   "PASS": true
+  }
+ },
+ "note": "映射保的是身份可还原，显示名/描述作为已声明的语义损失单列，非静默丢弃"
+}
+=== budget ===
+{
+ "selftest": "PASS",
+ "checks": {
+  "budget_fields": true,
+  "two_acquired": true,
+  "running_eq_cap": true,
+  "third_blocked": true,
+  "queue_stays_empty": true,
+  "after_release_running1": true,
+  "reacquire_accepted": true,
+  "bounded_queue_rejects": true
+ },
+ "mapping_12_to_3": {
+  "projected": [
+   [
+    "WallClockTimeout",
+    "墙钟超时",
+    "timeout_ms（逐字对齐）",
+    "PROJECTED"
+   ]
+  ],
+  "partial": [
+   "BudgetId",
+   "ExecutionId"
+  ],
+  "none_to_p7": [
+   "CpuQuota",
+   "MemoryLimit",
+   "DiskLimit",
+   "NetworkPolicy",
+   "ProcessLimit",
+   "CpuTimeLimit",
+   "Priority",
+   "CancellationPolicy",
+   "BudgetStatus"
+  ],
+  "present_only_no_spec": [
+   "max_stdout_bytes",
+   "max_stderr_bytes"
+  ]
+ },
+ "spec_total": 12
+}
+=== timing-summary (recompute) ===
+{"recompute": "PASS", "drift": []}
+=== blindspot ===
+{
+ "selftest": "PASS",
+ "baseline_files": 39,
+ "checks": {
+  "C1_blindspot": {
+   "rc": 0,
+   "files": 39,
+   "baseline": 39,
+   "PASS": true
+  },
+  "C2_prefix_switch": {
+   "rc": 1,
+   "has_msg": true,
+   "PASS": true
+  },
+  "C3_set_live": {
+   "rc": 1,
+   "has_msg": true,
+   "PASS": true
+  }
+ },
+ "note": "xref EXIT=0 不构成 P2 验收；本 canary 证明 MPOC 前缀是盲区且集合校验仍活"
+}

@@ -1,0 +1,9 @@
+execution_id=EXEC-05e4e83-57303-121116
+=== env ===
+os Darwin 25.6.0
+cpu arm
+ncpu 8
+py 3.14.3
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+mem 17179869184
+head=05e4e83

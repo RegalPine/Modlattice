@@ -1,0 +1,8 @@
+# MODEL-P2 throwaway 探针目录的自带忽略（根 .gitignore 零改动）
+# 合成夹具生成物、原始计时 jsonl、stdout 大件一律不入库；仅入库生成器 + manifest + 报告 + 源码。
+fixtures/generated/
+evidence/running-log/
+*.jsonl
+*.timing
+__pycache__/
+*.pyc

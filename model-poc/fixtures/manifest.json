@@ -1,0 +1,103 @@
+{
+ "seed": 20261222,
+ "sizes": {
+  "probe": {
+   "elements": 30,
+   "relationships": 40
+  },
+  "S0": {
+   "elements": 100,
+   "relationships": 200
+  },
+  "S1": {
+   "elements": 1000,
+   "relationships": 3000
+  },
+  "S2": {
+   "elements": 10000,
+   "relationships": 30000
+  }
+ },
+ "unknown_counts": {
+  "probe": {
+   "uml": 5,
+   "bpmn": 5,
+   "c4": 5
+  },
+  "S0": {
+   "uml": 0,
+   "bpmn": 0,
+   "c4": 0
+  },
+  "S1": {
+   "uml": 0,
+   "bpmn": 0,
+   "c4": 0
+  },
+  "S2": {
+   "uml": 0,
+   "bpmn": 0,
+   "c4": 0
+  }
+ },
+ "unknown_ids": {
+  "probe": {
+   "uml": [
+    "UNK_0",
+    "UNK_1",
+    "UNK_2",
+    "UNK_3",
+    "UNK_4"
+   ],
+   "bpmn": [
+    "BUNK_0",
+    "BUNK_1",
+    "BUNK_2",
+    "BUNK_3",
+    "BUNK_4"
+   ],
+   "c4": [
+    "u0",
+    "u1",
+    "u2",
+    "u3",
+    "u4"
+   ]
+  },
+  "S0": {
+   "uml": [],
+   "bpmn": [],
+   "c4": []
+  },
+  "S1": {
+   "uml": [],
+   "bpmn": [],
+   "c4": []
+  },
+  "S2": {
+   "uml": [],
+   "bpmn": [],
+   "c4": []
+  }
+ },
+ "injected_conflicts": {
+  "type": 1,
+  "direction": 1,
+  "dangling": 1,
+  "cardinality": 1
+ },
+ "conflict_detail": {
+  "type": [
+   "c_probe_1~Package(c_probe_4)"
+  ],
+  "direction": [
+   "c_probe_3->c_probe_3"
+  ],
+  "dangling": [
+   "MISSING_X->c_probe_5"
+  ],
+  "cardinality": [
+   "c_probe_6:3>1"
+  ]
+ }
+}
