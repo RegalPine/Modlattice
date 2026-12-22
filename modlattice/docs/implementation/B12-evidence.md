@@ -1018,6 +1018,34 @@ ACC_EXIT=2
     内容寻址存储（属 C4/C5）。
 - **C6 完成 ≠ G3 开闸**：本批只消对表实施项 3 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定。
 
+## 追加（2026-12-22，主计划阶段 8 · C2）：golden 真链走 check.sh 记 steps
+
+> C2 不新增产品代码，而是把 golden E2E 入口 bin 的真实构建链纳入门禁记录。
+
+- **背景与真实副作用**：对表实施项 2／C1 边界里登记的「golden 真跑属环境门控」——C2 前
+  `MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` 跑 golden bin 会**失败**：bin 默认
+  用固定 `temp_dir()/taskflow-e2e`，CoreHost 在已装配的脏 `repo.db` 上重复注册 `requirement.model.create`
+  v1.0.0 → `REVISION_CONFLICT` → 宿主装配失败 → 全链短路 → `persist_evidence_ledger` 报「核心宿主未装配」。
+- **修复**（提交 `abacd60`）：bin 默认 data_dir 改为带 pid + Unix epoch 逐次唯一（与
+  `functional_tests_gt.rs`「CoreHost 不可在同一数据目录重复装配」、C9 夹具唯一性同源）；
+  `TASKFLOW_E2E_DATA_DIR` 覆写仍生效。
+- **门禁取证**（macOS arm64，HEAD `abacd60`，`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1`）：
+
+  | 事实 | 结果 |
+  |---|---|
+  | `bash scripts/check.sh` 整体 | **CHECK_SH_EXIT=0**（核心各步全绿，含 doc） |
+  | `steps.tsv` 的 `taskflow-real-run` | **PASSED**（真实构建退出码 0，经 `run_step` 合法记录，非旁路日志） |
+  | golden bin 真实构建（同一运行日志） | cargo build/test 退出码 0；tsc/vitest/vite/playwright 四步均 exit 0；verification `status=VERIFIED` |
+  | C1 平台台账（同一运行） | 真实落库 **GP-E01~E18 十八条全齐**（证明 C1 「18 类齐需 real-build」已现场达成） |
+  | `acceptance-manifest.py --steps <快照>` | 合计 `{PASSED:42, BLOCKED:6, EXEMPT:8}`，taskflow-real-run 由 BLOCKED 翻 PASSED |
+  | tracked 快照 | `docs/implementation/acceptance/steps-macos-arm64-20261222T143434Z.tsv`（target/ gitignored，快照可被 `--steps` 复算） |
+
+- **口径与边界（不夸大）**：
+  - **总验收仍 BLOCKED**：taskflow-real-run 单 job 翻 PASSED 不等于 `acceptance-manifest` 总判 PASSED——
+    余 6 项 BLOCKED 属需 Linux 宿主／Node22／图形会话／git remote 的阶段 3 外部 job，非本机可闭。
+  - **单宿主单次运行**：本快照仅证明 macOS arm64 本机的 taskflow-real-run 真实通过，不声称多环境已聚合。
+- **C2 完成 ≠ G3 开闸**：本批只把一条本机可达的真实副作用入台账，阶段 3–5 的外部依赖不受本批影响。
+
 
 
 
