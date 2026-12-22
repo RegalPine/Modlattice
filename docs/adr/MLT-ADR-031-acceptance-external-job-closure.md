@@ -1,0 +1,87 @@
+# MLT-ADR-031：验收外部 job 记录路径补齐与分级闭合原则
+
+> 承接主计划 `docs/plans/Modlattice 分阶段实现计划.md` §五 B12 实施项 7「CI 按真实环境划分」与实施项 8「必需 job／资产缺失使总验收 BLOCKED／FAILED」。本 ADR 处理实测确认的门禁**设计缺口**：`acceptance-manifest.json` 把 `tauri-native-window` 与 `remote-ci` 列为 `required:true, external:true`，但 `modlattice/scripts/check.sh` 对二者**无任何记录写入分支**——导致总验收在当前代码下数学上不可达 `PASSED`（不是「环境未跑」而是「没有把真跑结果写成结构化记录的入口」）。本文只给闭合原则与允许/禁止的处置边界，不改动判定语义、不降级任何必需项。
+
+| 字段 | 值 |
+|---|---|
+| ADR ID | MLT-ADR-031 |
+| Title | 验收外部 job 记录路径补齐与分级闭合原则 |
+| Status | PROPOSED |
+| 决策负责人 | 待定（主计划轨道，批准时补录） |
+| 日期 | 2026-12-22 |
+| 关联规范 | MLT-ARCH-015 §4.2/§4.3、MLT-IMPL-02 §11/§12、MLT-ADR-015、MLT-ADR-014 |
+| 关联 POC | 无 |
+| 关联实施批次 | B12（阶段 8 验收门禁治理，属主计划轨道） |
+
+## Context
+
+`modlattice/scripts/acceptance-manifest.py` 的判定谓词（实测 `:115-140`）为：必需 job 若在 `target/gate/steps.tsv` 无记录，则 `external‖conditional ⇒ BLOCKED`、否则 `NOT_RECORDED`；二者都不算通过。因此 `PASSED` 只能来自 check.sh 写入的**真实记录**（`record <job> PASSED <detail>`，由 `run_step` 依真实退出码产生）。
+
+实测缺口（本 ADR 建档前复核）：
+
+- check.sh 对 `linux-sandbox`（`:148-156`，非 Linux 显式记 BLOCKED）、`node22-browser-baseline`（`:158-167`，Node≠22 显式记 BLOCKED）、`taskflow-real-run`（`:169-173`）均有环境门控的记录入口；
+- 但对 `tauri-native-window`、`remote-ci` **零记录分支**——即便将来具备图形会话或接入远端 CI，也没有把它们「真跑过」写成 PASSED 的合法入口，二者永远停在「无记录 ⇒ BLOCKED」。
+- `p0-environment`（`:39-42`）在 `set -euo pipefail`（`:4`）下先跑 `python3 scripts/environment-check.py | tee …`；而 `environment-check.py`（`:85-87`）因 `tauri_native_window` 恒 `NOT_EXECUTED`、`node22` 版本不符等使总 status 非 PASSED → 进程返回非零 → 管道在 `record p0-environment` 之前中断整条门禁。即「启用完整 P0 环境预检」这个动作本身会把门禁跑崩，`p0-environment` 实际不可被判 PASSED。
+
+这三点使「阶段 8 端到端 VERIFIED → 解锁 MODEL-P3 硬闸 G3」的关键路径 `acceptance-manifest.verdict=PASSED` 在当前门禁代码下不可达，须先修记录机制本身。
+
+## Decision Drivers
+
+- 诚实红线：门禁结论只认外部真实副作用（真实退出码、真实环境标志），绝不为翻绿而放行或降级（ARCH-015 §4.3、MLT-ARCH-015 §4.4 尾句「缺 PG／Linux／Desktop 实测对应维度保持 BLOCKED，不把选型声明当验证」）。
+- 设计缺口 vs 环境缺口的区分：tauri/remote 属**缺记录入口**（代码问题，可本机修），linux/node22 属**缺运行环境**（须换宿主/装版本）——两类处置手段不同，不得混为一谈。
+- 可复算性：新增记录器必须可被任何具备条件的环境复跑，判定结果随真实条件变化，不写死。
+- 最小改动：只增加 fail-closed 的记录入口与修正中断缺陷，不改 `acceptance-manifest.json` 的 job 集合、不改 `acceptance-manifest.py` 的判定映射。
+
+## Considered Options
+
+| 选项 | 说明 | 优势 | 劣势 |
+|---|---|---|---|
+| A 删除/降级 external job | 把 tauri/remote 从 `required` 除去或置 `required:false` | 立即让总验收可达 PASSED | 语义永久缩水、历史可信度不可逆、与 ARCH-015 §4.4 尾句正面冲突；拒 |
+| B 改判定脚本硬编码放行 | 修改 `acceptance-manifest.py` 使无记录也算过 | 改动面小 | 直接伪造 PASSED，触假绿红线；拒 |
+| C 补真实记录器 + 修中断缺陷（选用） | 为 tauri/remote 增加与 linux-sandbox 同构的**环境门控**记录入口（缺前提记 BLOCKED、真跑成功才 PASSED）；修正 p0-environment 的 pipefail 中断 | 不降级、不伪造，把「不可达」变「可达但需真实条件」；缺口修复本身可本机验证 | 要真正记 PASSED 仍需相应环境（GUI 窗口 smoke、CI 运行标志），本 ADR 不消解环境依赖 |
+
+## Decision
+
+采 C，边界如下：
+
+1. **remote-ci 记录器**：新增 `MODLATTICE_GATE_REMOTE_CI=1` 门控块，仅当处于真实 CI（`GITHUB_ACTIONS=true`）时 `record remote-ci PASSED "run=… repo=… head=…"`；非 CI 显式 `record remote-ci BLOCKED`。CI 真实运行本身即该 job 的语义证据，本机无 remote 时保持 BLOCKED，绝不冒充。
+2. **tauri-native-window 记录器**：新增 `MODLATTICE_GATE_TAURI_WINDOW=1` 门控块。仅当具备真实窗口 smoke 用例（`crates/modlattice-desktop/tests/native_window_smoke.rs` 存在）、tauri CLI 可用且宿主为带图形会话的桌面时，走 `run_step` 真跑并按退出码记录；否则显式 `record tauri-native-window BLOCKED "…不以 feature 编译冒充真实窗口"`。本 ADR 记录「建 smoke harness」为剩余实施项，未落地前该项恒 BLOCKED（诚实）。
+3. **p0-environment 缺陷修正**：把 environment-check.py 调用改为捕获退出码而不让 `pipefail` 中断整条门禁，再按其 JSON 的 `status` 字段三态记录（PASSED/FAILED/BLOCKED）；FAILED 仍由末尾 `acceptance-manifest.py` 收敛为总门禁失败，不在此处 `exit`。
+4. **不触碰**：`acceptance-manifest.json` 的 job 集合与 `required/external/conditional` 标记、`acceptance-manifest.py` 的判定映射与退出码语义、`test_acceptance_manifest.py` 既有断言（本变更不改变默认无记录⇒BLOCKED 行为，remote-ci 仍应出现在 blockers 直到真跑）。
+5. **口径不变**：`acceptance.verdict=PASSED` 只是 `B12_VERIFIED` 的必要非充分项（还需对表九项未闭合列全空 + 4 external job 真 runner PASSED）；G3 属主计划轨道，本 ADR 不构成对 G3 或 MDP3-01~05 的任何放行。
+
+## Rationale
+
+把「总验收不可达 PASSED」的根因拆成设计缺口与环境缺口两类，是因为二者的正确修法截然不同：设计缺口应现在就修好（增加 fail-closed 记录入口，使门禁具备表达真跑结果的能力），环境缺口则只能通过具备条件的 runner 闭合、不可在本机伪造。选择补记录器而非降级，是为了让「PASSED」始终绑定一个真实执行事实——remote-ci 的 CI 运行、tauri 的窗口 smoke 退出码——这与 ARCH-015「不把选型/编译声明当验证」的既有硬约束一致，也保住了下游所有 VERIFIED 声明的可信度。
+
+## Consequences
+
+- check.sh 新增两个环境门控块 + 一处中断修正，属主计划轨道的门禁实施。
+- 总验收在本机仍判 BLOCKED（缺 remote 运行 / 缺图形窗口 smoke / 缺 Linux / Node≠22），本 ADR 不改变本机结论，只移除「无论什么环境都无法翻绿」的死锁。
+- 真正翻 PASSED 的前置转移为可登记的实施项：建 tauri native_window smoke harness、接入真实 remote/CI、备 Linux runner 与 Node 22。
+- 若未来某环境确不可得，仍可按 D7/D8 流程另立「需 ADR 的门禁重分类」变更单，但那是**独立决策**，须逐 job 写明理由并保持可复算，本 ADR 不预授权降级。
+
+- **可逆性**：可逆。本变更为 check.sh 追加 fail-closed 记录块与一处退出码处理，未删改任何判定语义与清单集合；撤除即净退，总验收回到「无记录⇒BLOCKED」。
+
+## Risks
+
+- R（假绿）：新增记录器若在无真实条件下被误开成 PASSED——由「仅真实环境标志/真实用例退出码才 PASSED，否则 BLOCKED」的 fail-closed 判定承接。
+- R（越权放行 G3）：把「记录入口已修」误读成「总验收已过／G3 已开」——由第 5 条口径与主计划轨道约束承接；MODEL 轨道不得据此宣布 G3。
+- R（规范冲突）：降级路径与 ARCH-015 §4.4 尾句冲突——本 ADR 明确不采降级，冲突面消解。
+
+## Validation Evidence
+
+本 ADR 为门禁治理决策记录，PROPOSED 待实施证据齐备后由决策负责人推进；建档时机器校验如下：
+
+- 缺口复核入口（本机可只读复算）：`modlattice/scripts/acceptance-manifest.py`（判定 `:115-140`）、`modlattice/scripts/acceptance-manifest.json`（`:30-33` 四 external job）、`modlattice/scripts/check.sh`（tauri/remote 无记录分支、`:39-42` p0 中断）、`modlattice/scripts/environment-check.py`（`:85-87` 写死项）。
+- 机器校验：本 ADR 建档后实跑 `python3 poc/scripts/xref-check.py` 须仍退出 0（PROPOSED 不触发 ACCEPTED 证据报告硬校验）。
+- 关联登记：`docs/adr/RISK-LEDGER.md`（B12-T7b 条目）。
+
+## Related Documents
+
+MLT-ARCH-015（§4.2/§4.3/§4.4）、MLT-IMPL-02 §11/§12、MLT-ADR-015（Linux＋bwrap Worker，实测 BLOCKED 的同构先例）、MLT-ADR-014（存储口径）、MLT-ADR-029/030（MODEL 轨道 G3 侧对齐）、主计划 §五 B12、`modlattice/docs/implementation/B12-evidence.md`。
+
+## Supersedes / Superseded By
+
+- Supersedes: 无
+- Superseded By: 无

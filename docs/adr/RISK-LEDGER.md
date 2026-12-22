@@ -295,6 +295,18 @@ Tauri 原生窗口仍 `NOT_EXECUTED`（需图形会话，CLI 存在与 feature �
 Remote MCP 生命周期由 B08 的 `modlattice-mcp/tests/remote_mcp_flow` 真实覆盖，预检已改为直接跑该用例并实测
 **PASSED（2 passed／0 failed）**；「未配置 PG 17 只读预检 DSN」一项随存储收敛作废，不再列为未取得证据。
 
+> **2026-12-22 追加（B12-T7b，MLT-ADR-031，OPEN→MITIGATING）**：实测确认总验收 `PASSED` 在当前门禁代码下
+> 不可达的根因**不只是环境**，还有**记录入口缺失**——`acceptance-manifest.json:30-33` 把 `tauri-native-window`、
+> `remote-ci` 列为 `required:true, external:true`，但 `scripts/check.sh` 对二者**无任何 `record` 分支**
+> （仅 `linux-sandbox:148-156`、`node22-browser-baseline:158-167`、`taskflow-real-run:169-173` 有门控入口）；
+> 且 `p0-environment:39-42` 在 `set -euo pipefail` 下会因 `environment-check.py:85-87` 的 `tauri_native_window`
+> 恒 `NOT_EXECUTED` 使预检非零退出而在 `record` 前**中断整条门禁**。MLT-ADR-031 采「补真实记录器」而非降级：
+> 为 remote-ci 增 `MODLATTICE_GATE_REMOTE_CI`（仅 `GITHUB_ACTIONS=true` 记 PASSED）、为 tauri 增
+> `MODLATTICE_GATE_TAURI_WINDOW`（仅真窗口 smoke 用例存在且通过才 PASSED，否则 BLOCKED），并把 p0-environment
+> 改为捕获退出码按 `status` 三态记录。**边界**：本项仅移除「任何环境都无法翻绿」的死锁，不改变本机结论——
+> 无 remote/CI、无图形会话、非 Linux、Node 24 仍使这四项真实判 BLOCKED，`acceptance-manifest` 本机仍 BLOCKED；
+> 建 tauri native_window smoke harness、接入真实 remote、备 Linux runner 与 Node 22 仍是未取得证据的实施项。
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。
