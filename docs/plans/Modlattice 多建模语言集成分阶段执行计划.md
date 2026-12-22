@@ -143,15 +143,15 @@
 
 | 编号 | 任务 | 交付物（可 ls / grep 验证） | 验收判据（可证伪） | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| MDP1-01 | 35×23 覆盖矩阵 | `MDP1-evidence.md` 覆盖矩阵节 | 35 行 × 23 列无空格；每格取值限「复用 / 扩展 / 新建 / 不适用」 | MDP0-05 | NOT_STARTED |
-| MDP1-02 | Crate 三态落点表 | 同上，映射 `MLT-MODEL-IMPL-02` §3.1~§3.17 | 17 个职责小节各有唯一落点；已存在的 `modlattice-formal` / `modlattice-traceability` 必须标「复用」 | MDP1-01 | NOT_STARTED |
-| MDP1-03 | 新建候选改动面预登记 | 同上，新建候选清单 | 每个「新建」候选列全四处：`Cargo.toml` members、`architecture.rs` 的 `CRATES`、`deps-check.py` 分组与禁令、`CURATED_API_CRATES` 判定 | MDP1-02 | NOT_STARTED |
-| MDP1-04 | 规范缺口登记 | 同上，规范缺口节（12 行） | IMPL-09~20 逐行标「规范缺口」并给承接阶段；`docs/model` **不新增任何文件** | MDP1-01 | NOT_STARTED |
-| MDP1-05 | PoC 任务树已满足项指针表 | 同上，`MLT-MODEL-POC-12` §3.1~§3.7 七组 | P0-A~P0-G 七组各有「已满足 / 待补」判定与可 ls 的证据路径 | MDP1-01 | NOT_STARTED |
-| MDP1-06 | 复用面红线核对表 | 同上，复用面节 | 本文 §13.2 复用面逐项标「已存在 + 落点 crate」或「缺口 + 承接阶段」；缺判即红 | MDP1-02 | NOT_STARTED |
-| MDP1-07 | 依赖规则冲突预判 | 同上，`MLT-MODEL-IMPL-02` §4.2 与现仓禁令对照节 | 逐条对照 `deps-check.py` 禁令集合；冲突项全部指向 §12 MC-08，不得留「待议」 | MDP1-02 | NOT_STARTED |
+| MDP1-01 | 35×23 覆盖矩阵 | `MDP1-evidence.md` 覆盖矩阵节 | 35 行 × 23 列无空格；每格取值限「复用 / 扩展 / 新建 / 不适用」 | MDP0-05 | VERIFIED |
+| MDP1-02 | Crate 三态落点表 | 同上，映射 `MLT-MODEL-IMPL-02` §3.1~§3.17 | 17 个职责小节各有唯一落点；已存在的 `modlattice-formal` / `modlattice-traceability` 必须标「复用」 | MDP1-01 | VERIFIED |
+| MDP1-03 | 新建候选改动面预登记 | 同上，新建候选清单 | 每个「新建」候选列全四处：`Cargo.toml` members、`architecture.rs` 的 `CRATES`、`deps-check.py` 分组与禁令、`CURATED_API_CRATES` 判定 | MDP1-02 | VERIFIED |
+| MDP1-04 | 规范缺口登记 | 同上，规范缺口节（12 行） | IMPL-09~20 逐行标「规范缺口」并给承接阶段；`docs/model` **不新增任何文件** | MDP1-01 | VERIFIED |
+| MDP1-05 | PoC 任务树已满足项指针表 | 同上，`MLT-MODEL-POC-12` §3.1~§3.7 七组 | P0-A~P0-G 七组各有「已满足 / 待补」判定与可 ls 的证据路径 | MDP1-01 | VERIFIED |
+| MDP1-06 | 复用面红线核对表 | 同上，复用面节 | 本文 §13.2 复用面逐项标「已存在 + 落点 crate」或「缺口 + 承接阶段」；缺判即红 | MDP1-02 | VERIFIED |
+| MDP1-07 | 依赖规则冲突预判 | 同上，`MLT-MODEL-IMPL-02` §4.2 与现仓禁令对照节 | 逐条对照 `deps-check.py` 禁令集合；冲突项全部指向 §12 MC-08，不得留「待议」 | MDP1-02 | VERIFIED |
 
-**前置规范满足性核查**：`MLT-MODEL-IMPL-01` §13 表格实读为 19 行（IMPL-02~20），`docs/model` 实际仅 IMPL-01~08，缺 12 篇；`MLT-MODEL-IMPL-02` §3.1~§3.17 共 17 个职责小节已实读；`architecture.rs` 的 `CRATES` 常量实读为 23 项。
+**前置规范满足性核查**：IMPL-01 §13 实读 19 行（IMPL-02~20）、IMPL 实存 8 篇（缺 12）；IMPL-02 §3.1~§3.17 共 17 小节；`architecture.rs` 的 `CRATES` 实读 23 项。
 
 **不做清单**：不补写 12 份缺失规范（走规范修订流程）；不建 crate（G2）；不改 `architecture.rs` / `deps-check.py` / `Cargo.toml`；不推翻 `MLT-04-02` §13 的「暂不要求」清单（D3）。
 
@@ -562,6 +562,7 @@
 |---|---|---|---|
 | CH-MODEL-001 | 2026-12-21 | 首版：绑定事实基线 commit `c4787f0`，建立 MODEL-P0~P7 八阶段、四道硬闸、MC-01~MC-18 冲突台账、D1~D8 待拍板项与四张追踪矩阵 | `docs/model/` 35 篇 MLT-MODEL；主计划 §15；`MLT-PLAN-FV-001` |
 | CH-MODEL-002 | 2026-12-22 | MODEL-P0 治理接入与 D1~D8 拍板落地（责任人待补），G1 条件闭合；逐卡判据实测见 MDP0-evidence.md | §3 / §12 / 附录 B |
+| CH-MODEL-003 | 2026-12-22 | MODEL-P1 落点判定与覆盖矩阵产出，G2 解除；逐卡判据见 MDP1-evidence.md | §4 / §12 / 附录 B |
 
 ## 附录 B 文档自检清单
 
