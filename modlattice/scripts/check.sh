@@ -71,8 +71,18 @@ python3 scripts/desktop-gate.py > target/gate/desktop-gate.json
 # 的 clippy 会真实失败并由 run_step 记 FAILED 退出，不会静默走 BLOCKED 分支变绿。
 if [[ ${desktop_status} == EXECUTED ]]; then
     echo "-- desktop feature（Tauri）门禁：EXECUTED（${desktop_reason}）--"
-    run_step desktop-feature 'Tauri feature 编译与 lint 已执行' \
-        cargo clippy -p modlattice-desktop --features desktop --all-targets -- -D warnings
+    # 附带修正（MLT-ADR-031 / 主计划阶段 1）：Tauri feature 的 clippy 与单测**合并成一条**
+    # desktop-feature 记录。旧写法把单测落在 `desktop-feature-test` 键上，而
+    # acceptance-manifest.json 里没有该 job——结果单测「真跑了但总验收看不见」，
+    # 与「每 key 单条」的跨 runner 合并规则也冲突。合并是收紧不是放宽：任一步退出码
+    # 非 0 仍记 FAILED 并中断门禁，而 PASSED 的含义变成「feature 编译/lint ＋单测均退出码 0」。
+    if cargo clippy -p modlattice-desktop --features desktop --all-targets -- -D warnings \
+        && cargo test -p modlattice-desktop --features desktop; then
+        record desktop-feature PASSED 'Tauri feature clippy -D warnings 与 cargo test 均退出码 0'
+    else
+        record desktop-feature FAILED "Tauri feature clippy／单测退出码 $?（详见 gate.log）"
+        exit 1
+    fi
 else
     echo "-- desktop feature（Tauri）门禁：BLOCKED（环境）— ${desktop_reason} --"
     echo "   核心门禁改用默认 features；未声称 Desktop 已构建或已验收。"
@@ -108,13 +118,6 @@ if python3 scripts/run-ledger.py; then
 else
     record run-ledger FAILED '运行台账写入失败（CI-evidence 缺必需字段或台账末行畸形）'
     exit 1
-fi
-
-if [[ ${desktop_status} == EXECUTED ]]; then
-    echo "-- desktop feature 单测（Tauri）--"
-    # 单测结果同样落账：不记录的话 steps.tsv 里的 desktop-feature 只覆盖到 clippy。
-    run_step desktop-feature-test 'desktop features cargo test 退出码 0' \
-        cargo test -p modlattice-desktop --features desktop
 fi
 
 echo "== 4/9 check =="
