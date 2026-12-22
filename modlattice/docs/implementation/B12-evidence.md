@@ -1006,14 +1006,16 @@ ACC_EXIT=2
   | `cargo test -p taskflow --test golden_gt_ledger` | **2 passed / 0 failed / EXIT=0** |
   | `cargo test -p taskflow --test functional_tests_gt` | **8 passed / 0 failed**（真跑体未开 env 时早退，无回归） |
   | `cargo test -p taskflow --test golden_evidence_ledger --test e2e_golden_project` | **2 + 9 passed**（C1 基线无回归） |
+  | `MODLATTICE_TASKFLOW_REAL_BUILD=1 cargo test -p taskflow --test functional_tests_gt -- --nocapture` | **8 passed / 0 failed / EXIT=0**（91.11s）：`gt_real_run_passes_every_case_against_the_generated_project` 真跑生成工程 `cargo test --test functional` worker **exit_code 0**（`EXEC-GT-REAL:gt-functional`），GT **13 条全 PASSED**（含 `gt_006b_filter_by_tag`，`all_passed:true / passed:13 / not_executed:0`）；真跑产出的 verdicts 经 `register_gt_verdicts_in_platform` 逐条落平台 `execution_evidence`，另开 store 只读回读条数==13。增量后重跑同一套 GT（`EXEC-GT-T1-AFTER`）亦 exit 0、13 PASSED |
   | `cargo clippy -p taskflow --tests --bins` | 干净（`if let Some(..).ok()` 改 `if let Ok(..)`） |
   | `python3 ../poc/scripts/xref-check.py` | **XREF_EXIT=0** |
 
 - **口径与边界（不夸大）**：
-  - **登记管道真、观测源环境门控**：本批以 hermetic 用例证明「判定→平台链登记→回读保真」这段
-    管道为真；但 GT **观测**的权威来源是生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`），属 C2 环境
-    门控。未真跑时上层传入的 verdicts 为 NOT_EXECUTED，C6 不把它伪装成 PASSED。
-  - **C6 完成 ≠ GT 真跑通过**：真跑退出码 0 且逐条 GT 落库的现场结论需 C2 环境开关，本批不代位。
+  - **登记管道真、观测源已真跑**：hermetic 用例（`golden_gt_ledger.rs`）证明「判定→平台链登记→回读保真」
+    管道为真；且 C2 已把生成工程真构建纳入可用门（`MODLATTICE_TASKFLOW_REAL_BUILD=1`），本轮已现场真跑
+    `functional_tests_gt`：13 条 GT 观测由生成工程真实产生（非合成）并逐条落平台链、回读条数==判定条数。
+  - **仍未开启浏览器维度**：`MODLATTICE_TASKFLOW_REAL_UI` 未设时 UI 维度按 NOT_EXECUTED 记录（属 C8/阶段 3），
+    C6 不把未执行的浏览器判定伪装成 PASSED。
   - **`artifact_reference` 非 CAS**：GT 证据现为 `gt-report/<gt>.json` 受控相对引用，未入 ADR-004
     内容寻址存储（属 C4/C5）。
 - **C6 完成 ≠ G3 开闸**：本批只消对表实施项 3 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定。
