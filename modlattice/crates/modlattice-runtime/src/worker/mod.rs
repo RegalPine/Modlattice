@@ -42,7 +42,10 @@ pub use command_policy::{
     AllowedProgram, CommandPolicy, EnvPolicy, Invocation, PolicyViolation, ProgramId,
     ResourceLimits, SanitizedInvocation,
 };
-pub use process::{CancelHandle, CancelToken, ExecOutcome, ExitSummary, OutputSlice};
+pub use process::{
+    CancelHandle, CancelToken, CapturedOutcome, ExecOutcome, ExitSummary, OutputSlice,
+    run_approved_capturing,
+};
 
 /// 在飞进程登记表：把「派发器的取消链路」与「真正跑着的进程组」按 `execution_id` 关联。
 ///

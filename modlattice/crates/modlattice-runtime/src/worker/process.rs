@@ -140,6 +140,19 @@ pub struct ExecOutcome {
     pub pgid: u32,
 }
 
+/// 一次受控执行连同**有界原始字节**：供 FV-P4 引擎适配器解析 `sat/unsat/unknown`
+/// 与证据链取 stdout 原文（FVP4-07）。仅比 [`ExecOutcome`] 多保留原始前缀字节，
+/// 摘要口径与 [`run_approved`] 完全一致。
+#[derive(Debug, Clone)]
+pub struct CapturedOutcome {
+    /// 执行事实（含双流摘要）。
+    pub outcome: ExecOutcome,
+    /// stdout 原始前缀字节（受 `max_stdout_bytes` 上界）。
+    pub stdout: Vec<u8>,
+    /// stderr 原始前缀字节（受 `max_stderr_bytes` 上界）。
+    pub stderr: Vec<u8>,
+}
+
 /// 执行一个已过策略的调用：在独立进程组内 spawn，有界排双流，超时／取消对整组 SIGKILL 并回收。
 ///
 /// # Errors
@@ -151,6 +164,36 @@ pub fn run_approved(
     limits: &ResourceLimits,
     cancel: &CancelToken,
 ) -> Result<ExecOutcome, WorkerError> {
+    run_impl(invocation, limits, cancel).map(|(outcome, _, _)| outcome)
+}
+
+/// 与 [`run_approved`] **完全同纪律**（同 spawn/env_clear/进程组 SIGKILL/双线程有界排空），
+/// 仅额外返回有界原始 stdout/stderr 前缀字节，供 FV-P4 引擎解析 `sat/unsat/unknown`
+/// 与证据链取 stdout 原文。追加式 API：不改 [`run_approved`] 签名、不复制进程树回收逻辑
+/// （二者共用私有 [`run_impl`]），回滚只需删本函数（无既有调用方）。
+///
+/// # Errors
+///
+/// 同 [`run_approved`]。
+pub fn run_approved_capturing(
+    invocation: &SanitizedInvocation,
+    limits: &ResourceLimits,
+    cancel: &CancelToken,
+) -> Result<CapturedOutcome, WorkerError> {
+    let (outcome, stdout, stderr) = run_impl(invocation, limits, cancel)?;
+    Ok(CapturedOutcome {
+        outcome,
+        stdout,
+        stderr,
+    })
+}
+
+/// 受控执行的唯一内部实现：[`run_approved`] 与 [`run_approved_capturing`] 共用，保证行为零漂移。
+fn run_impl(
+    invocation: &SanitizedInvocation,
+    limits: &ResourceLimits,
+    cancel: &CancelToken,
+) -> Result<(ExecOutcome, Vec<u8>, Vec<u8>), WorkerError> {
     let started = Instant::now();
     let mut command = Command::new(invocation.program.as_str());
     command
@@ -229,15 +272,19 @@ pub fn run_approved(
         .map_err(|_| WorkerError::Io("stderr 读线程崩溃".to_string()))?;
 
     let exit = summarize(status);
-    Ok(ExecOutcome {
-        exit,
-        stdout: slice(stdout_kept, stdout_total),
-        stderr: slice(stderr_kept, stderr_total),
-        timed_out,
-        cancelled,
-        elapsed_ms: started.elapsed().as_millis(),
-        pgid,
-    })
+    Ok((
+        ExecOutcome {
+            exit,
+            stdout: slice(&stdout_kept, stdout_total),
+            stderr: slice(&stderr_kept, stderr_total),
+            timed_out,
+            cancelled,
+            elapsed_ms: started.elapsed().as_millis(),
+            pgid,
+        },
+        stdout_kept,
+        stderr_kept,
+    ))
 }
 
 /// 有界排空一个流：最多保留 `cap` 字节用于摘要，但**继续读到 EOF** 防死锁；返回 (保留, 总量)。
@@ -291,11 +338,11 @@ fn summarize(status: Option<std::process::ExitStatus>) -> ExitSummary {
 }
 
 /// 由保留字节与总量组装 [`OutputSlice`]。
-fn slice(kept: Vec<u8>, total: u64) -> OutputSlice {
+fn slice(kept: &[u8], total: u64) -> OutputSlice {
     let captured_bytes = kept.len();
     let truncated = total > captured_bytes as u64;
     OutputSlice {
-        digest: ContentDigest::of_bytes(&kept),
+        digest: ContentDigest::of_bytes(kept),
         captured_bytes,
         total_bytes: total,
         truncated,
@@ -338,7 +385,7 @@ mod tests {
     #[test]
     fn output_slice_marks_truncation_and_digests_prefix() {
         let kept = vec![b'a'; 10];
-        let s = slice(kept, 4096);
+        let s = slice(&kept, 4096);
         assert!(s.truncated);
         assert_eq!(s.captured_bytes, 10);
         assert_eq!(s.total_bytes, 4096);
