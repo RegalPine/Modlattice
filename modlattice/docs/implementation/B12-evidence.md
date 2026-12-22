@@ -1142,6 +1142,33 @@ ACC_EXIT=2
 - **门禁解耦**：本节取证走 `scripts/c8-browser-e2e.sh` 独立编排，**未新增 check.sh 门禁步**（避免污染总验收语义）；
   浏览器维度作 `MODLATTICE_TASKFLOW_REAL_UI`/阶段 3 外部门控的既有定位不变。
 
+## 追加（2026-12-22，主计划阶段 8）：阶段 2 剩余项与阶段 4/5 阻塞的逐条取证（不假装闭合）
+
+> 目的：把「本机可闭、决策无关」与「须外部资源 / 治理—架构裁决」严格分开，留精确代码/ADR 锚点，
+> 防后续以「补个实现」为名凭空写侧特性或伪造 PASSED。
+
+- **C3（A7 发布写侧端点）— 治理裁决阻塞（已取证）**：`PrototypeRegistryRepository::publish_version`
+  （`prototype_store.rs:301-401`）**已实现且状态守卫完整**（VALIDATED→PUBLISHED 真回读、DRAFT/VALIDATING/未授权
+  authority→Conflict、未登记→NotFound，见 `:637-727` 两例）。缺口在 REST 侧无 `POST /prototypes/:id/publications`
+  路由（`controllers/prototypes.rs` 仅 `validate_prototype` 且为 503 存根），且 `publish_version` 签名
+  `(prototype_id, version, at)` **不携 tenant/actor**——计划字面「审计行记发布者/授权」需写侧审计语义裁决（同 A2 写侧收口），
+  非本机可凭空定。`prototypes.rs:76-81` 不接 `POST /publications` 属该裁决未落的现状，非漏接。
+- **C8-生成 / C10（Server 隔离 Worker）— 架构—治理阻塞（已取证）**：
+  - `controllers/generations.rs:104-109/112-117` `plan_generation`/`run_generation` 为无条件 503 存根（写侧未接）。
+  - `crates/modlattice-server/src/execution_worker.rs:57-70` `WorkerManager` 为骨架；`MLT-ADR-015-execution-isolation-worker.md`
+    状态 **DEFERRED**，正文明确「Server 基线固定 Linux＋bubblewrap；缺 bwrap…不退回 cwd 隔离」（:45）、「真实 Worker
+    尚未交付」（:48）、且「刻意不建 `ExecutionProvider` trait，避免用本地形状猜测服务端形状」（R-009, :100）。
+    故在 Darwin 上补一个进程隔离 Worker 会直接违反本 ADR 口径——属环境+架构双重阻塞，不得伪闭。
+- **C7（标签增量接渲染链）— 架构阻塞（已取证）**：`phase4_generation::execute_indexed` 无模型标签入口，
+  需渲染链模型化；属架构演进，本路线图不预排其代码。
+- **阶段 3/4/5 — 外部资源阻塞**：node22（需 Node 22 安装授权）、linux-sandbox（需 Linux 宿主）、
+  tauri-native-window（需图形会话）、remote-ci（需 git remote + push 授权）均无本机可达途径；
+  `acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2），与上述一致。
+
+**阶段 2 本机可闭项收口现状**：C1/C2/C4/C5/C6/C9 已闭；C8 三段（模型/来源导入/审批）已闭、生成段如上阻塞。
+**G3 仍 BLOCKED**：条件(b)（P0/P1/P2 闭合）=TRUE，条件(a)（阶段8 VERIFIED）=FALSE。解锁需用户提供外部资源
+（remote+push/Linux/Node22/GUI）或对 C3/C7/generations 写侧、golden 遗留行租户归属作治理口径裁决。
+
 
 
 
