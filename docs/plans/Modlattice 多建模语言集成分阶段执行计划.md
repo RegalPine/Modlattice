@@ -17,7 +17,7 @@
 
 覆盖四项：多模型 PoC 验证阶段、工程实现阶段、与现有代码/规范对齐、与 `docs/fv` 轨道衔接。粒度为可执行任务级（单卡 0.5~2 人日）。不覆盖主计划阶段 0~8 编排、工作台 UI，以及 `docs/model` 缺失的 12 篇 IMPL 规范补写（只登记为规范缺口）。
 
-**核心结论（决定本文骨架）**：`docs/model` 是治理孤岛——35 篇全部 git untracked、全仓零引用、未登记进 `MLT-BASE-01` §3.1 系列清单、对 `MLT-14-05` 零引用；且与主计划 §15.1/§15.3 正面冲突（L3 属演进期）。故本文采用双段结构：**MODEL-P0~P2 可立即执行（docs-only + ADR + throwaway PoC），MODEL-P3~P7 全挂在「主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED」硬闸之后**。
+**核心结论（决定本文骨架）**：`docs/model` 是治理孤岛——35 篇全部 git untracked、全仓零引用、未登记进 `MLT-BASE-01` §3.1、对 `MLT-14-05` 零引用；且与主计划 §15.1/§15.3 正面冲突（L3 属演进期）。故本文采用双段结构：**MODEL-P0~P2 可立即执行（docs-only + ADR + throwaway PoC），MODEL-P3~P7 全挂在「主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED」硬闸之后**。
 
 ### 1.2 与规范及两条并列计划的关系
 
@@ -70,7 +70,7 @@
 
 | 断言 | 复验方式 |
 |---|---|
-| `docs/model/` 35 篇全部 untracked | `git status --porcelain docs/model`；`git ls-files docs/model` 计数为 0 |
+| `docs/model/` 35 篇全部 untracked | `git status --porcelain docs/model`；`git ls-files docs/model` 计数为 0（`80c12bd` 后为 35） |
 | MODEL 编号在 `docs/model/` 外零引用 | 全仓检索 `MLT-MODEL` |
 | `MLT-BASE-01` §3.1 有 MLT-FV 行、无 MLT-MODEL 行 | 读该文档 §3.1 |
 | 现仓 23 crate + `examples/taskflow` | `modlattice/Cargo.toml` members；`architecture.rs` 的 `CRATES` 常量 |
@@ -121,7 +121,7 @@
 | MDP0-05 | MC 硬闸闭合 | 本文 §12 MC-01~MC-04 四行 | 四行「裁决方向 + 落地位置 + 关闭时点」全非空且经 ADR-029 确认；缺一即 G1 未开 | MDP0-03 | VERIFIED |
 | MDP0-06 | 主计划演进项登记 | 主计划 §15.3 尾条后新增一行指向本文档编号 | `git diff` 只增该行；§15.1 三层表与阶段 0~8 交付范围零改动 | MDP0-05 | VERIFIED |
 | MDP0-07 | 拍板项结论登记 | 本文 §12 D1~D8 八行 | 八项各有结论与责任人，无「待定」；与 MC 行关闭时点互指 | MDP0-05 | IN_PROGRESS |
-| MDP0-08 | 门禁影响预检 | `modlattice/docs/implementation/MDP0-evidence.md` | 落盘前后各跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0 且日志入 `_raw/` | MDP0-02 | NOT_STARTED |
+| MDP0-08 | 门禁影响预检 | `modlattice/docs/implementation/MDP0-evidence.md` | 落盘前后各跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0 且日志入 `_raw/` | MDP0-02 | VERIFIED |
 
 **前置规范满足性核查**：`MLT-BASE-01` §3.1、`MLT-ARCH-015` §4.4、`MLT-01-03-D14`、主计划 §15.1/§15.3 均已实读存在；ADR 001~028 已占（012 登记未建档），故新 ADR 从 029 起。
 
@@ -484,7 +484,7 @@
 
 ### 12.3 G1 闭合声明
 
-> MC-01~MC-04 四项裁决经 MLT-ADR-029 建档确认（正文以该 ADR 为单一真源），G1 **条件闭合**：该 ADR 现 `PROPOSED`，转 `ACCEPTED` 前置为决策负责人登记。MC-05~MC-18 仍为建议方向。§2.1「不得进入 MODEL-P1 之后」按 §2.2 依赖链解读为阻断 MODEL-P1 启动（MDP1-01 依赖 = MDP0-05）。D3/D4 结论已在 P0 定，落地时点仍为 MODEL-P1。
+> MC-01~MC-04 四项裁决经 MLT-ADR-029 建档确认，G1 **条件闭合**：该 ADR 现 `PROPOSED`，转 `ACCEPTED` 前置为决策负责人登记。其余 MC 行未拍板。§2.1「不得进入 MODEL-P1 之后」按 §2.2 依赖链解读为阻断 MODEL-P1 启动（MDP1-01 依赖 MDP0-05）。D3/D4 已在 P0 定，落地仍 MODEL-P1。
 
 ## 13. 治理与门禁落点
 
@@ -544,7 +544,7 @@
 | 编号 | 风险 | 缓解 | 承接 |
 |---|---|---|---|
 | MDL-R-01 | 本文落 `docs/plans/` 即进入 FV § 引用扫描面，写错一条即令 `xref-check.py` 变红 | 只写二/三级 § 号；落笔前取目标章节集；定稿实跑 + B9 变异自检 | 附录 B B2 / B9 |
-| MDL-R-02 | 越过 L3 闸直接排工程阶段 | G3 写进 §2.1 与 §15；MODEL-P3~P7 全部标注准入 = 阶段 8 VERIFIED | §2.1 G3 |
+| MDL-R-02 | 越过 L3 闸直接排工程阶段 | G3 写进 §2.1 与 §15；MODEL-P3~P7 准入 = 阶段 8 VERIFIED | §2.1 G3 |
 | MDL-R-03 | 重复建设形式化能力 | §13.2 复用面红线 + MC-09；A08~A13 预期由 FV 承接 | MODEL-P6 |
 | MDL-R-04 | 新建 crate 触发架构双锁全红 | G2 先出落点表再建 crate；任务卡判据含四处同 commit | MODEL-P1 / MODEL-P3 |
 | MDL-R-05 | 新增 ADR 触发编号集合相等失败 | 三处同 commit 清单写入 §13.1 与 MDP0-03 / MDP0-04 判据 | MODEL-P0 |
@@ -561,6 +561,7 @@
 | 编号 | 日期 | 变更 | 依据 |
 |---|---|---|---|
 | CH-MODEL-001 | 2026-12-21 | 首版：绑定事实基线 commit `c4787f0`，建立 MODEL-P0~P7 八阶段、四道硬闸、MC-01~MC-18 冲突台账、D1~D8 待拍板项与四张追踪矩阵 | `docs/model/` 35 篇 MLT-MODEL；主计划 §15；`MLT-PLAN-FV-001` |
+| CH-MODEL-002 | 2026-12-22 | MODEL-P0 治理接入与 D1~D8 拍板落地（责任人待补），G1 条件闭合；逐卡判据实测见 MDP0-evidence.md | §3 / §12 / 附录 B |
 
 ## 附录 B 文档自检清单
 
@@ -577,4 +578,4 @@
 | B9 | 变异自检 | 故意把一条 FV § 引用改成不存在的章节或文档 → `xref-check.py` **必须变红**；测完恢复并校验 sha256 一致。四级 § 号属门禁正则不可解析形态，靠 §1.5 纪律与 B1 自检拦截，不作变异用例 |
 | B10 | 无自造词 | 全文无自造状态词、错误码、V 级标签（本文自建编号空间 `MDP*`/`MC-*`/`MDL-R-*`/`MDM*`/`CH-MODEL-*`/`MPOC-*`/`MDL-L*` 除外） |
 
-> B1 例外：`MLT-ADR-029` / `MLT-ADR-030` 为 MODEL-P0 待交付物；`MLT-MODEL-IMPL-09`~`MLT-MODEL-IMPL-20` 为 §11.2 已登记的规范缺口（`docs/model` 实际仅 IMPL-01~08）。
+> B1 例外（MODEL-P0 建档后余 12 项）：`MLT-MODEL-IMPL-09`~`MLT-MODEL-IMPL-20` 为 §11.2 已登记规范缺口（实际仅 IMPL-01~08）；`MLT-ADR-029` / `MLT-ADR-030` 已建档出集。
