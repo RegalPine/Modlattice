@@ -222,6 +222,13 @@
 > `modlattice-runtime/tests/contract_validation.rs` 的 `modlattice-f6-contract-` 同样不带 pid（当前前缀全仓唯一
 > 且仅单个测试二进制使用，故属潜在而非现实冲突）；未收敛为共享夹具前，`cargo test --workspace` 并行下仍可能重演。
 
+> **2026-12-22 追加（主计划阶段 8 · C9，部分承接 ⑥）**：`contract_validation.rs` 的 `Sandbox::new` 目录名已补
+> `std::process::id()`（形如 `modlattice-f6-contract-<pid>-<tag>-<seq>`），与同 crate 其余夹具（`integration.rs`
+> 等均已带 pid）同源收敛；`cargo test -p modlattice-runtime --test contract_validation` → **4 passed**。
+> 至此 ⑥ 点名的两处具体碰撞信道（taskflow `DataDir` A7-6 已修、runtime `contract_validation` 本批已修）均已消除。
+> **但「各测试自实现临时目录、未收敛为共享基设」这一结构性关切仍未闭合**——全仓仍有十余处测试/内联夹具
+> 各写各的 `temp_dir`，本批未抽公共夹具，故 ⑥ 保持 OPEN（由「潜在冲突」降级为「已点名信道已封堵，基设统一待续」）。
+
 > **2026-12-21 再追加（计划 §五 B12 实施项 1～9 逐条对表）**：§十一 A 组七片已全部闭合，
 > 但 A 组是按出口判据列的切片，**不等于 §五 B12 九个实施项的逐条状态**。本轮把九项逐条对到
 > 已存在的真实用例（落点见 `modlattice/docs/implementation/B12-evidence.md` 对表节）：
