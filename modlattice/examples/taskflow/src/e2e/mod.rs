@@ -588,7 +588,7 @@ impl GoldenProjectE2E {
     /// 把逐条 GT 判定事件登记进平台 `execution_evidence` 表（阶段 8 C6：GT 事件入平台链）。
     ///
     /// 与 [`Self::persist_evidence_ledger`] 同理：先建一条真实 `ExecutionRecord`
-    /// （`ExecutionType::ModelValidation`）作 FK 目标，再把每条 [`GtVerdict`] 的 canonical
+    /// （`ExecutionType::ModelValidation`）作 FK 目标，再把每条 [`gt_report::GtVerdict`] 的 canonical
     /// 载荷（[`gt_report::verdict_payload`]）按 `ContentDigest::of_canonical` 求摘要 register，
     /// `evidence_type` 取 `GOLDEN_TEST::<gt>` 使「逐条事件」可按编号回读。返回登记结果供集成测试
     /// 另开 store 回读与 `verify` 往返。
