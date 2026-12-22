@@ -632,7 +632,7 @@ detail: "0001_init：table models already exists" })`：
 | 1 E2E 按真实资产依赖运行、固定夹具、确定性不被随机 plan_id／时间戳破坏 | **已闭合** | `crates/modlattice-generation/src/template/mod.rs::deterministic_render`、`modlattice-runtime/tests/prototype_engineering_e2e.rs::engineering_plan_executes_deterministically_through_coordinator`、`modlattice-workspace/tests/project_baseline_freeze.rs::frozen_digest_is_deterministic_across_freeze_calls`；执行 ID 每次不同由 `e2e_golden_project.rs::e2e_execution_id_is_unique` 守住 | — |
 | 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论** |
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4＋C6） | 见上面 A4 节（变异注入均真实报红）；**C6 补 `GoldenProjectE2E::persist_gt_verdicts` 让逐条 GT 判定事件真的入 `execution_evidence` 表**（提交 `daa386d`，见下面「C6」节，回读用例 `golden_gt_ledger.rs` 2 例） | 判定→平台链登记管道已闭合；GT **观测**权威来自生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`，属 C2 环境门控），未真跑时上层传入 NOT_EXECUTED，不伪装 PASSED |
-| 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属 C4）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读归 C8 |
+| 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属证据台账自身的残余；本批 C4 已把 **Prototype 包正文**入 `content/`，与证据表引用不同一物）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读归 C8 |
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc` 只跑默认 features：`modlattice-desktop --features desktop` 的 Tauri 树文档未入门禁（属边界，不是已验） |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
@@ -976,8 +976,9 @@ ACC_EXIT=2
   - **REST 作用域回读未闭合**：golden 执行行 `tenant_id=None`（无主遗留行），`GET /api/v1/executions/:id/logs`
     是**租户作用域**内容读，按平台 fail-closed 规则对无主行不可见——本批不伪造归属，故 REST 可见性
     登记为残余，归 C8（B11 浏览器／REST 主流程回读）连同真实租户接线一并闭合。
-  - **`artifact_reference` 非 CAS**：现为 `evidence/GP-Exx.json` 受控相对引用，未入 ADR-004 内容寻址存储
-    （属 C4/C5）。
+  - **`artifact_reference` 非 CAS**：GP-E 证据行的 `artifact_reference` 现为 `evidence/GP-Exx.json` 受控相对
+    引用，未转 CAS 键（属证据台账自身的残余，与本批 C4 的「Prototype 包正文入 CAS」不同一物——见下面
+    「C4/C5」节，包正文已入 `content/`）。
 - **C1 完成 ≠ G3 开闸**：本批只消对表实施项 4 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定；
   阶段 3–5 的外部环境／授权依赖不受本批影响。
 
@@ -1016,8 +1017,8 @@ ACC_EXIT=2
     `functional_tests_gt`：13 条 GT 观测由生成工程真实产生（非合成）并逐条落平台链、回读条数==判定条数。
   - **仍未开启浏览器维度**：`MODLATTICE_TASKFLOW_REAL_UI` 未设时 UI 维度按 NOT_EXECUTED 记录（属 C8/阶段 3），
     C6 不把未执行的浏览器判定伪装成 PASSED。
-  - **`artifact_reference` 非 CAS**：GT 证据现为 `gt-report/<gt>.json` 受控相对引用，未入 ADR-004
-    内容寻址存储（属 C4/C5）。
+  - **`artifact_reference` 非 CAS**：GT 证据现为 `gt-report/<gt>.json` 受控相对引用，未转 CAS 键
+    （属证据台账自身的残余，与本批 C4 的「Prototype 包正文入 CAS」不同一物）。
 - **C6 完成 ≠ G3 开闸**：本批只消对表实施项 3 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定。
 
 ## 追加（2026-12-22，主计划阶段 8 · C2）：golden 真链走 check.sh 记 steps
@@ -1047,6 +1048,34 @@ ACC_EXIT=2
     余 6 项 BLOCKED 属需 Linux 宿主／Node22／图形会话／git remote 的阶段 3 外部 job，非本机可闭。
   - **单宿主单次运行**：本快照仅证明 macOS arm64 本机的 taskflow-real-run 真实通过，不声称多环境已聚合。
 - **C2 完成 ≠ G3 开闸**：本批只把一条本机可达的真实副作用入台账，阶段 3–5 的外部依赖不受本批影响。
+
+## 追加（2026-12-22，主计划阶段 8 · C4/C5）：Prototype 包正文入内容寻址存储（CAS）
+
+> 对表实施项 4 边界（`artifact_reference`／包正文「属 C4/C5」）与本节闭合。
+
+- **真实副作用**：注册链 `examples/taskflow/src/e2e/phase3_registry.rs` 的 `register_and_publish` 在 fs 入库后新增
+  `stage_package_content`——把包树逐文件按 SHA-256 内容寻址落 `data_dir/content/`（与 SqliteStore 同源的
+  ADR-014 备份单元），并落一份「relpath → 摘要」canonical 索引 blob，其 `cas:<index>` 指针写入版本行
+  新列 `content_ref`（`migrations/0016_prototype_content_ref.sql`，可空、向后兼容）。内容接口以闭包注入，
+  实现在领域 crate `modlattice-prototype` 的 `PrototypeLoader::{stage_content_package, resolve_content_package,
+  is_content_ref}`——`package_ref` 语义与装载热路径不变（`prototype_registry.rs::package_root_comes_from_the_registry_record`
+  仍绿）。
+- **取证**（`examples/taskflow/tests/golden_content_package.rs` 2 例，真实宿主链）：
+
+  | 判据 | 结果 |
+  |---|---|
+  | 版本行携带 `cas:` 指针 | ✅ `content_ref.starts_with("cas:")` |
+  | **搬走 `prototype-packages/` 后**仅凭库行 `content_ref` + `content/` 复原 | ✅ 复原 29 文件、模板 **26** 齐 |
+  | 复原包按 Registry 登记摘要装载 | ✅ `PrototypeLoader::load` 阶段 3 记「比对通过」（非仅计算） |
+  | 篡改 `content/` 一个包正文对象一字节 | ✅ 复原复验报 **DIGEST_MISMATCH**，拒产出被污染半成品包 |
+
+- **C5（A6 快照/恢复）由构造成立**：包正文既落 `content/`，即自动落入 ADR-014 已裁决的
+  快照一致单元（`backup_store.rs::snapshot` 对 `content_dir().root()` 做 `copy_tree`）；恢复实例仅凭
+  `repo.db` 的 `content_ref` 行 + 恢复出的 `content/` 即可复原并复验（缺正文即 `DIGEST_MISMATCH`），无需
+  为包正文另立备份路径。ADR-014「修订记录」已同步登记（AMEND 段）。
+- **口径与边界（不夸大）**：本批让包正文可内容寻址复原，但 `PrototypeLoader::load` 主装载入口仍以
+  `package_ref` 解析出的本地目录副本为 `asset_root`（`resolve_content_package` 是独立的复原入口，供搬运/
+  恢复场景与取证使用）；把热装载路径整体切成「直接读 CAS 字节」属后续演进，不宣称已完成。
 
 
 

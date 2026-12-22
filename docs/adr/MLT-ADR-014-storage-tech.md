@@ -83,6 +83,14 @@
 - **验证**：`examples/taskflow/tests/golden_backup_restore.rs`——主实例退役后仅用快照恢复到空实例，逐条回读证据链坐标（47 个模型 + 19 条修订，均过 `verify_digest()`）、生成记录指向的 Journal 主记录（行数覆盖全部写入路径）、Project Baseline 冻结摘要、10 条追溯边，并以篡改内容对象作负控（报 `DIGEST_MISMATCH` 且读路径拒绝）。
 - **边界**：示例侧 `EvidenceCollector` 落的 `evidence/*.json` 属交付件，不在平台备份范围内；平台侧证据表 `execution_evidence` 随 `repo.db` 一同恢复。
 
+### AMEND-2026-12（§十一 阶段 2 · C4：Prototype 包正文入内容寻址存储）
+
+- **结论**：Prototype 版本记录的包正文寻址由「仅 `package_ref` 指向的本地目录副本」升级为「`package_ref`（本地副本，装载热路径不变）＋ `content_ref`（`cas:<64-hex>`，指向 `content/` 里『relpath → 逐文件摘要』的 canonical 索引对象）」。逐文件正文与索引均按 SHA-256 内容寻址落 `content/`。实现：`crates/modlattice-prototype/src/services/mod.rs` 的 `PrototypeLoader::{stage_content_package, resolve_content_package, is_content_ref}`（内容接口以闭包注入，领域层不认识存储介质）；落库列 `content_ref` 见 `crates/modlattice-storage-sqlite/migrations/0016_prototype_content_ref.sql`（可空、向后兼容）；接线 `examples/taskflow/src/e2e/phase3_registry.rs`。
+- **诱因**：本 ADR 阶段 0 已裁决「产出物按内容寻址存独立目录」，但 Prototype **包正文**长期只以 `prototype-packages/` 目录整体复制存在，与该口径不一致——把该目录搬走即无从复原整包，且包正文未纳入 `content/` 的备份一致单元。
+- **与 C5（A6 快照/恢复）的关系**：包正文既落 `content/`，即自动落入本 ADR「快照范围＝`repo.db` + `content/` + `.modlattice/`」的一致单元（见 `backup_store.rs` 的 `copy_tree(content_dir().root(), …)`）；因此 A6 快照/恢复天然携带整包正文，恢复实例仅凭 `repo.db` 的 `content_ref` 行 + 恢复出的 `content/` 即可复原并复验（缺正文即报 `DIGEST_MISMATCH`），无需再为包正文另立备份路径。
+- **验证**：`examples/taskflow/tests/golden_content_package.rs` 两例——正例把 `prototype-packages/` 整树移走后仅凭库行 `content_ref` + `content/` 复原整包（模板数 26、整包文件数 29），复原包按 Registry 登记摘要 `PrototypeLoader::load` 阶段 3 记「比对通过」；负例篡改 `content/` 里一个包正文对象一字节，复原复验摘要不符即报 `DIGEST_MISMATCH`，拒绝产出被污染的半成品包。
+- **可逆性/边界**：`content_ref` 可空，历史行与未走 CAS 入库的登记为 `NULL`（回落 `package_ref` 本地副本），`package_ref` 语义不变；内容寻址目录格式变更仍须走兼容性与迁移治理（承本 ADR 既有约束）。
+
 ## Related Documents
 
 ADR-004（Repository Adapter 与两阶段协议）、ADR-010（Traceability 与 Evidence）、ADR-012（Local 与 Server 部署结构，阶段 7）；ARCH-015 §9、ARCH-005 §6.2。
