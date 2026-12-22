@@ -231,6 +231,7 @@ MODEL 轨道（MLT-PLAN-MODEL-001 MODEL-P0）经全局查重后新增：
 | 编号 | 主题 |
 |---|---|
 | MLT-ADR-029 | MODEL 轨道与平台/FV 权威口径对齐（MODEL-P0 MDP0-03 建档，PROPOSED） |
+| MLT-ADR-030 | MODEL 轨道工程落点与 crate 归并原则（MODEL-P0 MDP0-04 建档，PROPOSED） |
 
 根与实施目录共用唯一登记表，实施 ADR-006 为标明所属主记录的历史补充，不能作为第二份同编号主记录。历史 PoC 仍按其原始 PROPOSED／DEFERRED 分级；后续实施 ACCEPTED 必须单独关联 Implementation Evidence。Embedded 和 Remote 都属于现行完整 P0。缺 PG／Linux／Desktop 实测时对应维度保持 BLOCKED，不把选型声明当验证。
 

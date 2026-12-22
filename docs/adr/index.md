@@ -39,6 +39,7 @@
 | MLT-ADR-027 | FV 实现语言与技术选型冻结（Rust 全同步栈复用；关闭 FV-IMPL-ADR-008 语言维度） | ACCEPTED | 无 | FV 轨道 | 2026-12-22 | modlattice/docs/implementation/FVP3-evidence.md@e8d2bed | - |
 | MLT-ADR-028 | FV 引擎适配落点与进程端口倒置（叶子 crate + 依赖倒置 + Z3 安全边界，FV-P4 FVP4-04/05/06 建档） | ACCEPTED | POC-07 | FV 轨道 | 2026-12-22 | modlattice/target/gate/fv-z3.json@fd44539 | - |
 | MLT-ADR-029 | MODEL 轨道与平台/FV 权威口径对齐（V 级命名 / PoC 编号空间 / 状态词表 / L3 准入 / FSIR↔FV） | PROPOSED | 无 | 待定 | - | - | - |
+| MLT-ADR-030 | MODEL 轨道工程落点与 crate 归并原则（复用/扩展/新建三态判据） | PROPOSED | 无 | 待定 | - | - | - |
 
 ## 历史编号映射与现行范围
 - 根 ADR-019（Template Engine）和 ADR-020（Generation Journal）保持编号；实施目录原 ADR-019（rmcp）重编号 ADR-021，原 ADR-020（stdio）重编号 ADR-022。
@@ -89,6 +90,7 @@
 | MLT-ADR-027 | `MLT-ADR-027-fv-implementation-language.md` | 已建，ACCEPTED（FV-P3 FVP3-11：准入审计 PASSED_WITH_CONDITIONS 后冻结 FV 实现语言=Rust 全同步栈；jsonschema/serde_yaml 提为 formal 生产依赖并更正计划 §5:151 措辞；摘要唯一复用 kernel::ContentDigest；SQLite-only 沿用；criterion 同步 baseline 不入自动门禁；关闭 FV-IMPL-ADR-008/CORE-REVIEW-ADR-008 语言维度。半可逆） |
 | MLT-ADR-028 | `MLT-ADR-028-fv-engine-adapter-placement.md` | 已建，ACCEPTED（FV-P4 FVP4-04/05/06：formal-engine = FV 分组叶子（仅 kernel+formal+serde）零 FFI/零异步；双端口依赖倒置——高层 VerificationEngineAdapter + 低层 EngineProcess，runtime WorkerEngineProcess 实现并反向注入复用 run_approved_capturing；Z3 走独立 CommandPolicy 绝不进 default_for；classify 委托 formal::result_semantics（SAT 永不产 PROVED）；缺引擎 UnavailableEngine 诚实 NOT_EXECUTED 保留义务行；三入口同源注册唯一 model.verify.formal。半可逆） |
 | MLT-ADR-029 | `MLT-ADR-029-model-terminology-alignment.md` | 已建，PROPOSED（MODEL-P0 MDP0-03 docs-only：MC-01 验证层次改 `MDL-L0~L4`、MC-02 探针前缀改 `MPOC-nn`、MC-03 状态映射既有三套不新增 namespace、MC-04 L3 挂 G3 登记独立演进项，另固定 FSIR↔FV 零第二套内核原则与 D7/D8 本次否。ACCEPTED 待决策负责人登记。半可逆） |
+| MLT-ADR-030 | `MLT-ADR-030-model-engineering-placement.md` | 已建，PROPOSED（MODEL-P0 MDP0-04 docs-only：MC-07 四套 crate 规划归并为复用/扩展/新建三态判据（以现仓 23 crate 为准）、D4 语言契约优先作 `modlattice-model` 新增 `language` 模块、MC-08 依赖方向以代码门禁为准、MC-06/D3 超出部分显式 `UNSUPPORTED`；本阶段零 crate 且不构成建 crate 授权（受 G2）。可逆） |
 
 > 未被任何 PoC 触达且无任何可记证据的编号（012）仍为 ARCH-015 §4.4 预留目录，**阶段 0 不预建空壳记录**；对应预研 spike 完成后按 `template.md` 建档并保持 PROPOSED/DEFERRED。已建档的 006/007/008/009/011/013/015 均携带实质内容（实测候选对比 + 待验证问题清单），非空壳。
 >
