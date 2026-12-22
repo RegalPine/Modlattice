@@ -17,6 +17,8 @@ pub mod budget;
 pub mod outcome;
 pub mod port;
 
+mod cache;
+
 pub use budget::{EngineBudget, EngineGate, EnginePermit};
 pub use outcome::{
     ModelBaselineSummary, ObligationInput, ObligationOutcome, VerificationCommand,
@@ -31,6 +33,7 @@ use modlattice_formal_engine::adapter::{
 };
 use modlattice_kernel::{DomainError, ErrorCategory, canonical};
 
+use self::cache::VerificationCache;
 use self::outcome::{attested_set, decision_projection};
 use crate::error::{ApplicationError, ApplicationResult};
 
@@ -43,6 +46,8 @@ pub struct VerificationService {
     ledger: Mutex<IdempotencyLedger>,
     gate: EngineGate,
     baseline_source: Option<Arc<dyn VerificationBaselineSource>>,
+    /// FVP5-04 验证结果缓存（进程内有界，`new()` 内部初始化→签名不变、7 调用点零 diff）。
+    cache: VerificationCache,
 }
 
 impl VerificationService {
@@ -59,6 +64,7 @@ impl VerificationService {
             ledger: Mutex::new(IdempotencyLedger::new()),
             gate,
             baseline_source,
+            cache: VerificationCache::new(),
         }
     }
 
@@ -93,6 +99,18 @@ impl VerificationService {
             IdempotencyOutcome::Fresh | IdempotencyOutcome::Reuse => {}
         }
 
+        // FVP5-04 结果缓存：幂等判定后、许可前查询（计划 D5）。引擎自报版本才参与缓存（无版本→
+        // 不缓存，无法检测场景 F 版本击穿）。命中且 §13.4 七检通过 → 复用（不占引擎许可）；
+        // 未命中/失效 → 落空至正常执行路径。
+        let engine_id = self.engine.describe().name;
+        let engine_version = self.engine.describe().version;
+        if let Some(receipt) = self
+            .cache
+            .lookup(cmd, &engine_id, engine_version.as_deref())
+        {
+            return Ok(receipt);
+        }
+
         // 并发许可：超额立即 BLOCKED，不排队（计划 R8）。
         let Some(_permit) = self.gate.try_acquire() else {
             return Err(ApplicationError::new(
@@ -105,8 +123,6 @@ impl VerificationService {
             ));
         };
 
-        let engine_id = self.engine.describe().name;
-        let engine_version = self.engine.describe().version;
         let mut tally = Tally::new();
         let mut outcomes: Vec<ObligationOutcome> = Vec::new();
 
@@ -222,7 +238,17 @@ impl VerificationService {
             }
         }
 
-        Ok(self.finish(tally, outcomes, engine_id, engine_version, cmd))
+        let cache_engine_id = engine_id.clone();
+        let cache_engine_version = engine_version.clone();
+        let receipt = self.finish(tally, outcomes, engine_id, engine_version, cmd);
+        // FVP5-04 miss 回填：仅收纳真实执行的结果（store 内部拒 NOT_EXECUTED/空行）。
+        self.cache.store(
+            cmd,
+            &cache_engine_id,
+            cache_engine_version.as_deref(),
+            &receipt,
+        );
+        Ok(receipt)
     }
 
     /// `get_baseline` 读侧：转调注入的基线端口；未装配 → `Ok(None)`（REST 记 503，不伪造）。

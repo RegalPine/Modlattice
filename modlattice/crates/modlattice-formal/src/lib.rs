@@ -27,6 +27,13 @@
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-formal";
 
+/// 验证语义规则集版本（FVP5-04 缓存键 `Semantic_Version` 维度，计划 D5）。
+///
+/// 诚实口径：本 crate 即结果映射/聚合规则的载体，其发布版本随规则集变更而递增，
+/// 故 `env!("CARGO_PKG_VERSION")` 是「决定裁决结果的语义规则版本」的真实句柄，
+/// 非臆造。规则一改即版本变 → 缓存键变 → 旧结论不被跨规则版本复用。
+pub const SEMANTIC_RULES_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// 编译期嵌入的 `contracts/` 契约资产清单（19 schema + 5 状态机 + 5 规则 + registry），
 /// 供 `tests/` 断言 `$ref` 闭包、正负例判定、状态词一致性与 registry 索引完整性。
 pub mod contracts;
@@ -57,3 +64,6 @@ pub mod multi_engine;
 
 /// 语义指纹 `SemanticFingerprint`：§6.4 规范化语义表示摘要（缓存地基，ADR-017 唯一口径 D6，FVP5-03）。
 pub mod fingerprint;
+
+/// 验证缓存：§13.2 缓存键五元组 `CacheKey` + §13.3/§13.4/§13.5 `VerificationCacheEntry`（复用 fingerprint 口径，FVP5-04）。
+pub mod cache;
