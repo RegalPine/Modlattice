@@ -1082,6 +1082,11 @@ ACC_EXIT=2
 
   与 A6 备份恢复取证（`golden_backup_restore.rs`）同一「快照→空实例→退役主实例→仅凭恢复实例回读」口径；
   ADR-014「修订记录」已同步登记（AMEND 段，含 C5 显式测试落点）。
+- **门禁取证**（macOS arm64，C5 提交 HEAD `28ea7f5`，`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh`）：
+  `CHECK_SH_EXIT=0`；`test-workspace PASSED`（`cargo test --workspace` 现含 4 例 `golden_content_package`）、
+  `taskflow-real-run PASSED`（证明 C4 的 `stage_package_content` 接入 `register_and_publish` 未破 golden 真链）、
+  `doc/deps/fv-contract/fv-gate` 均 PASSED；台账 `EXEC-28ea7f5-26610-151658` 记 **2393** 例（较 C4 基线 2391 +2，即 C5 新增两例）；
+  steps 快照入 `docs/implementation/acceptance/steps-macos-arm64-20261222T151951Z-C5.tsv`（target/ gitignored，快照可被 `--steps` 复算）。
 - **口径与边界（不夸大）**：本批让包正文可内容寻址复原，但 `PrototypeLoader::load` 主装载入口仍以
   `package_ref` 解析出的本地目录副本为 `asset_root`（`resolve_content_package` 是独立的复原入口，供搬运/
   恢复场景与取证使用）；把热装载路径整体切成「直接读 CAS 字节」属后续演进，不宣称已完成。
