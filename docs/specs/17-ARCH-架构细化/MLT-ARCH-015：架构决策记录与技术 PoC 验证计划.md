@@ -224,6 +224,7 @@ FV 轨道（MLT-PLAN-FV-001 FV-P0）经全局查重后新增：
 | MLT-ADR-025 | FV 与平台权威口径对齐（FV-P0 建档，PROPOSED） |
 | MLT-ADR-026 | FV 工程落点与存储收敛（FV-P0 建档，PROPOSED） |
 | MLT-ADR-027 | FV 实现语言与技术选型冻结（FV-P3 FVP3-11 建档，ACCEPTED） |
+| MLT-ADR-028 | FV 引擎适配落点与进程端口倒置（FV-P4 FVP4-04/05/06 建档，ACCEPTED） |
 
 根与实施目录共用唯一登记表，实施 ADR-006 为标明所属主记录的历史补充，不能作为第二份同编号主记录。历史 PoC 仍按其原始 PROPOSED／DEFERRED 分级；后续实施 ACCEPTED 必须单独关联 Implementation Evidence。Embedded 和 Remote 都属于现行完整 P0。缺 PG／Linux／Desktop 实测时对应维度保持 BLOCKED，不把选型声明当验证。
 

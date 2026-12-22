@@ -93,6 +93,7 @@ API、CLI 和 MCP 必须调用相同的 Application Service。
 | Project Engineering | CAP-PRJ | 工程项目管理 |
 | Generation Management | CAP-GEN | 工程生成 |
 | Verification Management | CAP-VER | 工程验证 |
+| Formal Verification | CAP-FV | 形式化验证判定与证据（FV 轨道，承接 MLT-ADR-028） |
 | Agent Management | CAP-AGT | Agent 管理和执行 |
 | Workflow Management | CAP-WFL | 工作流管理 |
 | Governance Management | CAP-GOV | 权限、审批和策略 |
@@ -348,6 +349,23 @@ MCP `search_models` 是同一能力的对外投影形态，其中业务接线属
 - 验证过程必须记录环境和工具版本。
 - 通过结果必须有对应证据。
 - 未执行的验证不能标记为通过。
+
+### Formal Verification 能力映射（CAP-FV，FV-P4 承接）
+
+> 本域由 `MLT-ADR-028` 确立的引擎适配落点承接。三入口（REST/CLI/MCP）**同源**于唯一平台能力 `model.verify.formal`（R0 / Model / Synchronous / 契约 `1.0.0`），经既有 `CapabilityExecutionService` 自动投影，**不新增 AppState 字段、不新建第二条服务链**（见 `MLT-ADR-028 §Decision 6`）。
+
+| Capability ID | FV 侧语义 | 领域能力 | Application Service | API | CLI | MCP Tool |
+|---|---|---|---|---|---|---|
+| CAP-FV-01 | `fv.verification.evaluate` | 执行形式化验证判定 | VerificationService | POST /models/{id}/validate | model validate | model.verify.formal |
+| CAP-FV-02 | `fv.evidence.retrieve` | 查询验证基线与证据 | VerificationService | GET /models/{id}/baseline | —（读侧无独立子命令） | —（非能力投影） |
+
+**能力约束（CAP-FV）**：
+
+- `POST /models/{id}/validate` 返回既有 `ValidationResult{valid,diagnostics,execution_id}` 形状冻结（`REV-008`）；`valid` 只反映工程/契约符合性（无 ERROR 级诊断），**绝不等于 PROVED**；Z3 结论（SATISFIABLE/UNSATISFIABLE/UNKNOWN/TIMEOUT）与 T 级只出现在 `diagnostics` 行与 `model.verify.formal` 能力输出/证据工件中，不折叠进 `valid`。
+- 未装配执行服务时两端点仍诚实回 `503 RESOURCE_UNAVAILABLE`（`execution_id=null`），不合成成功。
+- 缺 Z3 环境时装配期 `probe` 返回 None → 注入 `UnavailableEngine` → 判定诚实 `NOT_EXECUTED`/`NOT_EVALUATED`（`MLT-FV-005 §10.3`），**保留全部义务行不删**；状态词只取 §1.3 三套且划域。
+- 同一 Revision 两次调用 `decision_digest` 必须相等（canonical 投影排除 elapsed_ms/pgid/pid/wall-clock/引擎自报版本）。
+- FV 侧规范文档（`docs/fv/`）**不新增 CAP 编号**——CAP-FV 仅登记于本能力矩阵（平台侧），保持 `grep "CAP-" docs/fv` 为空。
 
 ---
 

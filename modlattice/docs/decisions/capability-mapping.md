@@ -142,3 +142,41 @@ BASE-03 映射只进矩阵与本表；运行时 `CapabilityDefinition` 的 `prov
 - [x] `MLT-ADR-023` 建档并推进 ACCEPTED，台账与主记录状态一致。
 - [ ] 三协议投影的真实接线（REST `GET /model-types`、CLI `schema types`、MCP
       `list_model_types`）属 B08；在那之前矩阵状态不得读到 Released。
+
+---
+
+## 7. FV-P4 承接（model.verify.formal ↔ CAP-FV-01）
+
+> 本节登记 FV 轨道首个真引擎（Z3）能力入口与平台能力矩阵的对应关系，权威落点由
+> `MLT-ADR-028` 冻结、矩阵侧明细见 `MLT-BASE-03 §12 Formal Verification（CAP-FV）`。
+
+### 7.1 映射结论
+
+| 运行时能力 | 矩阵结论 | 形态 | 理由 |
+|---|---|---|---|
+| `model.verify.formal` | **对应新增 CAP-FV-01**（形式化验证判定） | 唯一新增能力 | R0 / `CapabilityCategory::Model` / `ExecutionMode::Synchronous` / 契约 `1.0.0`；**不新增 `CapabilityCategory` 变体**（穷尽匹配面不变） |
+| `/models/{id}/baseline` 读侧 | **对应新增 CAP-FV-02**（证据/基线检索） | 读服务转调 | 经 `VerificationService::model_baseline` + 既有读侧 `AssetQueryPort`；非能力入口故不投影为 MCP Tool |
+
+### 7.2 三入口同源（不新建第二条链）
+
+REST/CLI/MCP **共用** `state.execution()` → `CapabilityExecutionService`：注册**一条**
+能力 `model.verify.formal` 即同时得到 REST 端点、CLI（`rest_client.rs` 走 HTTP 客户端）
+与 MCP tool（`from_descriptors` 自动投影），三侧同 `VerificationService` → 同判定，
+差异仅形态。**不新增 AppState 字段、不新建第二条服务链、不新建 `check.sh` 步骤。**
+
+### 7.3 `/validate` 与 FV 结论不合并（REV-008）
+
+`ValidationResult{valid,diagnostics,execution_id}` 形状**一字不改**；`valid` = 无 ERROR
+级诊断（工程/契约符合性），**绝不等于 PROVED**。Z3 结论（SATISFIABLE/UNSATISFIABLE/
+UNKNOWN/TIMEOUT）与 T 级只出现在 `diagnostics` 行与能力输出/证据工件中，不折叠进
+`valid`。FV 能力是**独立入口**，不并入 `/validate` 语义。
+
+### 7.4 核对项
+
+- [x] `MLT-ADR-028` 建档并推进 ACCEPTED；`index.md`（台账行 + 逐条记录文件表）与
+      `MLT-ARCH-015 §4.4` 三处同 commit，`xref-check.py` 集合相等绿。
+- [x] `MLT-BASE-03` 能力域表新增 `Formal Verification | CAP-FV` + CAP-FV-01/02 明细；
+      `docs/fv/` 仍 `grep "CAP-"` 为空（历史根因不复发）。
+- [x] 未装配态仍诚实 503 由 `routes.rs` `every_unassembled_endpoint_fails_without_synthetic_success` 锁定。
+- [x] 三入口一致性与真跑证据由 `crates/modlattice-runtime/tests/fv_engine_wiring.rs` +
+      `modlattice/target/gate/fv-z3.json` 锁定（完整链见 `FVP4-evidence.md`，FVP4-07）。

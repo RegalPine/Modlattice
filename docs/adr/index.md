@@ -37,6 +37,7 @@
 | MLT-ADR-025 | FV 与平台权威口径对齐（状态/结果/错误/编号命名空间） | PROPOSED | 无 | - | - | docs/fv/registries/state-registry.yaml；docs/fv/registries/interface-registry.yaml | - |
 | MLT-ADR-026 | FV 工程落点（双叶子 crate）与存储 SQLite-only 收敛 | PROPOSED | 无 | - | - | docs/plans/Modlattice 形式化验证分阶段执行计划.md | - |
 | MLT-ADR-027 | FV 实现语言与技术选型冻结（Rust 全同步栈复用；关闭 FV-IMPL-ADR-008 语言维度） | ACCEPTED | 无 | FV 轨道 | 2026-12-22 | modlattice/docs/implementation/FVP3-evidence.md@e8d2bed | - |
+| MLT-ADR-028 | FV 引擎适配落点与进程端口倒置（叶子 crate + 依赖倒置 + Z3 安全边界，FV-P4 FVP4-04/05/06 建档） | ACCEPTED | POC-07 | FV 轨道 | 2026-12-22 | modlattice/target/gate/fv-z3.json@fd44539 | - |
 
 ## 历史编号映射与现行范围
 - 根 ADR-019（Template Engine）和 ADR-020（Generation Journal）保持编号；实施目录原 ADR-019（rmcp）重编号 ADR-021，原 ADR-020（stdio）重编号 ADR-022。
@@ -85,6 +86,7 @@
 | MLT-ADR-025 | `MLT-ADR-025-fv-authority-alignment.md` | 已建，PROPOSED（FV-P0 docs-only：C1/C2 状态机分层、C3 错误码改名、C8 命名空间、C12 引擎时序、C13 增量主文档、C14 §17 对齐、§9.4 编号归并的权威口径裁决；机器校验待 FV-P2/P3） |
 | MLT-ADR-026 | `MLT-ADR-026-fv-engineering-placement.md` | 已建，PROPOSED（FV-P0 docs-only：C4 逻辑清单+双叶子 crate、C5 SQLite-only 收敛；覆盖 FV-IMPL-ADR-001 物理分离读法；crate 骨架待 FV-P2） |
 | MLT-ADR-027 | `MLT-ADR-027-fv-implementation-language.md` | 已建，ACCEPTED（FV-P3 FVP3-11：准入审计 PASSED_WITH_CONDITIONS 后冻结 FV 实现语言=Rust 全同步栈；jsonschema/serde_yaml 提为 formal 生产依赖并更正计划 §5:151 措辞；摘要唯一复用 kernel::ContentDigest；SQLite-only 沿用；criterion 同步 baseline 不入自动门禁；关闭 FV-IMPL-ADR-008/CORE-REVIEW-ADR-008 语言维度。半可逆） |
+| MLT-ADR-028 | `MLT-ADR-028-fv-engine-adapter-placement.md` | 已建，ACCEPTED（FV-P4 FVP4-04/05/06：formal-engine = FV 分组叶子（仅 kernel+formal+serde）零 FFI/零异步；双端口依赖倒置——高层 VerificationEngineAdapter + 低层 EngineProcess，runtime WorkerEngineProcess 实现并反向注入复用 run_approved_capturing；Z3 走独立 CommandPolicy 绝不进 default_for；classify 委托 formal::result_semantics（SAT 永不产 PROVED）；缺引擎 UnavailableEngine 诚实 NOT_EXECUTED 保留义务行；三入口同源注册唯一 model.verify.formal。半可逆） |
 
 > 未被任何 PoC 触达且无任何可记证据的编号（012）仍为 ARCH-015 §4.4 预留目录，**阶段 0 不预建空壳记录**；对应预研 spike 完成后按 `template.md` 建档并保持 PROPOSED/DEFERRED。已建档的 006/007/008/009/011/013/015 均携带实质内容（实测候选对比 + 待验证问题清单），非空壳。
 >
