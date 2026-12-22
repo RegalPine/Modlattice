@@ -20,6 +20,32 @@
 # 仍未取得的证据不因这些 job 而消失：无图形会话的 runner 不证原生窗口启动，本文件在
 # 真正看到远端绿色作业前也不声称 CI 已执行。
 #
+# 开关消费矩阵（MLT-ADR-031 附带修正：记录器必须有真实消费入口，否则「补了 record 分支」依旧
+# 等于没补——remote-ci／tauri-native-window 曾在 check.sh 有记录器但本文件从不设开关，真 runner
+# 上仍永远 NOT_RECORDED→BLOCKED，总验收还是数学不可达）。`scripts/tests/test_ci_workflow_switches.py`
+# 会把本节与 check.sh／scripts/*.py 里出现的 MODLATTICE_GATE_*／MODLATTICE_REQUIRE_* 逐个对表，
+# 少登记一个或多设一个死开关都会报红：
+#   MODLATTICE_GATE_DESKTOP          → job: desktop-native（强制真编译 Tauri 树，缺依赖报红不静默跳过）
+#   MODLATTICE_GATE_LINUX_SANDBOX    → job: linux-sandbox（只有 ubuntu runner 具备 bwrap 前提）
+#   MODLATTICE_GATE_NODE22_BROWSER   → job: web-taskflow-browser（该 job 用 setup-node 固定 22）
+#   MODLATTICE_GATE_TASKFLOW_REAL_RUN → job: web-taskflow-browser（Linux＋Node 22＋缓存的最全环境）
+#   MODLATTICE_GATE_REMOTE_CI        → job: check（GitHub Actions 自带 GITHUB_ACTIONS=true 才记 PASSED；
+#                                      本机同一脚本不开该开关，故本机永远无法凭它冒充远端 CI）
+#   MODLATTICE_GATE_TAURI_WINDOW     → job: desktop-native（真窗口 smoke 用例＋图形会话齐备才记 PASSED，
+#                                      托管 runner 无图形会话时 check.sh 记 BLOCKED，不拿 feature 编译冒充）
+#   MODLATTICE_REQUIRE_P0_ENV        → no-runner: 故意不设——environment-check.py 的 node22／bwrap／
+#                                      tauri CLI 三项在托管 runner 上必为 BLOCKED（缺 tauri CLI 还会记
+#                                      FAILED 把核心门禁压红），闭合途径是专用 self-hosted runner，属阶段 3 外部依赖
+#   MODLATTICE_GATE_FV_BENCH         → no-runner: 故意不设——本机三轮实测基准不可复现（见 B12-evidence.md
+#                                      「fv-bench 本机开关实测」节），在 CI 开它只会制造假红，该 job 保持 BLOCKED
+#   MODLATTICE_REQUIRE_LINUX_SANDBOX → internal: 由 check.sh 在 linux-sandbox 开关下自行注入，不在本文件重复设置
+#
+# 快照与聚合（主计划阶段 3）：每个 job 跑完 `bash scripts/check.sh` 后立刻用
+# `python3 scripts/steps-snapshot.py` 把 target/gate/steps.tsv（gitignored）按
+# `steps-<host>-<UTC stamp>-<commit>.tsv` 落进 tracked 目录 docs/implementation/acceptance/，
+# 随 artifact 上传；跨 runner 合并一律走 scripts/steps-merge.py（每 key 单条、同键异状态必须
+# 人工裁决并留双方原文），禁止把多份 steps 直接 cat 在一起——parse_steps 同键静默取末条会盖掉 FAILED。
+#
 # 注入面约束：本文件**不得**把 `github.event.*`（issue/PR/commit/ref 等外部可控字段）
 # 内插进 run 脚本或 checkout 参数；只用矩阵／平台变量（matrix.os／runner.os）、
 # github.workspace 与 hashFiles() 这类非外部可控量。
@@ -51,6 +77,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # 本 job 一定跑在真实远端 CI 上（GITHUB_ACTIONS 由 runner 注入），因此它是 remote-ci
+      # 记录器唯一合法的消费方：check.sh 只在此条件下记 PASSED，本机不开开关即无冒充通道。
+      MODLATTICE_GATE_REMOTE_CI: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,6 +101,14 @@ jobs:
       - name: Run workspace gate (fmt / clippy / test / check / doc / deps)
         working-directory: modlattice
         run: bash scripts/check.sh
+
+      # 把本轮真实记录按「哪个 runner·哪轮运行·哪个 commit」落进 tracked 目录（阶段 3 聚合前置）。
+      # 故意不用 continue-on-error：快照脚本在 steps 缺失或 commit 无运行台账行时报红，
+      # 因为「拿不到可溯源的记录」本身就是必须被看见的缺陷。
+      - name: Snapshot gate records into tracked acceptance dir
+        if: always()
+        working-directory: modlattice
+        run: python3 scripts/steps-snapshot.py
 
       - name: Generate test evidence
         if: always()
@@ -95,6 +133,7 @@ jobs:
           path: |
             modlattice/docs/implementation/CI-evidence.md
             modlattice/docs/implementation/RUN-LEDGER.md
+            modlattice/docs/implementation/acceptance/
             modlattice/target/gate/
           if-no-files-found: error
 
@@ -134,11 +173,15 @@ jobs:
       - name: Run gate with the Linux isolation专项
         working-directory: modlattice
         run: bash scripts/check.sh
+      - name: Snapshot gate records into tracked acceptance dir
+        if: always()
+        working-directory: modlattice
+        run: python3 scripts/steps-snapshot.py
       - name: Show what the environment专项 recorded
         if: always()
         working-directory: modlattice
         run: |
-          grep -E '^(linux-sandbox|desktop-feature|node22-browser-baseline|taskflow-real-run)[[:space:]]' target/gate/steps.tsv || true
+          grep -E '^(linux-sandbox|desktop-feature|node22-browser-baseline|taskflow-real-run|remote-ci|tauri-native-window)[[:space:]]' target/gate/steps.tsv || true
           test -s target/gate/acceptance.log
       - name: Upload gate records
         if: always()
@@ -146,6 +189,7 @@ jobs:
         with:
           name: gate-linux-sandbox
           path: |
+            modlattice/docs/implementation/acceptance/
             modlattice/target/gate/
             modlattice/docs/implementation/CI-evidence.md
           if-no-files-found: error
@@ -153,6 +197,9 @@ jobs:
   # Desktop 专项：三平台实际构建／lint／单测（计划 §五 B12 实施项 7）。
   # 边界（必须写清）：本 job 只证明 Tauri 树能编译与跑完单测；runner 无图形会话，
   # 「原生窗口启动、连接、真实操作与退出」仍属未取证（acceptance 里 tauri-native-window BLOCKED）。
+  # 开关已接上记录器（MLT-ADR-031）：托管 runner 上缺真窗口 smoke 用例／图形会话，check.sh
+  # 因此记 BLOCKED 并给出原因；具备图形会话与用例的 runner（如自托管 macOS）无需改脚本就能
+  # 产出真实记录——此前二者在 workflow 里无任何消费入口，就算环境具备也永远记不上。
   desktop-native:
     name: desktop build/lint/test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -167,6 +214,8 @@ jobs:
       # 强制开启 desktop 门禁：desktop-gate.py 会把 status 压成 EXECUTED 而去**真编译** Tauri 树，
       # 依赖缺失时报红而非静默跳过（不拿「没跑」当 Desktop 已验证）。
       MODLATTICE_GATE_DESKTOP: "1"
+      # 原生窗口记录器开关：fail-closed，只有真窗口 smoke 用例实退码 0 才记 PASSED。
+      MODLATTICE_GATE_TAURI_WINDOW: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -190,15 +239,20 @@ jobs:
       - name: Run gate with the Desktop专项
         working-directory: modlattice
         run: bash scripts/check.sh
+      - name: Snapshot gate records into tracked acceptance dir
+        if: always()
+        working-directory: modlattice
+        run: python3 scripts/steps-snapshot.py
       - name: Declare what this job does NOT prove
         if: always()
-        run: echo "仅构建／lint／单测；无图形会话 ⇒ 原生窗口启动与真实操作仍未取证。"
+        run: echo "仅构建／lint／单测；无图形会话 ⇒ 原生窗口启动与真实操作仍未取证（tauri-native-window 记 BLOCKED）。"
       - name: Upload gate records
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gate-desktop-${{ matrix.os }}
           path: |
+            modlattice/docs/implementation/acceptance/
             modlattice/target/gate/
             modlattice/docs/implementation/CI-evidence.md
           if-no-files-found: error
@@ -242,16 +296,21 @@ jobs:
       - name: Run gate with the Node 22 browser专项
         working-directory: modlattice
         run: bash scripts/check.sh
+      - name: Snapshot gate records into tracked acceptance dir
+        if: always()
+        working-directory: modlattice
+        run: python3 scripts/steps-snapshot.py
       - name: Show what the environment专项 recorded
         if: always()
         working-directory: modlattice
-        run: grep -E '^(node22-browser-baseline|taskflow-real-run|linux-sandbox)[[:space:]]' target/gate/steps.tsv || true
+        run: grep -E '^(node22-browser-baseline|taskflow-real-run|linux-sandbox|remote-ci|tauri-native-window)[[:space:]]' target/gate/steps.tsv || true
       - name: Upload gate records
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gate-browser-node22
           path: |
+            modlattice/docs/implementation/acceptance/
             modlattice/target/gate/
             modlattice/docs/implementation/CI-evidence.md
           if-no-files-found: error
