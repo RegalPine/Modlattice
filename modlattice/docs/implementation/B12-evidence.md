@@ -630,7 +630,7 @@ detail: "0001_init：table models already exists" })`：
 | 实施项 | 判定 | 现场／落点 | 未闭合部分 |
 |---|---|---|---|
 | 1 E2E 按真实资产依赖运行、固定夹具、确定性不被随机 plan_id／时间戳破坏 | **已闭合** | `crates/modlattice-generation/src/template/mod.rs::deterministic_render`、`modlattice-runtime/tests/prototype_engineering_e2e.rs::engineering_plan_executes_deterministically_through_coordinator`、`modlattice-workspace/tests/project_baseline_freeze.rs::frozen_digest_is_deterministic_across_freeze_calls`；执行 ID 每次不同由 `e2e_golden_project.rs::e2e_execution_id_is_unique` 守住 | — |
-| 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论**；C8 已用独立编排脚本 `scripts/c8-browser-e2e.sh` 给出浏览器真跑证据（模型/来源导入/审批三段真退码全 0 + `repo.db` 只读回读，见下「C8」节），但「生成」段因写侧端点未接线（`generations` plan/run 恒 503）仍阻塞、且不并入默认门禁（避免污染总验收语义） |
+| 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论**；C8 已用独立编排脚本 `scripts/c8-browser-e2e.sh` 给出浏览器真跑证据（模型/来源导入/审批三段真退码全 0 + `repo.db` 只读回读，见下「C8」节）；「生成」段于 2026-12-23 据实改写：**读侧回读已闭合**（真实 Local 宿主按 `GET /generations/{id}/diff` 回读一条真实落库的生成记录，生成前置＋四步链真退码全 0，见下「C8 生成段读侧」节），仍阻塞的只是它的**写侧**端点（`generations` plan/run 恒 503）；本项取证不并入默认门禁（避免污染总验收语义） |
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4＋C6） | 见上面 A4 节（变异注入均真实报红）；**C6 补 `GoldenProjectE2E::persist_gt_verdicts` 让逐条 GT 判定事件真的入 `execution_evidence` 表**（提交 `daa386d`，见下面「C6」节，回读用例 `golden_gt_ledger.rs` 2 例） | 判定→平台链登记管道已闭合；GT **观测**权威来自生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`，属 C2 环境门控），未真跑时上层传入 NOT_EXECUTED，不伪装 PASSED |
 | 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属证据台账自身的残余；本批 C4 已把 **Prototype 包正文**入 `content/`，与证据表引用不同一物）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读机制已在 C8 用**真实租户会话**跑通（新执行行携 `tenant=local`→`GET /executions/:id/logs` 可见，见下「C8」节）；但 golden **遗留行** `tenant_id=None` 的 REST 可见性仍未翻绿（需补真实租户归属、触 C1 台账口径，另议，不随 C8 关闭） |
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节）；**T-1 里登记的「带标签的新工程仍跑对旧 GT」残余已于 2026-12-23 由 C7 闭合**（`regenerate_from_journal_with_model` ＋ `tag_incremental_model_drives_an_in_place_re_render_of_the_project`，重渲染工程 build/test/GT 真退码全 0，见下面「C7 渲染链模型化」节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
@@ -1100,9 +1100,10 @@ ACC_EXIT=2
 
 ## 追加（2026-12-22，主计划阶段 8 · C8）：B11 §1 主流程浏览器端到端接真实 Local 宿主
 
-> 对表实施项 2/4 边界（REST 作用域回读、浏览器维度「属 C8」）与本节。**部分闭合**——
-> 四段中「模型」全链路真跑 + 「来源导入」新接 UI 真跑 + 「审批」读侧接线均已立证；仅「生成」因
-> 后端写侧端点未接线（`generations` plan/run 恒 503 存根 + 无 `POST /projects`）保持阻塞（见边界）。
+> 对表实施项 2/4 边界（REST 作用域回读、浏览器维度「属 C8」）与本节。**四段均已接真实 Local 端点**——
+> 2026-12-22 本轮立证三段：「模型」全链路真跑 ＋「来源导入」新接 UI 真跑 ＋「审批」读侧接线；
+> 2026-12-23 补上「生成」段的**读侧回读**（下面「C8 生成段读侧」节）。本节当时把「生成」整段记为
+> 阻塞（理由：写侧 plan/run 恒 503）——**该结论只对写侧成立**，读侧取证并不依赖它，已据实改写。
 
 - **工具链本机可闭（纠前判过保守）**：node v24.13.0、`apps/workbench/node_modules/.bin` 含
   playwright/vitest/vite/tsc、Chromium 已装（`chromium-1255`/`headless-1255`）。可复现编排脚本
@@ -1115,7 +1116,7 @@ ACC_EXIT=2
   | tsc | `npm run typecheck` | **0** | 无类型错误 |
   | vitest | `npm run test` | **0** | 9 文件 / **55** 例全过（本轮来 3 例来源导入） |
   | vite build | `npm run build` | **0** | 产出 `dist/` 真实构建物 |
-  | playwright | `npm run e2e`（真实宿主） | **0** | **7/7 通过**（含本轮新增/修正 4 例） |
+  | playwright | `npm run e2e`（真实宿主） | **0** | **7/7 通过**（含本轮新增/修正 4 例）；**2026-12-23 接入生成段后为 9/9**，见下面「C8 生成段读侧」节 |
 
 - **repo.db 只读回读真副作用**（主实例退役前）：`models=2`、`model_revisions=2`、`executions=2`、`approvals=0`；
   两条执行均 `SUCCEEDED`：`requirement.model.create`（创建需求模型）与 `requirement.source.import`（来源导入
@@ -1136,12 +1137,14 @@ ACC_EXIT=2
   漏捕此失败，已改为断言 **未出现「能力执行未成功」**（真 SUCCEEDED）+ 发送前 **剔除空白 `sourceId`**
   交服务端生成（与 `requirementId` 留空生成同口径）。修后现场 `requirement.source.import|SUCCEEDED`。
 - **仍未闭合（诚实边界，不宣称 C8 全闭）**：
-  - **生成**：根因是**后端生成写侧端点本身即未接线的 503 存根**——`controllers/generations.rs:104-109`
-    `plan_generation` 与 `:112-117` `run_generation` 无条件 `Err(RestError::unavailable())`（非按状态判定，而是
-    硬编码占位）；且宿主**无 `POST /projects`**（见 `ModelEditor.tsx` `ProjectCreateNotice`），空宿主连项目都造不出。
-    故即便前端 `Execution.tsx` 已接 `planGeneration`/`runGeneration`，真实驱动链仍断在两个写侧存根上（读侧
-    `list/get/diff` 已接线，`state.assets()` 可用，但造不出 `generation` 记录可读）。属后端写侧端点缺口
-    （非前端可补，补即凭空实现未经裁决的写侧特性），与 C3 同一治理类，归阶段 4 与 A 系写侧收口一并裁决。
+  - **生成写侧**（2026-12-23 收窄口径：仅指写侧，**不再是整段**）：根因是**后端生成写侧端点本身即未接线的
+    503 存根**——`controllers/generations.rs:104-109` `plan_generation` 与 `:112-117` `run_generation` 无条件
+    `Err(RestError::unavailable())`（非按状态判定，而是硬编码占位）；且宿主**无 `POST /projects`**
+    （见 `ModelEditor.tsx` `ProjectCreateNotice`）。故前端 `Execution.tsx` 虽已接 `planGeneration`/`runGeneration`，
+    浏览器驱动的「生成」写入链仍断在这两个写侧存根上。属后端写侧端点缺口（非前端可补，补即凭空
+    实现未经裁决的写侧特性），与 C3 同一治理类，归阶段 4 与 A 系写侧收口一并裁决。
+    **但本行原写的「造不出 `generation` 记录可读」不成立**：读侧 `list/get/diff` 早已接线，而记录可由
+    平台生成端口（与生产路径同一个 `GenerationRepository::save_record`）落进同一个 `repo.db`——已据此闭合读侧取证。
   - **golden REST 租户作用域回读**（C1 残余「归 C8」）：golden 执行行 `tenant_id=None`，`GET /executions/:id/logs`
     按 fail-closed 对无主行不可见——本批以**真实租户会话**跑通 workbench 主流程回读，但未把 golden 遗留行的
     REST 可见性一并翻绿（那需给 golden 执行补真实租户归属，触 C1 台账口径，另议）。故 C1 该残余不随本节关闭。
@@ -1159,8 +1162,14 @@ ACC_EXIT=2
   路由（`controllers/prototypes.rs` 仅 `validate_prototype` 且为 503 存根），且 `publish_version` 签名
   `(prototype_id, version, at)` **不携 tenant/actor**——计划字面「审计行记发布者/授权」需写侧审计语义裁决（同 A2 写侧收口），
   非本机可凭空定。`prototypes.rs:76-81` 不接 `POST /publications` 属该裁决未落的现状，非漏接。
-- **C8-生成 / C10（Server 隔离 Worker）— 架构—治理阻塞（已取证）**：
+- **C8-生成写侧 / C10（Server 隔离 Worker）— 架构—治理阻塞（已取证）**：
   - `controllers/generations.rs:104-109/112-117` `plan_generation`/`run_generation` 为无条件 503 存根（写侧未接）。
+    **根因链补全（2026-12-23 复核）**：不止 REST 层——`crates/modlattice-runtime/src/queries.rs` 只有
+    `list_generations`/`generation`/`generation_diff` 三个**读侧**方法，无 plan/run 端口方法；已注册能力里没有
+    生成执行入口（`engineering.plan` 明写「只读、不落盘」，`engineering.rs:9-10`；`"generation.run"` 仅出现在
+    `dispatch.rs:800` 的测试夹具，不是已注册处理器）。因此闭合写侧需新建能力契约＋工作区写盘语义
+    （租户/主体/幂等/审计），属需裁决的写侧特性。**与此同时也推翻了「生成段整段阻塞」：读侧不依赖它**，
+    已于 2026-12-23 本机真跑闭合（见上面「C8 生成段读侧」节）。
   - `crates/modlattice-server/src/execution_worker.rs:57-70` `WorkerManager` 为骨架；`MLT-ADR-015-execution-isolation-worker.md`
     状态 **DEFERRED**，正文明确「Server 基线固定 Linux＋bubblewrap；缺 bwrap…不退回 cwd 隔离」（:45）、「真实 Worker
     尚未交付」（:48）、且「刻意不建 `ExecutionProvider` trait，避免用本地形状猜测服务端形状」（R-009, :100）。
@@ -1179,7 +1188,8 @@ ACC_EXIT=2
   且确实能真跑，只是量测不可复现（见下面「`fv-bench` 本机开关实测」节），应归「本机可跑但证据不稳定」
   而非「无途径」。`acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2）。
 
-**阶段 2 本机可闭项收口现状**：C1/C2/C4/C5/C6/C7/C9 已闭；C8 三段（模型/来源导入/审批）已闭、生成段如上阻塞。
+**阶段 2 本机可闭项收口现状**：C1/C2/C4/C5/C6/C7/C9 已闭；C8 四段（模型/来源导入/审批/生成读侧）已闭、
+仅生成**写侧**（与 C10 一并）如上阻塞。
 **G3 仍 BLOCKED**：条件(b)（P0/P1/P2 闭合）=TRUE，条件(a)（阶段8 VERIFIED）=FALSE。解锁需用户提供外部资源
 （remote+push/Linux/Node22/GUI）或对 C3／generations 写侧、golden 遗留行租户归属作治理口径裁决。
 
@@ -1275,7 +1285,7 @@ ACC_EXIT=2
   资产漂移与 GT 矩阵双向断言保持原样且仍绿。
 - 模型化入口是**可选参数**：既有三个入口（`execute`／`execute_indexed`／`regenerate_from_journal`）签名行为
   不变，调用方不传模型时逐字节相同——默认渲染链未被重写。
-- C7 闭合**不等于**阶段 2 全闭：C3（发布写侧审计语义）、C8-生成（`controllers/generations.rs:104-117` 恒 503）、
+- C7 闭合**不等于**阶段 2 全闭：C3（发布写侧审计语义）、C8-生成**写侧**（`controllers/generations.rs:104-117` 恒 503）、
   C10（Server 隔离 Worker，MLT-ADR-015 DEFERRED）仍阻塞；阶段 3/4/5 仍需外部资源。**G3 仍 BLOCKED**。
 
 ### C7 门禁复跑（代码入 HEAD 后的真实执行）
@@ -1288,6 +1298,100 @@ ACC_EXIT=2
 `docs/implementation/acceptance/steps-macos-arm64-20261222T190536Z-7805886.tsv`，用 `--steps <绝对路径>` 独立复算
 得同一 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`——C7 是阶段 2 的代码／取证据缺口，
 **不是** manifest 里的一个 job，因此总验收计数不变（不得拿它当「翻了一项 PASSED」上报）。
+
+## 追加（2026-12-23，主计划阶段 2 · C8）：生成段**读侧**真跑闭合——原「整段阻塞」结论作废
+
+> 触发：C7 的「架构阻塞」被证实是误判后，同类结论逐条重查。C8-生成段属**同一形状的误判**：
+> 计划判据是「四段接真实 Local 端点 ＋ 每步后 `repo.db` 只读回读持久对象」（重点是**回读**），
+> 而旧结论用「写侧 REST 端点未接线」否掉了整段取证——读侧并不依赖那两个写侧端点。
+
+### 先只读核实通路存在（不看结论看代码）
+
+- `crates/modlattice-rest/src/controllers/generations.rs:80-101/123-133`：`list_generations`／`get_generation`／
+  `get_generation_diff` 三个读侧端点**真的转调 `state.assets()` 端口**（与 projects/models 同一路子），非存根；
+- `crates/modlattice-runtime/src/queries.rs:623-700`：三者下推到 `GenerationRepository` 的
+  `list_records_for_project`／`latest_record_for_request`，且 `list_generations` 强制项目作用域
+  （无 `project_id` 直接 400，不跨项目全表扫）；
+- `generation_records` 的**生产写入方确实存在**：`examples/taskflow/src/e2e/phase4_generation.rs:629-647`
+  经 `GenerationRepository::save_record` 登记——旧口径只把它当示例侧自用，所以没进 REST 取证的视野。
+
+### 变更
+
+1. `scripts/c8-browser-e2e.sh` 新增**步骤 0（生成段前置）**：用平台正式渲染入口 `taskflow-render` 把
+   一轮真实生成写进 serve 即将打开的**同一个** SQLite 文件（`$SITE/.modlattice/repo.db`），再回读
+   `request_id`/`project_id` 注入 Playwright。`RENDER_EXIT` 非 0、库不存在、ID 取不到或形状不是
+   `gen-<UUIDv7>` 一律 `exit 91`——不把脏值/空值递给浏览器去验一条不存在的记录。
+2. `apps/workbench/tests/workbench.spec.ts` 新增生成段用例（填真实记录 ID →「读取差异」→
+   `GET /api/v1/generations/{id}/diff`）：断言真实 HTTP **200**、面板 JSON 含该 `request_id`、差异条目含
+   `"action": "UPDATED"`、且不得出现「端点未接线」；ID 未注入时**直接失败**而非跳过。
+3. 同文件把原「项目列表 honest empty」升级为**真实行回读**（生成记录受 FK 约束必须挂真 Project 行，
+   `GET /projects` 因而回真实一行 → `data-state=ready` ＋行内含该 project_id）；honest empty 不变量
+   **不删**，改由受控空分页响应驱动（原反伪绿判据保留，不降级）。
+4. `crates/modlattice-local/tests/rest_read_side_flow.rs` 新增 hermetic 正例
+   `generation_records_written_by_the_platform_port_read_back_through_rest`：经平台仓储端口落一条真实
+   `generation_records`（FK 前置的真 Project 行由 `ProjectRepository::insert` 造），再走真实 HTTP 断言
+   列表按项目作用域回那一行、详情回同一 `plan_hash` 与 `journal_ref`、差异逐条 `UPDATED`/`UNCHANGED`
+   来自落库路径，并补一条「别的项目检索应为空」证明作用域是真过滤。该文件原有的生成读侧
+   只有两条负例（缺作用域→400、未知 ID→404），无一条正例——本项补的就是这个缺口。
+
+### 真跑证据（一次性编排，非默认门禁）
+
+`bash scripts/c8-browser-e2e.sh` → **EXIT=0 / `C8_CHAIN_ALL_GREEN=1`**：
+`RENDER_EXIT/TSC/VITEST/BUILD/E2E = 0/0/0/0/0`，Playwright **9 passed / 0 failed**（22.5s）。
+生成段真实记录（现场 `SITE=/tmp/mlt-c8-site.FQeUXx`）：`request_id=gen-01a29f35-f725-7419-8549-831c0d4871c6`、
+`project_id=01a29f35-f70d-763a-8dc7-bf8fe4ded432`；`repo.db` 回读 `generation_records=1`（`success=1`、
+`journal_ref=.modlattice/generation-journal.jsonl`），且既有三段回读不变（`models=2`/`model_revisions=2`/
+`executions=2`/`approvals=0`，两条执行仍 `requirement.model.create|SUCCEEDED` 与 `requirement.source.import|SUCCEEDED`）。
+
+- **可证伪负控（一次性实测，现场在 /tmp，故不作文档内可核对证据路径）**：把注入的 `request_id`
+  换成编造的 `gen-01a29f35-0000-7000-8000-000000000000` 重跑该用例 → **FAILED（报「生成差异端点未回 200」，
+  真实 404）**，说明断言绑定的是库里那一行，不是装饰性文案。
+- **门内 hermetic 证据**：`cargo test -p modlattice-local --test rest_read_side_flow` → **8 passed / 0 failed**
+  （新用例在内，进 `cargo test --workspace` 默认门禁）；`cargo clippy -p modlattice-local --all-targets
+  -- -D warnings` 与 `cargo fmt --all --check` 均干净。
+- **实测撞上的一个真实现状（据实记录，不写成「只读回读」的空话）**：刚写完的 **WAL 模式**库在 `-shm`
+  尚未建立时，`sqlite3 "file:…?mode=ro"` 会报 `unable to open database file`（不是库不可读）。脚本因此
+  允许回退到**仅 SELECT** 的普通连接取 ID，并把回退打到 stderr 显式记账；本轮生成段 ID 的读取即走了
+  该回退（日志现 `note: 只读 URI 连接未就绪…`）。首轮取证中回退提示泄进变量污染了 `GEN_ID`，用例随即
+  **真失败**而非假绿——该形状校验因此作为硬门留在脚本里。
+
+### 脚本定稿后的复跑确认 + 默认门禁复跑（真实退出码）
+
+把绿条件从「四步全 0」收紧为「**含 `RENDER_EXIT` 的五步全 0**」之后重跑一次，确认文档里的数字对应的是
+**入库那一版脚本**，而不是中途版本：
+
+- `bash scripts/c8-browser-e2e.sh` → **CHAIN_EXIT=0 / `C8_CHAIN_ALL_GREEN=1`**，
+  `SUMMARY RENDER_EXIT=0 TSC_EXIT=0 VITEST_EXIT=0 BUILD_EXIT=0 E2E_EXIT=0`；Playwright **9 passed（14.3s）**、
+  vitest **55 passed（9 文件）**；现场 `SITE=/tmp/mlt-c8-site.JLmDks`，新记录
+  `request_id=gen-01a29f5d-a302-737b-a33d-716bf7a2d5d6`、`project_id=01a29f5d-a2f8-77dd-90e8-e325ea563273`，
+  `repo.db` 回读 `generation_records|1`（明细 `…|1|.modlattice/generation-journal.jsonl`，`success=1`），
+  既有三段不变（`models|2`、`model_revisions|2`、`executions|2`、`approvals|0`，两条执行仍
+  `requirement.model.create|SUCCEEDED` 与 `requirement.source.import|SUCCEEDED`）。两次运行的记录 ID 不同
+  正是「每轮真造一条」的旁证——不是把上一轮的 ID 抄进文档。
+- **默认门禁复跑**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → **`CHECK_SH_EXIT=0`**；
+  `target/gate/steps.tsv` 共 18 行 = **17 PASSED + 1 BLOCKED**（仅 `fv-bench`，默认不开基准开关），**无 FAILED**；
+  `cargo test --workspace` **2400 passed / 0 failed**（较上轮 2399 增 1：本批新增的生成读侧 hermetic 正例）；
+  运行身份 `EXEC-31ab877-63627-195217` 同步重锚到 `CI-evidence.md` 与 `RUN-LEDGER.md`（台账只追加 1 行，
+  `commit=31ab877`、`worktree_digest=6840b280e1043e1c…`、`exit=0`、`2400/0`）。本轮门禁跑在 HEAD `31ab877`
+  ＋本批未提交改动的工作树上，绑定关系由 `worktree_digest` 承载，不声称代码已在该 commit 内。
+- steps 快照入 tracked `docs/implementation/acceptance/steps-macos-arm64-20261222T200601Z-31ab877.tsv`，用
+  `python3 scripts/acceptance-manifest.py --steps <该文件绝对路径>` 独立复算得**同一**
+  `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`——C8 生成段读侧与 C7 一样**不是** manifest 里的 job，
+  总验收计数不变（不得拿它当「又翻了一项 PASSED」上报）。
+- **一次环境事件（据实记录，未改任何门禁口径）**：本批第一次跑门禁时 `modlattice/target/` 在
+  `cargo test --workspace` 的 doc-test 阶段整体消失（日志现 `error[E0463]: can't find crate for
+  modlattice_mcp` 与 `scripts/check.sh: line 88: target/gate/test.exit-code: No such file or directory`，
+  `CHECK_SH_EXIT=1`）。排查：`scripts/` 内无 `rm -rf`／`cargo clean`；本轮会话亦未发过删除命令；磁盘余
+  60 GiB 非空间耗尽——判为**仓库外的环境侧清理**，非门禁缺陷。处置：不改脚本、不清 steps，直接在同一 HEAD
+  ＋同一改动集上重跑取上述绿证（冷编译全量重建）。
+
+### 边界（不借本项宣称写侧或 C8 全闭）
+
+- 闭合的是**生成段读侧回读**（浏览器 → 真实 Local 读侧端点 → 真库行）。生成**写侧** REST 端点仍恒 503、
+  `queries.rs` 仍无 plan/run 端口方法，**未**因本项实现或宣称（见上面「阶段 2 剩余项…」节）。
+- 生成记录由平台生成端口落库，**不是**由浏览器经 HTTP 写入：Local 侧不存在可用的生成写侧入口，
+  凭空补一个就是绕过待裁决的写侧特性。该前置已在脚本注释与用例注释里写明，不留「像是 UI 造出来的」误读。
+- 本项**未新增 check.sh 门禁步**（与既有 C8 口径一致，避免污染总验收语义）。
 
 
 
