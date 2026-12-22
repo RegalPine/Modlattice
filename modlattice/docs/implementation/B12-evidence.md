@@ -1095,7 +1095,8 @@ ACC_EXIT=2
 ## 追加（2026-12-22，主计划阶段 8 · C8）：B11 §1 主流程浏览器端到端接真实 Local 宿主
 
 > 对表实施项 2/4 边界（REST 作用域回读、浏览器维度「属 C8」）与本节。**部分闭合**——
-> 四段中「模型」全链路真跑 + 「审批」读侧接线已立证，「来源导入／生成」因前端无触发入口保持阻塞（见边界）。
+> 四段中「模型」全链路真跑 + 「来源导入」新接 UI 真跑 + 「审批」读侧接线均已立证；仅「生成」因
+> 宿主无 `POST /projects`（造不出项目→无法驱动）保持阻塞（见边界）。
 
 - **工具链本机可闭（纠前判过保守）**：node v24.13.0、`apps/workbench/node_modules/.bin` 含
   playwright/vitest/vite/tsc、Chromium 已装（`chromium-1255`/`headless-1255`）。可复现编排脚本
@@ -1106,14 +1107,15 @@ ACC_EXIT=2
   | 步骤 | 命令 | 退出码 | 事实 |
   |---|---|---|---|
   | tsc | `npm run typecheck` | **0** | 无类型错误 |
-  | vitest | `npm run test` | **0** | 9 文件 / **52** 例全过 |
+  | vitest | `npm run test` | **0** | 9 文件 / **55** 例全过（本轮来 3 例来源导入） |
   | vite build | `npm run build` | **0** | 产出 `dist/` 真实构建物 |
-  | playwright | `npm run e2e`（真实宿主） | **0** | **6/6 通过**（含本轮新增/修正 3 例） |
+  | playwright | `npm run e2e`（真实宿主） | **0** | **7/7 通过**（含本轮新增/修正 4 例） |
 
-- **repo.db 只读回读真副作用**（主实例退役前）：`models=1`、`model_revisions=1`、`executions=1`、`approvals=0`；
-  执行明细 `capability_id=requirement.model.create / status=SUCCEEDED`——浏览器「创建需求模型」经
-  **共享能力执行入口**真实落库，非合成。审批查询走真实 `GET /api/v1/approvals?principal=`（serve 注入
-  `queries.approvals`）→ 空宿主回 **200 空数组**（honest empty，非 503、非伪造待办）。
+- **repo.db 只读回读真副作用**（主实例退役前）：`models=2`、`model_revisions=2`、`executions=2`、`approvals=0`；
+  两条执行均 `SUCCEEDED`：`requirement.model.create`（创建需求模型）与 `requirement.source.import`（来源导入
+  新增一份 `requirement.source` 资产→models 从 1→2）。均由浏览器经**共享能力执行入口**真实落库，非合成。
+  审批查询走真实 `GET /api/v1/approvals?principal=`（serve 注入 `queries.approvals`）→ 空宿主回 **200 空数组**
+  （honest empty，非 503、非伪造待办）。
 - **据实修正过时负控**（`apps/workbench/tests/workbench.spec.ts`）：原用例「未接线的列表端点如实显示失败」
   断言 `GET /api/v1/projects` 回 503→`failed`，但 serve 早已注入 `queries.assets`（`controllers/projects.rs:28`
   读 `state.assets()`），实测返回 **200 空列表**→`empty`——负控前提**已随接线推进而失效**，翻绿无据。
@@ -1121,11 +1123,16 @@ ACC_EXIT=2
   ②「端点未接线（503）绝不冒充空表→failed」——因 serve 四类列表**均已接线、无真实 503 列表可打**，
   改以真实构建产物 + `page.route` 强制 503 忠实驱动 `useResource`/`describeError` 的 503→failed 契约分支
   （MLT-10-02 §4 反伪绿不变量，非改判放行）。
+- **本轮新接「来源导入」前端入口（`ModelEditor.tsx` `SourceImportPanel`）**：Analysis 页新增
+  `POST /requirements/sources` 表单（默认 MARKDOWN 模板）+ vitest 3 例 + Playwright 1 例。**取证中发现并修一个真
+  bug**：初版默认模板带 `sourceId:""`，真跑时 `requirement.source.import` 回 **FAILED / INVALID_ARGUMENT**
+  （`record_source` 把空 `sourceId` 作为空 `name` 传入 `assets.create` 被拒）——浏览器测只断言「回执可见」会
+  漏捕此失败，已改为断言 **未出现「能力执行未成功」**（真 SUCCEEDED）+ 发送前 **剔除空白 `sourceId`**
+  交服务端生成（与 `requirementId` 留空生成同口径）。修后现场 `requirement.source.import|SUCCEEDED`。
 - **仍未闭合（诚实边界，不宣称 C8 全闭）**：
-  - **来源导入**：`ApiClient.importSource`（`POST /requirements/sources`）后端在，但 `apps/workbench` 全域
-    **无 UI 触发点**（`grep` 确认无页面调用）→ 浏览器不可驱动，需先补前端入口，属独立工程。
   - **生成**：`Execution.tsx` 有 `planGeneration` 入口但需 `project_id`；宿主**无 `POST /projects`**（见
-    `ModelEditor.tsx` `ProjectCreateNotice`），空宿主无法造项目→计划必失败；`runGeneration` 前端未接。
+    `ModelEditor.tsx` `ProjectCreateNotice`），空宿主无法造项目→计划必失败；`runGeneration` 前端未接。属后端
+    端点缺口（非前端可补），归阶段 4 与 A 系写侧收口一并裁决。
   - **golden REST 租户作用域回读**（C1 残余「归 C8」）：golden 执行行 `tenant_id=None`，`GET /executions/:id/logs`
     按 fail-closed 对无主行不可见——本批以**真实租户会话**跑通 workbench 主流程回读，但未把 golden 遗留行的
     REST 可见性一并翻绿（那需给 golden 执行补真实租户归属，触 C1 台账口径，另议）。故 C1 该残余不随本节关闭。

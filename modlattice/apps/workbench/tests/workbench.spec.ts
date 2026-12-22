@@ -52,6 +52,19 @@ test('创建需求模型后按 modelId 真实回读落库资产', async ({ page 
   await expect(page.getByTestId('requirement-revision-id')).not.toBeEmpty();
 });
 
+test('来源导入端点已接线：真实宿主按 Markdown 导入回显真实执行回执', async ({ page }) => {
+  // B11 §1 主流程第一段（来源导入）接真实 Local 端点：Analysis 页提交默认 MARKDOWN 模板
+  // → `POST /api/v1/requirements/sources`（经共享能力入口 `requirement.source.import` 真实写库）。
+  await connect(page);
+
+  await page.getByRole('link', { name: 'Analysis' }).click();
+  await page.getByRole('button', { name: '导入需求来源' }).click();
+
+  await expect(page.getByTestId('source-execution-id')).toBeVisible();
+  // 必须真的 SUCCEEDED：不得出现「能力执行未成功」（空 sourceId 等入参错误会被如实暴露）。
+  await expect(page.getByText(/能力执行未成功/)).toHaveCount(0);
+});
+
 test('项目列表端点已接线：真实宿主回 200，空宿主如实显示空态（不误判 failed、不伪造行）', async ({ page }) => {
   // serve 注入 queries.assets → `list_projects` 读真实 assets 端口回 200；
   // 空宿主应显示 honest empty（`useResource`：仅成功且空才映射 empty），

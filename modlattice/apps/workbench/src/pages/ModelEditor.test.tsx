@@ -93,6 +93,67 @@ describe('ModelEditor（需求建模）', () => {
   });
 });
 
+const SOURCE_OUTCOME = {
+  execution_id: 'e-src',
+  capability_id: 'requirement.source.import',
+  capability_version: '1.0.0',
+  status: 'SUCCEEDED',
+  business_outcome: 'NOT_APPLICABLE',
+  output: {
+    sourceId: 'src-1',
+    sourceModelId: 'm-src',
+    items: [{ statement: '系统应允许客户按订单号查询订单状态' }],
+  },
+  output_digest: 'd-src',
+  reused: false,
+  error_code: null,
+};
+
+describe('ModelEditor（来源导入）', () => {
+  it('提交默认模板：POST /requirements/sources 并展示真实回执', async () => {
+    fetchMock.mockResolvedValue(fakeResponse(200, { data: SOURCE_OUTCOME }));
+    const user = userEvent.setup();
+    renderWithSession(<ModelEditor path="/requirements/analysis" query={new URLSearchParams()} />);
+
+    await user.click(screen.getByRole('button', { name: '导入需求来源' }));
+
+    expect(await screen.findByTestId('source-execution-id')).toHaveTextContent('e-src');
+    const url = String(fetchMock.mock.calls.at(-1)?.[0]);
+    expect(url).toContain('/requirements/sources');
+    // 默认模板必须带 sourceKind，否则不会真的导入。
+    expect(requestBody().sourceKind).toBe('MARKDOWN');
+    // 空白 sourceId 必须在发送前剔除（交服务端生成），否则空名写入被拒。
+    expect(requestBody().sourceId).toBeUndefined();
+  });
+
+  it('非法 JSON 时不发请求并显示失败原因', async () => {
+    const user = userEvent.setup();
+    renderWithSession(<ModelEditor path="/requirements/analysis" query={new URLSearchParams()} />);
+
+    fireEvent.change(screen.getByLabelText('SourceImportRequest（JSON）'), {
+      target: { value: 'oops' },
+    });
+    await user.click(screen.getByRole('button', { name: '导入需求来源' }));
+
+    expect(await screen.findByText(/不是合法 JSON/)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('能力执行未成功时按失败呈现，不伪报成功', async () => {
+    fetchMock.mockResolvedValue(
+      fakeResponse(200, {
+        data: { ...SOURCE_OUTCOME, status: 'FAILED', error_code: 'EXECUTION_FAILED', output: null },
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithSession(<ModelEditor path="/requirements/analysis" query={new URLSearchParams()} />);
+
+    await user.click(screen.getByRole('button', { name: '导入需求来源' }));
+
+    expect(await screen.findByText(/能力执行未成功：FAILED/)).toBeInTheDocument();
+  });
+});
+
 describe('ModelEditor（项目创建）', () => {
   it('无创建端点时只读说明，不提供伪造提交', () => {
     renderWithSession(<ModelEditor path="/projects/new" query={new URLSearchParams()} />);
