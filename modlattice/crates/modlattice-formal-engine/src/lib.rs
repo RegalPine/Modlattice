@@ -62,5 +62,8 @@ pub mod alloy;
 /// Lean 适配器（FVP5-01b）：`#print axioms` 公理审计分类 + [`crate::adapter::VerificationEngineAdapter`] 实现。
 pub mod lean;
 
+/// TLA+/TLC 适配器（FVP5-01c）：诚实不可用形制（POC-09 No-Go）+ 实现 `classify_tlc` 分类器。
+pub mod tlaplus;
+
 /// 装配期引擎探测：版本查询命令指纹（语言中立），缺环境 → None → 触发 [`crate::z3::UnavailableEngine`]。
 pub mod probe;

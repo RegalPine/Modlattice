@@ -51,3 +51,6 @@ pub mod audit;
 
 /// 台账纪律：执行覆盖记账与四段优先级状态推导，移植 `engine.rs:5-23`（FVP4-03）。
 pub mod tally;
+
+/// 多引擎结果组合：§12.4 语义一致性前置 + 任一分歧即 `CONFLICT`（复用 `aggregation`/`audit`，FVP5-01c）。
+pub mod multi_engine;
