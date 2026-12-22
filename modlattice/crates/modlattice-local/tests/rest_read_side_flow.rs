@@ -8,7 +8,9 @@
 //! - `approvals` 端点不再回 503，而是转调单库 `approvals` 表：按审批人可见、
 //!   他人不可见、决定权属于记录指定的审批人、已决记录不可改写；
 //! - 非法查询参数与缺必填参数一律回统一 `ErrorResponse` 契约体（不再是纯文本 400）；
-//! - 未知身份回 404，不以空对象冒充成功读取。
+//! - 未知身份回 404，不以空对象冒充成功读取；
+//! - 生成读侧不止负例：平台生成端口落库的真实 `generation_records` 能按项目作用域
+//!   列表、详情与差异回读出同一行（主计划阶段 2 · C8 生成段）。
 //!
 //! §十一 A3 补上的判据：同一个物理库上换一份租户权威，列不到、读不到、也取消
 //! 不了别人的执行；而已验证会话的租户优先于宿主权威，客户端自报 `x-tenant` 不参与判定。
@@ -19,13 +21,15 @@
 
 use std::net::SocketAddr;
 
-use modlattice_kernel::TenantId;
+use modlattice_kernel::{ProjectId, TenantId, Timestamp};
 use modlattice_local::assembly::{LocalAssemblyConfig, LocalInstance};
 use modlattice_prototype::category::PrototypeCategory;
 use modlattice_prototype::identity::definition::PrototypeName;
 use modlattice_prototype::{PrototypeDefinition, PrototypeLifecycleStatus, PrototypeVersion};
 use modlattice_repository::{
-    ApprovalRecord, ApprovalRepository, PrototypeRegistryRepository, PrototypeVersionRecord,
+    ApprovalRecord, ApprovalRepository, GenerationRecord, GenerationRepository,
+    ProjectLifecycleStatusRecord, ProjectRecord, PrototypeRegistryRepository,
+    PrototypeVersionRecord,
 };
 use modlattice_requirement::{
     AcceptanceCriterion, AcceptancePriority, AcceptanceStatus, Actor, ActorKind, Behavior,
@@ -548,6 +552,154 @@ async fn unknown_ids_return_not_found_instead_of_empty_success() {
         let body: serde_json::Value = resp.json().await.unwrap();
         assert_eq!(body["error_code"], "RESOURCE_NOT_FOUND", "{body}");
     }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 造一条真实 Project 行（`generation_records.project_id` 受 FK 约束，索引不得指向虚构归属）。
+///
+/// 写全限定而不 `use ProjectRepository`：该 trait 与 `PrototypeRegistryRepository` 同有
+/// `update_lifecycle_status`，导入会让本文件已有的原型发布调用陷于歧义（E0034）。
+fn insert_project(store: &SqliteStore, name: &str) -> ProjectId {
+    let now = Timestamp::now_utc();
+    modlattice_repository::ProjectRepository::insert(
+        store,
+        &ProjectRecord {
+            project_id: ProjectId::generate(),
+            name: name.to_string(),
+            description: "生成读侧回录取证的项目行".into(),
+            lifecycle_status: ProjectLifecycleStatusRecord::Active,
+            primary_model_id: None,
+            active_baseline_id: None,
+            workspace_id: None,
+            created_at: now,
+            updated_at: now,
+        },
+    )
+    .unwrap()
+    .project_id
+}
+
+/// 主计划阶段 2 · C8 生成段：平台生成端口写下的真实记录必须能经 REST 读侧端点回读**同一事实**。
+///
+/// 此前的生成读侧只有两条拒绝路径的正控（缺作用域→400、未知 ID→404），没有一条正例证明
+/// `generation_records` 里真有一行时端点回的就是那一行。生成**写侧** REST 端点（`POST
+/// /generations/plan|run`）仍是未裁决的 503 存根，本用例不伪造也不绕过它：它经平台仓储端口
+/// （与生产生成路径同一个 `GenerationRepository::save_record`）落库，再走真实 HTTP 回读。
+/// 浏览器侧的真跑取证见 `B12-evidence.md`「C8」节。
+#[tokio::test]
+async fn generation_records_written_by_the_platform_port_read_back_through_rest() {
+    let (dir, instance) = assembled("generation-readback");
+    let addr = serve(&instance).await;
+    let client = reqwest::Client::new();
+    let store = SqliteStore::open(&dir).unwrap();
+    let project_id = insert_project(&store, "生成读侧回读归属项目");
+    let now = Timestamp::now_utc();
+
+    GenerationRepository::save_record(
+        &store,
+        &GenerationRecord {
+            request_id: "gen-readback-1".into(),
+            project_id,
+            plan_hash: "plan-hash-readback-1".into(),
+            success: true,
+            written_paths: vec!["src/domain/mod.rs".into(), "README.md".into()],
+            skipped_paths: vec!["frontend/src/App.tsx".into()],
+            errors: Vec::new(),
+            journal_ref: Some(".modlattice/generation-journal.jsonl".into()),
+            recorded_at: now,
+        },
+    )
+    .unwrap();
+
+    // 1. 列表按项目作用域回真实那一行（不是 503，也不是空表冒充）。
+    let list: serde_json::Value = client
+        .get(format!(
+            "http://{addr}/api/v1/generations?project_id={project_id}"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "列表应含刚落库的那条：{list}");
+    assert_eq!(items[0]["id"], "gen-readback-1");
+    assert_eq!(items[0]["project_id"], project_id.to_text());
+    assert_eq!(
+        items[0]["status"], "SUCCEEDED",
+        "success=true 不得投影成 FAILED"
+    );
+
+    // 2. 详情回同一个 plan_hash 与 journal 指针：DB 索引与 JSONL 主记录同源。
+    let detail: serde_json::Value = client
+        .get(format!("http://{addr}/api/v1/generations/gen-readback-1"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        detail["data"]["plan_hash"], "plan-hash-readback-1",
+        "{detail}"
+    );
+    assert_eq!(
+        detail["data"]["journal_ref"], ".modlattice/generation-journal.jsonl",
+        "详情必须把 DB 索引指回 JSONL 主记录：{detail}"
+    );
+
+    // 3. 差异逐条由已落库的写入／跳过路径构成：written→UPDATED，skipped→UNCHANGED。
+    let diff: serde_json::Value = client
+        .get(format!(
+            "http://{addr}/api/v1/generations/gen-readback-1/diff"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<(&str, &str)> = diff["data"]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| {
+            (
+                file["path"].as_str().unwrap(),
+                file["action"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actions,
+        vec![
+            ("src/domain/mod.rs", "UPDATED"),
+            ("README.md", "UPDATED"),
+            ("frontend/src/App.tsx", "UNCHANGED"),
+        ],
+        "差异条目必须逐条来自落库路径，不按目录重新比对：{diff}"
+    );
+
+    // 4. 项目作用域是真过滤：另一个真项目看不到别人的生成记录（也不得 404）。
+    let other = insert_project(&store, "无关项目");
+    let empty: serde_json::Value = client
+        .get(format!(
+            "http://{addr}/api/v1/generations?project_id={other}"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        empty["items"].as_array().unwrap().len(),
+        0,
+        "按别的项目检索应为空：{empty}"
+    );
+    assert_eq!(empty["pagination"]["total_count"], 0);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
