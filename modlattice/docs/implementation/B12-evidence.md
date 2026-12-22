@@ -974,8 +974,9 @@ ACC_EXIT=2
     表里就有几份且摘要一致」的 1:1 保真；**18 类齐需 real-build**（属 C2 范畴，bin 在
     `MODLATTICE_TASKFLOW_REAL_BUILD=1` 下经本步即落 18 行）。
   - **REST 作用域回读未闭合**：golden 执行行 `tenant_id=None`（无主遗留行），`GET /api/v1/executions/:id/logs`
-    是**租户作用域**内容读，按平台 fail-closed 规则对无主行不可见——本批不伪造归属，故 REST 可见性
-    登记为残余，归 C8（B11 浏览器／REST 主流程回读）连同真实租户接线一并闭合。
+    是**租户作用域**内容读，按平台 fail-closed 规则对无主行不可见——本批不伪造归属。C8（见下面「C8」节）已用
+    **真实租户会话**跑通 workbench 主流程浏览器回读，但**未**把 golden 遗留行的 REST 可见性翻绿（那需给 golden
+    执行补真实租户归属、触本台账口径）；故该残余在 C8 后**仍未闭合**，另议。
   - **`artifact_reference` 非 CAS**：GP-E 证据行的 `artifact_reference` 现为 `evidence/GP-Exx.json` 受控相对
     引用，未转 CAS 键（属证据台账自身的残余，与本批 C4 的「Prototype 包正文入 CAS」不同一物——见下面
     「C4/C5」节，包正文已入 `content/`）。
@@ -1090,6 +1091,46 @@ ACC_EXIT=2
 - **口径与边界（不夸大）**：本批让包正文可内容寻址复原，但 `PrototypeLoader::load` 主装载入口仍以
   `package_ref` 解析出的本地目录副本为 `asset_root`（`resolve_content_package` 是独立的复原入口，供搬运/
   恢复场景与取证使用）；把热装载路径整体切成「直接读 CAS 字节」属后续演进，不宣称已完成。
+
+## 追加（2026-12-22，主计划阶段 8 · C8）：B11 §1 主流程浏览器端到端接真实 Local 宿主
+
+> 对表实施项 2/4 边界（REST 作用域回读、浏览器维度「属 C8」）与本节。**部分闭合**——
+> 四段中「模型」全链路真跑 + 「审批」读侧接线已立证，「来源导入／生成」因前端无触发入口保持阻塞（见边界）。
+
+- **工具链本机可闭（纠前判过保守）**：node v24.13.0、`apps/workbench/node_modules/.bin` 含
+  playwright/vitest/vite/tsc、Chromium 已装（`chromium-1255`/`headless-1255`）。可复现编排脚本
+  `scripts/c8-browser-e2e.sh`：临时数据目录起真实 `modlattice-local serve`（`MODLATTICE_CORS_ALLOWED_ORIGINS=http://127.0.0.1:5173`）
+  → Playwright 打真实 HTTP → `sqlite3 "file:<data>/.modlattice/repo.db?mode=ro"` 只读回读。**不污染仓库**。
+- **四步链真实退出码全 0**（HEAD `8a6cda0`，重编 serve 二进制后现场）：
+
+  | 步骤 | 命令 | 退出码 | 事实 |
+  |---|---|---|---|
+  | tsc | `npm run typecheck` | **0** | 无类型错误 |
+  | vitest | `npm run test` | **0** | 9 文件 / **52** 例全过 |
+  | vite build | `npm run build` | **0** | 产出 `dist/` 真实构建物 |
+  | playwright | `npm run e2e`（真实宿主） | **0** | **6/6 通过**（含本轮新增/修正 3 例） |
+
+- **repo.db 只读回读真副作用**（主实例退役前）：`models=1`、`model_revisions=1`、`executions=1`、`approvals=0`；
+  执行明细 `capability_id=requirement.model.create / status=SUCCEEDED`——浏览器「创建需求模型」经
+  **共享能力执行入口**真实落库，非合成。审批查询走真实 `GET /api/v1/approvals?principal=`（serve 注入
+  `queries.approvals`）→ 空宿主回 **200 空数组**（honest empty，非 503、非伪造待办）。
+- **据实修正过时负控**（`apps/workbench/tests/workbench.spec.ts`）：原用例「未接线的列表端点如实显示失败」
+  断言 `GET /api/v1/projects` 回 503→`failed`，但 serve 早已注入 `queries.assets`（`controllers/projects.rs:28`
+  读 `state.assets()`），实测返回 **200 空列表**→`empty`——负控前提**已随接线推进而失效**，翻绿无据。
+  拆成两条各据实：①「项目列表端点已接线→honest empty（且无伪造行）」（真实 200 副作用）；
+  ②「端点未接线（503）绝不冒充空表→failed」——因 serve 四类列表**均已接线、无真实 503 列表可打**，
+  改以真实构建产物 + `page.route` 强制 503 忠实驱动 `useResource`/`describeError` 的 503→failed 契约分支
+  （MLT-10-02 §4 反伪绿不变量，非改判放行）。
+- **仍未闭合（诚实边界，不宣称 C8 全闭）**：
+  - **来源导入**：`ApiClient.importSource`（`POST /requirements/sources`）后端在，但 `apps/workbench` 全域
+    **无 UI 触发点**（`grep` 确认无页面调用）→ 浏览器不可驱动，需先补前端入口，属独立工程。
+  - **生成**：`Execution.tsx` 有 `planGeneration` 入口但需 `project_id`；宿主**无 `POST /projects`**（见
+    `ModelEditor.tsx` `ProjectCreateNotice`），空宿主无法造项目→计划必失败；`runGeneration` 前端未接。
+  - **golden REST 租户作用域回读**（C1 残余「归 C8」）：golden 执行行 `tenant_id=None`，`GET /executions/:id/logs`
+    按 fail-closed 对无主行不可见——本批以**真实租户会话**跑通 workbench 主流程回读，但未把 golden 遗留行的
+    REST 可见性一并翻绿（那需给 golden 执行补真实租户归属，触 C1 台账口径，另议）。故 C1 该残余不随本节关闭。
+- **门禁解耦**：本节取证走 `scripts/c8-browser-e2e.sh` 独立编排，**未新增 check.sh 门禁步**（避免污染总验收语义）；
+  浏览器维度作 `MODLATTICE_TASKFLOW_REAL_UI`/阶段 3 外部门控的既有定位不变。
 
 
 

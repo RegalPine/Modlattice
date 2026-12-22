@@ -52,14 +52,52 @@ test('创建需求模型后按 modelId 真实回读落库资产', async ({ page 
   await expect(page.getByTestId('requirement-revision-id')).not.toBeEmpty();
 });
 
-test('未接线的列表端点如实显示失败，不冒充空列表', async ({ page }) => {
+test('项目列表端点已接线：真实宿主回 200，空宿主如实显示空态（不误判 failed、不伪造行）', async ({ page }) => {
+  // serve 注入 queries.assets → `list_projects` 读真实 assets 端口回 200；
+  // 空宿主应显示 honest empty（`useResource`：仅成功且空才映射 empty），
+  // 既不得降级成 failed，也不得伪造表格行（MLT-10-02 §4）。
   await connect(page);
 
   await page.getByRole('link', { name: 'Project List' }).click();
 
   const stateBar = page.locator('.page-state').first();
+  await expect(stateBar).toHaveAttribute('data-state', 'empty');
+  // 空态不得渲染任何数据行（表格仅在 items.length>0 时出现）。
+  await expect(page.locator('table tbody tr')).toHaveCount(0);
+});
+
+test('端点未接线（503）绝不冒充空表：真实 503 响应驱动 UI 显示失败并标注未接线', async ({ page }) => {
+  // 反伪绿不变量：宿主未装配某读侧端口时回 503，前端必须显示失败并给出「端点未接线」，
+  // 绝不当作「没有数据」的空表（`useResource`/`describeError`：503 → failed）。
+  // serve 已接线四类列表，无真实 503 列表可打，故用真实构建产物 + 强制 503 响应忠实驱动该契约分支。
+  await connect(page);
+
+  await page.route((url) => url.pathname.endsWith('/api/v1/projects'), (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error_code: 'SERVICE_UNAVAILABLE', message: 'assets 端口未装配' }),
+    }),
+  );
+  await page.getByRole('link', { name: 'Project List' }).click();
+
+  const stateBar = page.locator('.page-state').first();
   await expect(stateBar).toHaveAttribute('data-state', 'failed');
   await expect(stateBar).toContainText('端点未接线');
+  await expect(page.locator('table tbody tr')).toHaveCount(0);
+});
+
+test('审批端点已接线：真实宿主按 principal 查询回 200，空宿主如实显示空态（不伪造待办）', async ({ page }) => {
+  // B11 §1 主流程第四段（审批）接真实 Local 端点：`/governance` 渲染评审页，
+  // 挂载即 `GET /api/v1/approvals?principal=<当前主体>`（serve 注入 approvals 端口 → 200）。
+  // 空宿主回空数组 → honest empty，绝不展示伪造待办队列（MLT-02-05）。
+  await connect(page);
+
+  await page.getByRole('link', { name: 'Governance' }).first().click();
+
+  const stateBar = page.locator('.page-state').first();
+  await expect(stateBar).toHaveAttribute('data-state', 'empty');
+  await expect(page.locator('table tbody tr')).toHaveCount(0);
 });
 
 test('需求域无列表端点：只提供按 modelId 回读入口', async ({ page }) => {
