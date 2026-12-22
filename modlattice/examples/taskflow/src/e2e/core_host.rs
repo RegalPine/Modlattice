@@ -122,6 +122,12 @@ impl CoreHost {
         self.actor
     }
 
+    /// 宿主的工作区身份（golden 运行登记真实执行行时复用，避免另造一套作用域）。
+    #[must_use]
+    pub fn workspace(&self) -> WorkspaceId {
+        self.workspace
+    }
+
     fn context(&self) -> ExecutionContext {
         ExecutionContext::start(
             self.actor,

@@ -41,7 +41,14 @@ pub mod traceability;
 
 use std::path::{Path, PathBuf};
 
-use modlattice_kernel::{ActorId, EntityId, PrincipalId, Timestamp};
+use modlattice_capability::ExecutionStatus;
+use modlattice_kernel::{
+    ActorId, ActorType, ContentDigest, CorrelationId, EntityId, ExecutionId, PrincipalId, Timestamp,
+};
+use modlattice_repository::{
+    EvidenceRecord as PlatformEvidenceRecord, EvidenceRepository, ExecutionRecord,
+    ExecutionRepository, ExecutionType, RepositoryError,
+};
 use serde::{Deserialize, Serialize};
 
 use self::core_host::CoreHost;
@@ -70,6 +77,19 @@ pub struct PhaseResult {
     pub success: bool,
     pub evidence_ids: Vec<String>,
     pub details: serde_json::Value,
+}
+
+/// 平台证据台账登记结果（阶段 8 C1：GP 证据入 `execution_evidence` 表的真实副作用可核对面）。
+#[derive(Debug, Clone, Serialize)]
+pub struct LedgerOutcome {
+    /// 平台执行身份（合法 UUID，即 `execution_evidence.execution_id` 的 FK 目标行）。
+    pub execution_id: String,
+    /// golden 运行的展示身份（`EXEC-E2E-<uuid>`），与平台身份同源（剥离前缀即 UUID 段）。
+    pub golden_execution_ref: String,
+    /// 本次登记的证据条数（与磁盘 `GP-Exx.json` 数一致）。
+    pub registered: usize,
+    /// 已登记的证据类型（本次运行实际落库者，升序）。
+    pub evidence_types: Vec<String>,
 }
 
 /// Phase 8 E2E 编排器。
@@ -447,6 +467,116 @@ impl GoldenProjectE2E {
             success: true,
             evidence_ids: vec!["GP-E17".into()],
             details: serde_json::to_value(&result)?,
+        })
+    }
+
+    /// 把本次 golden 运行已收集的证据登记进平台 `execution_evidence` 表（阶段 8 C1 真实副作用）。
+    ///
+    /// ## 为什么单列一步而不是塞进 [`EvidenceCollector::collect`]
+    ///
+    /// `execution_evidence.execution_id` 受 FK 约束指向 `executions(execution_id)`
+    /// （migration 0001，`PRAGMA foreign_keys = ON`），而 `collect` 只落盘交付件、没有
+    /// 仓储句柄。本步先把 golden 运行本身登记成一条真实 [`ExecutionRecord`]（Succeeded
+    /// 终态），再逐份读取磁盘上的 `GP-Exx.json` 原文按 [`ContentDigest::of_bytes`] 求摘要后
+    /// `register`——摘要有据可查（磁盘字节），而不是取自被测代码自返回字段（§14 可证伪）。
+    ///
+    /// `evidence_type` 取证据 ID（GP-E01~E18）作分类标签，使「按 execution_id 回读得 N 类
+    /// 齐」可直接对账。默认 golden 运行 phase5 fail-closed 只产 15 份，18 类齐需 real-build
+    /// （属 C2）；本方法只保证「磁盘有几份，表里就有几份且摘要一致」的 1:1 保真。
+    pub fn persist_evidence_ledger(&self) -> Result<LedgerOutcome, Box<dyn std::error::Error>> {
+        let host = self.host.as_ref().ok_or_else(|| {
+            std::io::Error::other(format!(
+                "核心宿主未装配，无法登记平台证据台账：{}",
+                self.bootstrap_error.as_deref().unwrap_or("未知原因")
+            ))
+        })?;
+        let runtime = host.runtime();
+        // golden 展示身份 EXEC-E2E-<uuid> → 剥离前缀取 UUID 段作平台 ExecutionId。
+        let uuid_text = self.run.execution_id.strip_prefix("EXEC-E2E-").ok_or_else(|| {
+            std::io::Error::other(format!(
+                "golden 执行身份形制非预期：{}",
+                self.run.execution_id
+            ))
+        })?;
+        let execution_id = ExecutionId::parse(uuid_text)
+            .map_err(|error| {
+                std::io::Error::other(format!("golden UUID 非法：{}", error.message))
+            })?;
+        let now = Timestamp::now_utc();
+
+        // 1. 先登记真实执行行（FK 目标）。同键重放：golden UUID 每次运行都是新 v7，
+        //    正常不冲突；若已存在说明同一数据目录重跑，按幂等放行不覆盖既有事实。
+        let record = ExecutionRecord {
+            execution_id,
+            capability_id: "golden.project.e2e".to_string(),
+            capability_version: "1.0.0".to_string(),
+            actor_id: host.actor(),
+            actor_type: ActorType::User,
+            workspace_id: host.workspace(),
+            project_id: None,
+            tenant_id: None,
+            correlation_id: CorrelationId::new(EntityId::now_v7()),
+            started_at: now,
+            completed_at: Some(now),
+            status: ExecutionStatus::Succeeded,
+            error_code: None,
+            input_digest: None,
+            output_digest: None,
+            idempotency_key: None,
+            trace_context: None,
+            execution_type: ExecutionType::Verification,
+            parent_execution_id: None,
+            handler_id: None,
+        };
+        if let Err(error) = ExecutionRepository::insert(runtime.executions().as_ref(), &record)
+            && !matches!(error, RepositoryError::AlreadyExists { .. })
+        {
+            return Err(std::io::Error::other(format!(
+                "登记 golden 执行行失败：{error}"
+            ))
+            .into());
+        }
+
+        // 2. 逐份证据：读磁盘原文求摘要 → register（FK 已满足）。
+        //    register 对「同 ID + 同字节」幂等，对「同 ID + 异字节」以 AlreadyExists 拒绝，
+        //    该拒绝是完整性信号，必须上浮而不是吞掉。
+        let evidence_dir = self.data_dir.join("evidence");
+        let mut registered: Vec<String> = Vec::new();
+        for rec in self.evidence.records() {
+            let file = evidence_dir.join(format!("{}.json", rec.evidence_id));
+            let bytes = std::fs::read(&file).map_err(|error| {
+                std::io::Error::other(format!(
+                    "读取证据原文失败 {}：{error}",
+                    file.display()
+                ))
+            })?;
+            let platform = PlatformEvidenceRecord {
+                evidence_id: rec.evidence_id.clone(),
+                evidence_type: rec.evidence_id.clone(),
+                execution_id,
+                subject_id: rec.project_id.clone(),
+                subject_revision_id: None,
+                artifact_reference: format!("evidence/{}.json", rec.evidence_id),
+                content_digest: ContentDigest::of_bytes(&bytes),
+                created_at: now,
+                created_by: host.actor(),
+            };
+            EvidenceRepository::register(runtime.evidences().as_ref(), &platform).map_err(
+                |error| {
+                    std::io::Error::other(format!(
+                        "登记证据 {} 失败：{error}",
+                        rec.evidence_id
+                    ))
+                },
+            )?;
+            registered.push(rec.evidence_id.clone());
+        }
+        registered.sort();
+        Ok(LedgerOutcome {
+            execution_id: execution_id.to_text(),
+            golden_execution_ref: self.run.execution_id.clone(),
+            registered: registered.len(),
+            evidence_types: registered,
         })
     }
 }

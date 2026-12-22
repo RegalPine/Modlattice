@@ -42,6 +42,23 @@ fn main() {
         );
     }
 
+    // 把本次运行的 GP 证据登记进平台 execution_evidence 表（阶段 8 C1 真实副作用）。
+    // 失败必须上浮：golden 声称「证据已入平台台账」的结论只能由真实副作用支撑。
+    println!("\n--- 登记平台证据台账（execution_evidence）---");
+    match e2e.persist_evidence_ledger() {
+        Ok(outcome) => {
+            println!(
+                "✓ 平台执行行 {}（golden {}）登记证据 {} 条",
+                outcome.execution_id, outcome.golden_execution_ref, outcome.registered
+            );
+            println!("  落库类型：{:?}", outcome.evidence_types);
+        }
+        Err(error) => {
+            eprintln!("✗ 平台证据台账登记失败：{error}");
+            std::process::exit(1);
+        }
+    }
+
     // 汇总
     println!("\n=== 验收汇总 ===");
     println!(
