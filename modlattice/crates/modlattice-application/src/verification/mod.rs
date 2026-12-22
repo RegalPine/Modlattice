@@ -14,6 +14,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub mod budget;
+pub mod metrics;
 pub mod outcome;
 pub mod port;
 

@@ -131,7 +131,8 @@ pub fn formal_catalogue() -> &'static [FormalCapabilitySpec] {
                     "outcomes": { "type": "array" },
                     "diagnostics": { "type": "array", "items": { "type": "string" } },
                     "decisionDigest": { "type": "string" },
-                    "engineVersion": { "type": ["string", "null"] }
+                    "engineVersion": { "type": ["string", "null"] },
+                    "extensions": { "type": "object" }
                 }
             }),
         }]
@@ -303,7 +304,7 @@ impl FormalVerificationHandler {
             .service
             .verify_formal(&command)
             .map_err(|err| CapabilityError::from_domain_error(&err.source))?;
-        Ok(receipt_to_value(&receipt))
+        Ok(receipt_to_value(&receipt, &command))
     }
 }
 
@@ -420,7 +421,14 @@ fn parse_command(body: &Value, work_root: &Path) -> CapabilityResult<Verificatio
 }
 
 /// 回执投影为对外 JSON（只读呈现，不改形状；FV 结论与 T 级只在 diagnostics/outcomes）。
-fn receipt_to_value(receipt: &modlattice_application::verification::VerificationReceipt) -> Value {
+///
+/// `extensions.governanceMetrics` 携 FVP5-05 四维治理度量（覆盖率/充分性/可信度/风险），
+/// 复用 [`modlattice_application::verification::metrics`] 联表命令语义前置与回执逐义务结论——
+/// 属既有 `extensions` 自由对象的附加呈现，**不进 decisionDigest、非第二套门禁**（计划 D7）。
+fn receipt_to_value(
+    receipt: &modlattice_application::verification::VerificationReceipt,
+    command: &VerificationCommand,
+) -> Value {
     let outcomes: Vec<Value> = receipt
         .outcomes
         .iter()
@@ -435,6 +443,8 @@ fn receipt_to_value(receipt: &modlattice_application::verification::Verification
             })
         })
         .collect();
+    let governance_metrics =
+        modlattice_application::verification::metrics::extensions_value(command, receipt);
     serde_json::json!({
         "tallyStatus": receipt.tally_status,
         "outcomes": outcomes,
@@ -442,6 +452,7 @@ fn receipt_to_value(receipt: &modlattice_application::verification::Verification
         "decisionDigest": receipt.decision_digest,
         "engineVersion": receipt.engine_version,
         "evidenceRefs": receipt.evidence_refs,
+        "extensions": { "governanceMetrics": governance_metrics },
     })
 }
 

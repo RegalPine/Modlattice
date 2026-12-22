@@ -67,3 +67,6 @@ pub mod fingerprint;
 
 /// 验证缓存：§13.2 缓存键五元组 `CacheKey` + §13.3/§13.4/§13.5 `VerificationCacheEntry`（复用 fingerprint 口径，FVP5-04）。
 pub mod cache;
+
+/// 治理度量：四维指标（覆盖率/充分性/可信度/风险），分母取自义务集、复用 `Tally`、落 `extensions`（FVP5-05）。
+pub mod metrics;
