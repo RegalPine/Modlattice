@@ -28,6 +28,13 @@ pub struct PrototypeVersionRecord {
     pub manifest_ref: String,
     /// Package 引用（资产包路径或 URL）。
     pub package_ref: String,
+    /// 包正文的内容寻址指针（`cas:<64-hex>`，指向 `content/` 里的「relpath → 摘要」索引对象）。
+    ///
+    /// MLT-ADR-014 修订（阶段 2 · C4）：`package_ref` 只指向本地目录副本，把该副本搬走即无从
+    /// 复原整包；本字段让「仅凭库行 + 内容存储即可复原整包」成立——逐文件正文与索引都按
+    /// SHA-256 落 `content/`，而 `content/` 属 ADR-014 备份一致单元，天然纳入 A6 快照/恢复。
+    /// 可空：历史行与未走 CAS 入库的登记为 `None`（向后兼容）。
+    pub content_ref: Option<String>,
     /// Package 内容哈希（SHA-256）。
     pub package_hash: String,
     /// 发布状态。
@@ -305,6 +312,7 @@ mod tests {
             version: PrototypeVersion::parse("1.0.0").unwrap(),
             manifest_ref: "prototype.yaml".to_string(),
             package_ref: "package/".to_string(),
+            content_ref: None,
             package_hash: "abc123".to_string(),
             release_status: PrototypeLifecycleStatus::Published,
             published_at: Some(Timestamp::now_utc()),

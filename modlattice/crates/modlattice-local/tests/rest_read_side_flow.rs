@@ -859,6 +859,7 @@ fn prototype_version(
         version: PrototypeVersion::parse(version).unwrap(),
         manifest_ref: "manifest.yaml".to_string(),
         package_ref: "package".to_string(),
+        content_ref: None,
         package_hash: package_hash.to_string(),
         release_status: status,
         published_at: matches!(status, PrototypeLifecycleStatus::Published).then(|| now),

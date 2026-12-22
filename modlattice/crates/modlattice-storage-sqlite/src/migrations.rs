@@ -135,6 +135,11 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "0015_tenant_scope",
         sql: include_str!("../migrations/0015_tenant_scope.sql"),
     },
+    Migration {
+        version: 16,
+        name: "0016_prototype_content_ref",
+        sql: include_str!("../migrations/0016_prototype_content_ref.sql"),
+    },
 ];
 
 /// `schema_migrations` 表自身（§11 列清单：version / applied_at / checksum）。

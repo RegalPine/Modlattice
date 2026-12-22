@@ -258,6 +258,7 @@ fn publish_requires_established_authority() {
             version,
             manifest_ref: "manifest.yaml".to_string(),
             package_ref: "com.example/unvalidated@1.0.0".to_string(),
+            content_ref: None,
             package_hash: "a".repeat(64),
             release_status: PrototypeLifecycleStatus::Validated,
             published_at: None,

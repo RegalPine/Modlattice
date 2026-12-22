@@ -3,7 +3,7 @@
 //! 提供 Catalog、VersionManager、DiscoveryService、CompatibilityChecker、
 //! PrototypeLoader、PackageIntegrityChecker、PrototypeValidator、LocalPrototypeStorage。
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use modlattice_kernel::{ContentDigest, DomainResult, PrototypeId, Timestamp};
@@ -725,6 +725,188 @@ impl PrototypeLoader {
             PROTOTYPE_ID_NAMESPACE,
             canonical.as_bytes(),
         ))
+    }
+
+    /// MLT-ADR-014 修订（阶段 2 · C4）：内容寻址引用前缀。
+    ///
+    /// 带此前缀的 `content_ref` 指向 `content/` 里的「relpath → 摘要」索引对象，
+    /// 而不是本地目录副本：把 `prototype-packages/` 整树搬走后，仅凭库行 + `content/`
+    /// 仍可复原整包（ADR-004 指针/正文分离、ADR-014 内容寻址目录）。
+    pub const CONTENT_SCHEME: &'static str = "cas:";
+
+    /// 把包树按内容寻址入库，返回可写入 `content_ref` 的 `cas:<index-digest>` 指针。
+    ///
+    /// `put` 由调用方注入（内容接口写端，例如 `ContentDir::put`）：本方法只负责遍历、
+    /// 逐文件摘要、落 blob、再落 canonical 化的「relpath → 摘要」索引 blob。领域层不认
+    /// 具体存储介质。
+    ///
+    /// # Errors
+    /// 读文件失败、`put` 返回错误、canonical 序列化失败、包树为空时上抛 `DomainError`。
+    pub fn stage_content_package<F>(source_root: &Path, put: &F) -> DomainResult<String>
+    where
+        F: Fn(&ContentDigest, &[u8]) -> DomainResult<()>,
+    {
+        let mut files = BTreeMap::new();
+        Self::stage_walk(source_root, source_root, put, &mut files)?;
+        if files.is_empty() {
+            return Err(PrototypeFailure::TargetNotFound.error(
+                "PrototypeLoader",
+                format!("包树为空，无内容可寻址入库：{}", source_root.display()),
+            ));
+        }
+        let mut entries = serde_json::Map::new();
+        for (path, digest) in files {
+            entries.insert(path, serde_json::Value::String(digest));
+        }
+        let mut root = serde_json::Map::new();
+        root.insert("files".to_string(), serde_json::Value::Object(entries));
+        let canonical = modlattice_kernel::canonical::serialize(&serde_json::Value::Object(root))?;
+        let index_digest = ContentDigest::of_canonical(&canonical);
+        put(&index_digest, canonical.as_bytes())?;
+        Ok(format!("{}{}", Self::CONTENT_SCHEME, index_digest.to_hex()))
+    }
+
+    /// 递归遍历包树并逐文件入库（与 [`Self::stage_content_package`] 同口径）。
+    fn stage_walk<F>(
+        root: &Path,
+        dir: &Path,
+        put: &F,
+        files: &mut BTreeMap<String, String>,
+    ) -> DomainResult<()>
+    where
+        F: Fn(&ContentDigest, &[u8]) -> DomainResult<()>,
+    {
+        let entries = std::fs::read_dir(dir).map_err(|error| {
+            PrototypeFailure::TargetNotFound.error(
+                "PrototypeLoader",
+                format!("读取包目录 {} 失败: {error}", dir.display()),
+            )
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                PrototypeFailure::TargetNotFound
+                    .error("PrototypeLoader", format!("读取包目录项失败: {error}"))
+            })?;
+            let path = entry.path();
+            if path.is_dir() {
+                Self::stage_walk(root, &path, put, files)?;
+                continue;
+            }
+            let bytes = std::fs::read(&path).map_err(|error| {
+                PrototypeFailure::TargetNotFound.error(
+                    "PrototypeLoader",
+                    format!("读取包文件 {} 失败: {error}", path.display()),
+                )
+            })?;
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|error| {
+                    PrototypeFailure::IncompatibleAsset.error(
+                        "PrototypeLoader",
+                        format!("包文件路径不在根目录下: {error}"),
+                    )
+                })?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let digest = ContentDigest::of_bytes(&bytes);
+            put(&digest, &bytes)?;
+            files.insert(relative, digest.to_hex());
+        }
+        Ok(())
+    }
+
+    /// 是否内容寻址引用。
+    pub fn is_content_ref(reference: &str) -> bool {
+        reference.starts_with(Self::CONTENT_SCHEME)
+    }
+
+    /// 仅凭 `content_ref` + 内容存储复原整包，写到 `target_root`，返回复原的文件数。
+    ///
+    /// `get` 由调用方注入（内容接口读端，例如 `ContentDir::get`）。逐 blob 复原时强制
+    /// 复验 `ContentDigest::of_bytes == 索引登记摘要`——内容目录被外部改写一字节即报
+    /// `DIGEST_MISMATCH`（与 A6 备份恢复的负控同一口径）；缺 blob 即 `TargetNotFound`。
+    ///
+    /// # Errors
+    /// 引用格式非法、索引缺失/损坏、blob 缺失、blob 摘要不符、路径不安全、写盘失败时上抛。
+    pub fn resolve_content_package<F>(
+        content_ref: &str,
+        get: &F,
+        target_root: &Path,
+    ) -> DomainResult<usize>
+    where
+        F: Fn(&ContentDigest) -> DomainResult<Option<Vec<u8>>>,
+    {
+        let index_hex = content_ref
+            .strip_prefix(Self::CONTENT_SCHEME)
+            .ok_or_else(|| {
+                PrototypeFailure::IncompatibleAsset.error(
+                    "PrototypeLoader",
+                    format!("不是内容寻址引用: {content_ref}"),
+                )
+            })?;
+        let index_digest = ContentDigest::from_hex(index_hex)?;
+        let index_bytes = get(&index_digest)?.ok_or_else(|| {
+            PrototypeFailure::TargetNotFound
+                .error("PrototypeLoader", format!("内容索引对象缺失: {index_hex}"))
+        })?;
+        let index_text = String::from_utf8(index_bytes).map_err(|error| {
+            PrototypeFailure::IncompatibleAsset
+                .error("PrototypeLoader", format!("内容索引不是 UTF-8: {error}"))
+        })?;
+        let index: serde_json::Value = serde_json::from_str(&index_text).map_err(|error| {
+            PrototypeFailure::IncompatibleAsset
+                .error("PrototypeLoader", format!("内容索引不可解析: {error}"))
+        })?;
+        let files = index
+            .get("files")
+            .and_then(|value| value.as_object())
+            .ok_or_else(|| {
+                PrototypeFailure::IncompatibleAsset
+                    .error("PrototypeLoader", "内容索引缺少 files 段".to_string())
+            })?;
+        let mut restored = 0usize;
+        for (relative, digest_value) in files {
+            let digest_text = digest_value.as_str().ok_or_else(|| {
+                PrototypeFailure::IncompatibleAsset.error(
+                    "PrototypeLoader",
+                    format!("索引条目 {relative} 的摘要不是文本"),
+                )
+            })?;
+            PackageIntegrityChecker::verify_path_safety(relative)?;
+            let digest = ContentDigest::from_hex(digest_text)?;
+            let bytes = get(&digest)?.ok_or_else(|| {
+                PrototypeFailure::TargetNotFound.error(
+                    "PrototypeLoader",
+                    format!("内容对象缺失: {relative} → {}", digest.to_hex()),
+                )
+            })?;
+            if ContentDigest::of_bytes(&bytes) != digest {
+                return Err(PrototypeFailure::IncompatibleAsset.error(
+                    "PrototypeLoader",
+                    format!(
+                        "DIGEST_MISMATCH：内容对象 {relative} 字节与登记摘要 {} 不符（疑被篡改）",
+                        digest.to_hex()
+                    ),
+                ));
+            }
+            let target = target_root.join(relative);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| {
+                    PrototypeFailure::TargetNotFound.error(
+                        "PrototypeLoader",
+                        format!("创建复原目录 {} 失败: {error}", parent.display()),
+                    )
+                })?;
+            }
+            std::fs::write(&target, &bytes).map_err(|error| {
+                PrototypeFailure::TargetNotFound.error(
+                    "PrototypeLoader",
+                    format!("写复原文件 {} 失败: {error}", target.display()),
+                )
+            })?;
+            restored += 1;
+        }
+        Ok(restored)
     }
 }
 

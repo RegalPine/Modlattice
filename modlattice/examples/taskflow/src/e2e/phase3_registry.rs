@@ -27,12 +27,13 @@
 
 use std::path::{Path, PathBuf};
 
-use modlattice_kernel::Timestamp;
+use modlattice_kernel::{ContentDigest, Timestamp};
 use modlattice_prototype::{
-    LocalPrototypeStorage, PrototypeDefinition, PrototypeLifecycleStatus, PrototypeManifest,
-    PrototypeValidator,
+    LocalPrototypeStorage, PrototypeDefinition, PrototypeLifecycleStatus, PrototypeLoader,
+    PrototypeManifest, PrototypeValidator,
 };
 use modlattice_repository::{PrototypeRegistryRepository, PrototypeVersionRecord};
+use modlattice_storage_sqlite::ContentDir;
 use serde_json::{Value, json};
 
 use super::core_host::CoreHost;
@@ -76,6 +77,11 @@ impl RegistryOutcome {
             "version": self.record.version.as_str(),
             "manifest_ref": self.record.manifest_ref,
             "package_ref": self.record.package_ref,
+            "content_ref": self
+                .record
+                .content_ref
+                .clone()
+                .unwrap_or_else(|| "NONE".to_string()),
             "package_hash": self.record.package_hash,
             "package_root": self.package_root.display().to_string(),
             "release_status": self.record.release_status.as_str(),
@@ -128,6 +134,11 @@ pub fn register_and_publish(
     let store = LocalPrototypeStorage::new(data_dir.join(PACKAGE_STORE_DIR));
     let package_ref = format!("{}/{}", manifest.prototype.id, version_text);
     let package_root = stage_package(&store, &package_ref, source_root)?;
+    // C4：把包正文逐文件入内容寻址存储（`data_dir/content`，与 SqliteStore 同源的 ADR-014 备份单元），
+    // 得到指向「relpath → 摘要」索引对象的 `cas:<index>` 指针，写入版本行 `content_ref`。
+    // `package_ref` 仍指本地目录副本（装载热路径不变），二者分离：搬走 `prototype-packages/` 后，
+    // 仅凭库行 content_ref + `content/` 即可复原整包（见 `golden_content_package.rs` 取证）。
+    let content_ref = stage_package_content(data_dir, source_root)?;
     let mut trail = vec![format!(
         "包入库：{} → {PACKAGE_STORE_DIR}/prototypes/{package_ref}",
         source_root.display()
@@ -229,6 +240,7 @@ pub fn register_and_publish(
                     version,
                     manifest_ref: MANIFEST_ENTRY.to_string(),
                     package_ref: package_ref.clone(),
+                    content_ref: Some(content_ref.clone()),
                     package_hash: computed_hash.to_string(),
                     release_status: PrototypeLifecycleStatus::Validated,
                     published_at: None,
@@ -328,6 +340,43 @@ fn stage_package(
         .map_err(|e| format!("创建包目录 {} 失败: {e}", target.display()))?;
     copy_tree(source_root, &target)?;
     Ok(target)
+}
+
+/// C4：把包正文逐文件入内容寻址存储，返回 `cas:<index>` 指针（写入版本行 `content_ref`）。
+///
+/// 存储介质由 [`ContentDir`] 承接（`<data_dir>/content/`，ADR-014 备份一致单元），索引协议
+/// 由 [`PrototypeLoader::stage_content_package`] 单一定义（relpath → 逐文件摘要的 canonical blob）。
+/// 同键异内容会被 `ContentDir` 拒为 `IntegrityViolation`，不静默覆盖。
+fn stage_package_content(data_dir: &Path, source_root: &Path) -> Result<String, PhaseError> {
+    let content = ContentDir::new(data_dir.join("content"));
+    let put = |digest: &ContentDigest, bytes: &[u8]| {
+        content
+            .put(digest, bytes)
+            .map_err(|error| error.to_domain_error())
+    };
+    Ok(PrototypeLoader::stage_content_package(source_root, &put)?)
+}
+
+/// C4：仅凭库行 `content_ref` + 内容存储把整包复原到 `target_root`，返回复原的文件数。
+///
+/// `content_ref` 缺失或非 `cas:` 引用（历史行／未入库）时返回 `Ok(None)`，让调用方回落到
+/// `package_ref` 的本地目录副本——复原是新增能力，不得因此让旧登记报错。逐 blob 复原时
+/// `PrototypeLoader::resolve_content_package` 会复验摘要，被篡改一字节即报 `DIGEST_MISMATCH`。
+pub fn restore_package_from_content(
+    data_dir: &Path,
+    content_ref: Option<&str>,
+    target_root: &Path,
+) -> Result<Option<usize>, PhaseError> {
+    let Some(reference) = content_ref.filter(|value| PrototypeLoader::is_content_ref(value)) else {
+        return Ok(None);
+    };
+    let content = ContentDir::new(data_dir.join("content"));
+    let get = |digest: &ContentDigest| content.get(digest).map_err(|error| error.to_domain_error());
+    Ok(Some(PrototypeLoader::resolve_content_package(
+        reference,
+        &get,
+        target_root,
+    )?))
 }
 
 /// 递归复制目录（fail-closed：任一条目失败即上抛，不产出半成品包）。

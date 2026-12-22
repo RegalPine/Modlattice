@@ -1,0 +1,11 @@
+-- MLT-ADR-014 修订（§十一 阶段 2 · C4）：Prototype 包正文入内容寻址存储（ADR-004 CAS）。
+--
+-- 变更前：包正文只以 `package_ref` 指向的本地目录副本存在（`prototype-packages/…`），
+--   把该目录整体搬走即无从复原整包。
+-- 变更后：登记链把包树逐文件按 SHA-256 内容寻址落 `content/`，并落一份「relpath → 摘要」
+--   的内容索引对象；本列保存该索引对象的 `cas:<64-hex>` 指针。仅凭本行 + `content/`
+--   即可复原整包，`content/` 属 ADR-014 备份一致单元，天然纳入 A6 快照/恢复。
+--
+-- `package_ref` 语义不变（仍是本地资产根的可寻址路径），装载热路径不受影响。
+-- 可空：历史行与未走 CAS 入库的登记保持 NULL（向后兼容，旧库行读回即 None）。
+ALTER TABLE prototype_versions ADD COLUMN content_ref TEXT;

@@ -26,7 +26,7 @@ const DEFINITION_COLUMNS: &str =
 
 /// 版本行的列序（与 `map_version` 严格对应）。
 const VERSION_COLUMNS: &str = "prototype_id, version, manifest_ref, package_ref, package_hash, \
-    release_status, published_at, created_at";
+    release_status, published_at, created_at, content_ref";
 
 fn definition_text(definition: &PrototypeDefinition) -> RepositoryResult<String> {
     serde_json::to_string(definition)
@@ -119,6 +119,11 @@ fn parse_version(cells: &[String]) -> RepositoryResult<PrototypeVersionRecord> {
             )?)
         },
         created_at: read_timestamp(AssetKind::Prototype, "created_at", &cells[7])?,
+        // content_ref 追加在列序末尾（cells[8]），旧行/未走 CAS 入库时为空串→ None。
+        content_ref: match cells.get(8) {
+            Some(text) if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        },
     })
 }
 
@@ -226,8 +231,8 @@ impl PrototypeRegistryRepository for SqliteStore {
         let tx = guard.transaction().map_err(map_sql)?;
         tx.execute(
             "INSERT INTO prototype_versions (prototype_id, version, manifest_ref, package_ref, \
-             package_hash, release_status, published_at, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             package_hash, release_status, published_at, created_at, content_ref) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 record.prototype_id,
                 record.version.as_str(),
@@ -237,6 +242,7 @@ impl PrototypeRegistryRepository for SqliteStore {
                 record.release_status.as_str(),
                 record.published_at.as_ref().map(stamp),
                 stamp(&record.created_at),
+                record.content_ref.as_deref(),
             ],
         )
         .map_err(map_sql)?;
@@ -482,6 +488,7 @@ mod tests {
             version: PrototypeVersion::parse(version).unwrap(),
             manifest_ref: "manifest.yaml".into(),
             package_ref: "package".into(),
+            content_ref: None,
             package_hash: format!("hash-{version}"),
             release_status: status,
             published_at: matches!(status, PrototypeLifecycleStatus::Published)
@@ -603,6 +610,7 @@ mod tests {
             version: PrototypeVersion::parse(v).unwrap(),
             manifest_ref: "prototype.yaml".into(),
             package_ref: "package/".into(),
+            content_ref: None,
             package_hash: format!("hash-{v}"),
             release_status: if published {
                 PrototypeLifecycleStatus::Published
