@@ -94,6 +94,7 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 | MDP0-07 责任人 8 格「待定」 | 用户决策：责任人先留待定 | 补签后 MDP0-07 → VERIFIED |
 | `docs/adr/README.md` 既有漂移 | 其「001～024」编号范围句在 ADR-025~028 建档时已未同步，现又多 029/030 | 该文件不匹配 `MLT-ADR-*.md` glob，xref 从不读它 → 本轮零改动，随下一次 ADR 治理轮统一收口 |
 | ADR-012 登记未建档 | ARCH-015 §4.4 登记但无文件 | 既有状态，非本轮因由 |
+| xref 干净检出不可复现 | `MLT-ADR-027/028` 的 Validation Evidence 指向 gitignored 的 `modlattice/target/gate/*`（详 §10 附带发现） | 属平台侧既有缺陷；下一次门禁治理轮改为指向已入库报告 |
 
 ## 7. 偏差登记（诚实披露）
 
@@ -118,3 +119,23 @@ M1 首次执行因 `§`（U+00A7，UTF-8 两字节）与 perl `\xa7` 单字节�
 2. `test_status` 不适用：本轮无测试执行。唯一门禁退出码见头部。
 3. `worktree_digest` 不适用（无 `.rs` 变更）；以交付文档 SHA-256 代替。
 4. 本文新增编号空间：`MDP0-*`（任务卡）、`MC-*`（冲突台账）、`D1~D8`（拍板项）、`MDL-R-*`（风险）、`MDL-L0~L4`（验证层次，ADR-029 MC-01 裁决）、`MPOC-nn`（MODEL 探针，ADR-029 MC-02 裁决）。平台 `poc/reports` 的 `pocNN-*` 报告集与 FV `V0~V4` 均未触碰。
+
+## 10. 逐卡净退验证（worktree 隔离实跑）
+
+方法：`git worktree add --detach /tmp/mdp0-revert HEAD`，在副本内逐刀 `git revert --no-commit <sha>` → 跑 xref → `git revert --abort`。主工作树全程未被触碰（测后 `git status --porcelain` = 0 行，仅 `git worktree remove` 回收）。
+
+| 组 | xref 问题数 | 结论 |
+|---|---|---|
+| 对照（worktree HEAD，不 revert） | 2 | `MLT-ADR-027/028` 的 Validation Evidence 指向 `modlattice/target/gate/bench.json` / `fv-z3.json`，此二路径被 gitignore → 干净检出下必缺 |
+| revert 3e2fadb（C1/MDP0-03） | 2（同上） | 无新增失效 |
+| revert aedb2f4（C2/MDP0-04） | 2（同上） | 无新增失效 → ADR-030 对 ADR-029 的引用确实只进 `## Related Documents`，不入 Validation Evidence |
+| revert aedf54f（C3/MDP0-02） | 2（同上） | 无新增失效 |
+| revert dbb4d6a（C4/MDP0-05） | 2（同上） | 无新增失效 |
+| revert 93e462c（C5/MDP0-07） | 2（同上） | 无新增失效 |
+| revert 4e80131（C6/MDP0-06） | 2（同上） | 无新增失效 |
+| revert 9457375（C7/MDP0-08） | 2（同上） | 无新增失效 |
+| revert P0 七刀（全量） | — | `检查 37 个文件` → 回到基线文件数，确认本轮 +2 文件恰为 ADR-029/030 |
+
+**结论**：七组 revert 的失效集与对照组逐字相同（同为 2 项且同一措辞），即**本轮任一刀单独回退均不引入集合相等失败或路径悬空**，逐卡可净退；ADR 三文件四位点的耦合由 xref 自身保障（参 §3 M2）。
+
+**附带发现（非本轮因由，已归入 §6）**：`xref-check.py` 在干净检出 / CI 环境不可复现——`MLT-ADR-027` 与 `MLT-ADR-028` 将 `modlattice/target/gate/*`（已 gitignore 的运行期产物）当作 Validation Evidence 路径。本地 `target/` 存在时绿，不存在时红。属平台侧既有缺陷，与 MODEL 轨道无关，本轮不改（D7 = 本次否，且改 `xref-check.py` 属门禁变更需单列）。
