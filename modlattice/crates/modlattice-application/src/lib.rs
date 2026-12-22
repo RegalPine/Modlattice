@@ -27,6 +27,7 @@ pub mod error;
 pub mod mapping;
 pub mod model;
 pub mod requirement;
+pub mod verification;
 
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-application";
@@ -51,3 +52,8 @@ pub use requirement::store::{
     RequirementAssetWrite, RequirementStore,
 };
 pub use requirement::{ElementKind, RequirementModelingService};
+pub use verification::{
+    ModelBaselineSummary, ObligationInput, ObligationOutcome, VerificationBaselineSource,
+    VerificationCommand, VerificationFiveTuple, VerificationReceipt, VerificationService,
+    budget::{EngineBudget, EngineGate, EnginePermit},
+};

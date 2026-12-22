@@ -17,6 +17,11 @@ modlattice-schema = { path = "../modlattice-schema" }
 modlattice-requirement = { path = "../modlattice-requirement" }
 modlattice-repository = { path = "../modlattice-repository" }
 modlattice-capability = { path = "../modlattice-capability" }
+# FV-P4（MLT-ADR-028）：verification 服务层复用 formal 的 result_semantics/tally/audit 单一真源
+# + formal-engine 的高层引擎适配 trait。二者均属 FV 叶子/适配组，不在 INFRA，故 application→FV
+# 不被禁令 5（application 不得依赖 INFRA）拦截（deps-check 已核）。
+modlattice-formal = { path = "../modlattice-formal" }
+modlattice-formal-engine = { path = "../modlattice-formal-engine" }
 serde = { workspace = true }
 # 能力契约的输入输出以 JSON 对象承载（IMPL-07 §3.2），因此服务签名必然出现
 # `serde_json::Value`；这不是基础设施依赖，属契约表达形式（IMPL-02 §6 已审）。

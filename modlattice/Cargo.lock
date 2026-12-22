@@ -2437,6 +2437,8 @@ name = "modlattice-application"
 version = "0.1.0"
 dependencies = [
  "modlattice-capability",
+ "modlattice-formal",
+ "modlattice-formal-engine",
  "modlattice-kernel",
  "modlattice-model",
  "modlattice-repository",
