@@ -1,7 +1,7 @@
 //! 契约注册表加载器（FVP3-01）。
 //!
 //! 把 FVP2 编译期嵌入的 `contracts/registry.yaml`（29 条：19 schema + 5 状态机 +
-//! 5 规则）解析为结构化 [`ContractRegistry`]，并可用 [`kernel::ContentDigest`](
+//! 5 规则）解析为结构化 [`crate::registry::ContractRegistry`]，并可用 [`kernel::ContentDigest`](
 //! `modlattice_kernel::ContentDigest`) 现场重算每条 `schema_hash` 与嵌入字节比对
 //! （§12⑤ 哈希不自证：registry 自述不采信，须可重算）。
 //!

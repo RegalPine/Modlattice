@@ -1,8 +1,8 @@
 //! 状态机执行器（FVP3-02）。
 //!
-//! 从 [`crate::contracts`] 编译期嵌入的 5 份状态机 YAML 加载 [`StateMachineSet`]，
+//! 从 [`crate::contracts`] 编译期嵌入的 5 份状态机 YAML 加载 [`crate::state_machine::StateMachineSet`]，
 //! 按 MLT-FV-CORE-IMPL-001 §8.2 转换执行流程（幂等 → 加载对象/状态机 → 当前状态 →
-//! 转换关系 → Guard → 权限 → 版本 → 原子更新）对 [`TransitionRequest`] 做**结构化裁决**。
+//! 转换关系 → Guard → 权限 → 版本 → 原子更新）对 [`crate::state_machine::TransitionRequest`] 做**结构化裁决**。
 //!
 //! 元组映射（MLT-FV-CORE-002 §3.1 ⟨S,S0,F,T,G,A,E⟩）：S=`states`、S0=`initial_state`、
 //! T=`transitions`、G=`guard`、E=`event`；**终态集 F 由 `states − 任何 transition.from`

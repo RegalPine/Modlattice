@@ -1,8 +1,8 @@
 //! 聚合引擎（FVP3-04）。
 //!
 //! 数据驱动读取 [`crate::contracts`] 编译期嵌入的 2 份 `aggregation-*.yaml`
-//! （`aggregation_policy`），把 [`AggregationInput`]（子对象结果集 + 依赖边 + 判定标志）
-//! 按策略 `rules[]` 的**声明顺序**求值，产出 [`AggregationDecision`]；无命中则落
+//! （`aggregation_policy`），把 [`crate::aggregation::AggregationInput`]（子对象结果集 + 依赖边 + 判定标志）
+//! 按策略 `rules[]` 的**声明顺序**求值，产出 [`crate::aggregation::AggregationDecision`]；无命中则落
 //! `fallback.result`。**不硬编码业务优先级**——规则顺序、`fallback`、`aggregation_mode`、
 //! `policy_version` 均取自契约 YAML（单一真源）。
 //!
@@ -12,7 +12,7 @@
 //! - **多引擎冲突**：子结果同时含「证明向」（`PROVED`/`DISCHARGED`）与「反驳向」
 //!   （`DISPROVED`/`REFUTED`）→ `CONFLICT`，**禁止多数投票**（§10.3 场景 9，C-021）。
 //! - **版本失效**：`version_stale` → `UNKNOWN` + `VERSION_STALE` 轨迹（§10.3 场景 8）。
-//! - **确定性 §10.4**：子结果一律装入 [`BTreeMap`]（按 object_id 稳定序），两次同输入
+//! - **确定性 §10.4**：子结果一律装入 [`std::collections::BTreeMap`]（按 object_id 稳定序），两次同输入
 //!   产出等价结论与轨迹；`decision_digest()` 用 [`kernel::ContentDigest`](
 //!   `modlattice_kernel::ContentDigest`) 对规范化字符串求摘要。
 //!
@@ -242,7 +242,7 @@ impl AggregationEngine {
     ///
     /// # Errors
     ///
-    /// 目标类型无对应策略时返回 [`RegistryError::UnknownContractId`]。
+    /// 目标类型无对应策略时返回 [`crate::registry::RegistryError::UnknownContractId`]。
     pub fn aggregate(
         &self,
         input: &AggregationInput<'_>,

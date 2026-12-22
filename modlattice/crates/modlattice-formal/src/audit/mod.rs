@@ -2,11 +2,11 @@
 //!
 //! 两块职责，均为纯函数、无 IO、不落库、不建 Outbox 投递器（C11 沿用主项目已登记缺口）：
 //!
-//! 1. [`ContractValidator`]：编排 MLT-FV-CORE-IMPL-001 §11 的加载期校验——§11.1 Schema
-//!    （[`CompiledContracts`] 预编译 19 份）、§11.2 状态机（[`StateMachineSet`] 5 台）、
-//!    §11.3 规则语义（[`ResultSemanticEngine`] 3 集 + [`AggregationEngine`] 2 策略）；
+//! 1. [`crate::audit::ContractValidator`]：编排 MLT-FV-CORE-IMPL-001 §11 的加载期校验——§11.1 Schema
+//!    （[`crate::validation::CompiledContracts`] 预编译 19 份）、§11.2 状态机（[`crate::state_machine::StateMachineSet`] 5 台）、
+//!    §11.3 规则语义（[`crate::result_semantics::ResultSemanticEngine`] 3 集 + [`crate::aggregation::AggregationEngine`] 2 策略）；
 //!    汇总计数并给出 `ok`。§11.4 跨规范一致性属 FVP3-06。
-//! 2. [`AuditEvent`] + [`IdempotencyLedger`]：按 MLT-FV-CORE-002 §10.5 事件**形态**
+//! 2. [`crate::audit::AuditEvent`] + [`crate::audit::IdempotencyLedger`]：按 MLT-FV-CORE-002 §10.5 事件**形态**
 //!    （`event_type/aggregate_type/aggregate_id/aggregate_version/actor/correlation_id/
 //!    causation_id/payload` + `content_digest`）产出不可变审计事件。摘要口径唯一走
 //!    [`kernel::ContentDigest`]( `modlattice_kernel::ContentDigest`)（ADR-017）；幂等去重

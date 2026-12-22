@@ -1,12 +1,12 @@
 //! Schema 校验器（FVP3-01）。
 //!
-//! [`CompiledContracts`] 在加载期把 FVP2 嵌入的 19 份顶层 JSON Schema 经
+//! [`crate::validation::CompiledContracts`] 在加载期把 FVP2 嵌入的 19 份顶层 JSON Schema 经
 //! `jsonschema` 编译为 `Validator` 并按契约 ID 缓存，进程内不可变复用（编译一次、
 //! 多处用）。对外只提供 `&self` 读接口，无内部可变状态，故天然 `Send + Sync`，
 //! 可被上层以 `Arc` 跨线程共享。负例诊断携带 JSON-Pointer 字段路径
 //! （`/tags/2` 形态），满足 FVP3-01「负例带字段路径」判据。
 //!
-//! 未知契约 ID（非 19 份 schema 之一）必须报错（[`RegistryError::UnknownContractId`]）。
+//! 未知契约 ID（非 19 份 schema 之一）必须报错（[`crate::registry::RegistryError::UnknownContractId`]）。
 
 use std::collections::HashMap;
 use std::fmt;
@@ -115,7 +115,7 @@ impl CompiledContracts {
         self.validators.contains_key(contract_id)
     }
 
-    /// 借用某契约的预编译 `Validator`；未知 ID 报 [`RegistryError::UnknownContractId`]。
+    /// 借用某契约的预编译 `Validator`；未知 ID 报 [`crate::registry::RegistryError::UnknownContractId`]。
     ///
     /// # Errors
     ///
@@ -131,7 +131,7 @@ impl CompiledContracts {
     ///
     /// # Errors
     ///
-    /// `contract_id` 未知（转 [`RegistryError::UnknownContractId`]）；此时不产出报告。
+    /// `contract_id` 未知（转 [`crate::registry::RegistryError::UnknownContractId`]）；此时不产出报告。
     pub fn validate(
         &self,
         contract_id: &str,

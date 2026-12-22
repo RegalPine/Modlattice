@@ -1,7 +1,7 @@
 //! 结果语义引擎（FVP3-03）。
 //!
 //! 数据驱动读取 [`crate::contracts`] 编译期嵌入的 3 份 `result-mapping-*.yaml`
-//! （`mapping_rule_set`），把 [`RawInput`]（MLT-FV-CORE-IMPL-001 §9.1 七字段）按稳定序
+//! （`mapping_rule_set`），把 [`crate::result_semantics::RawInput`]（MLT-FV-CORE-IMPL-001 §9.1 七字段）按稳定序
 //! 匹配到映射规则，产出 MLT-FV-CORE-002 §5.2 的 9 值 `logical_result` 之一，并在语义
 //! 前置不满足时返回 §9.3 的 8 个错误码。**不硬编码业务映射表**——规则真源是契约 YAML
 //! （单一真源，计划 §1 原则），本模块只实现「匹配 + 门控 + 禁止项」三段确定性逻辑。
@@ -22,7 +22,7 @@
 //!    `SAT→PROVED`、`BOUNDED_PASS→PROVED`、`TIMEOUT→DISPROVED`）→ `MAPPING_RULE_CONFLICT`。
 //!
 //! 真实契约数据在第 1、3 段恒不触发（表明资产自洽）；二者的负例经
-//! [`ResultSemanticEngine::from_rule_sets`] 注入合成规则集以独立测出（§12③）。
+//! [`crate::result_semantics::ResultSemanticEngine::from_rule_sets`] 注入合成规则集以独立测出（§12③）。
 
 use std::collections::BTreeSet;
 
