@@ -171,15 +171,15 @@
 
 | 编号 | 任务 | 交付物（可 ls / grep 验证） | 验收判据（可证伪） | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| MDP2-01 | PoC 编号空间归并（MC-02 / D5） | 探针命名方案 + `MDP2-evidence.md` 归并节 | MODEL 侧探针目录与报告前缀不与 `poc/reports/` 的 `pocNN-*` 撞名；xref 退出 0 且报告集与 `poc/POC-RESULTS.md` 行集仍双向相等 | MDP0-05 | NOT_STARTED |
-| MDP2-02 | 解析保真与身份稳定性探针 | UML / BPMN / C4 三份探针 + 报告 | 同一输入两次解析元素身份完全一致；未知元素计数非零且逐条可追溯（零静默丢弃） | MDP2-01 | NOT_STARTED |
-| MDP2-03 | 跨模型映射与一致性探针 | 映射/一致性探针 + 报告 | 注入冲突 100% 检出；反例可定位到元素身份；保真度与语义损失分开记录 | MDP2-01 | NOT_STARTED |
-| MDP2-04 | S0~S2 数据集与统计口径 | 数据集 + `MDP2-evidence.md` 统计节 | 数据集规模落在 `MLT-MODEL-POC-18` §4.1 的 S0~S2；P50/P90/P95/P99 全部实采且样本量与分位算法写明 | MDP2-02 | NOT_STARTED |
-| MDP2-05 | 多维资源预算与有界队列骨架 | 探针内预算/队列骨架 | 超额即 BLOCKED 不排队（与既有 `EngineGate` 语义一致）；预算字段可与 `modlattice-formal-engine` 的 `ResourceBudget` 映射 | MDP2-04 | NOT_STARTED |
-| MDP2-06 | 复用既有引擎结论不重跑 | `MDP2-evidence.md` 引擎复用节 | 无新增求解器探针；四引擎成本一律引用 `poc/reports/poc07~poc10` 实测值并标注「TLA+ 无任何性能数据」 | MDP2-01 | NOT_STARTED |
-| MDP2-07 | 探针未被门禁覆盖的自检 | 自检脚本 + 运行日志 | 自检能发现「非 `pocNN` 前缀报告被 xref 静默跳过」；**不得以 xref 绿代替探针验收** | MDP2-01 | NOT_STARTED |
+| MDP2-01 | PoC 编号空间归并（MC-02 / D5） | 探针命名方案 + `MDP2-evidence.md` 归并节 | MODEL 侧探针目录与报告前缀不与 `poc/reports/` 的 `pocNN-*` 撞名；xref 退出 0 且报告集与 `poc/POC-RESULTS.md` 行集仍双向相等 | MDP0-05 | VERIFIED |
+| MDP2-02 | 解析保真与身份稳定性探针 | UML / BPMN / C4 三份探针 + 报告 | 同一输入两次解析元素身份完全一致；未知元素计数非零且逐条可追溯（零静默丢弃） | MDP2-01 | VERIFIED |
+| MDP2-03 | 跨模型映射与一致性探针 | 映射/一致性探针 + 报告 | 注入冲突 100% 检出；反例可定位到元素身份；保真度与语义损失分开记录 | MDP2-01 | VERIFIED |
+| MDP2-04 | S0~S2 数据集与统计口径 | 数据集 + `MDP2-evidence.md` 统计节 | 数据集规模落在 `MLT-MODEL-POC-18` §4.1 的 S0~S2；P50/P90/P95/P99 全部实采且样本量与分位算法写明 | MDP2-02 | VERIFIED |
+| MDP2-05 | 多维资源预算与有界队列骨架 | 探针内预算/队列骨架 | 超额即 BLOCKED 不排队（与既有 `EngineGate` 语义一致）；预算字段可与 `modlattice-formal-engine` 的 `ResourceBudget` 映射 | MDP2-04 | VERIFIED |
+| MDP2-06 | 复用既有引擎结论不重跑 | `MDP2-evidence.md` 引擎复用节 | 无新增求解器探针；四引擎成本一律引用 `poc/reports/poc07~poc10` 实测值并标注「TLA+ 无任何性能数据」 | MDP2-01 | VERIFIED |
+| MDP2-07 | 探针未被门禁覆盖的自检 | 自检脚本 + 运行日志 | 自检能发现「非 `pocNN` 前缀报告被 xref 静默跳过」；**不得以 xref 绿代替探针验收** | MDP2-01 | VERIFIED |
 
-**前置规范满足性核查**：`MLT-MODEL-POC-01` §3 表实读为 10 行；`MLT-MODEL-POC-18` §4.1 规模分级与 §13.4 禁令已实读；`poc/reports/poc07~poc10` 已实读——Z3 轻档 P50≈29ms、Alloy P50≈3.7s（JVM 冷启动主导）、TLA+ 因 `tla2tools.jar` 不可得**无任何性能数据**、Lean4 P50≈2855ms 且无 mathlib。
+**前置规范满足性核查**：`MLT-MODEL-POC-01` §3 表实读为 10 行；`MLT-MODEL-POC-18` §4.1 规模分级与 §13.4 禁令已实读；`poc/reports/poc07~poc10` 已实读（四引擎实测转引见 MDP2-evidence.md）。
 
 **不做清单**：不建产品 crate；不引入求解器依赖；不做正式 Adapter；不重跑 `poc07~poc10`；不新建 `modlattice-poc/` 工作区（`MLT-MODEL-POC-01` §15 提议与既有 `poc/` 冲突，否决）；无实测不得宣称生产级规模/并发/吞吐（`MLT-MODEL-POC-18` §13.4、`MLT-MODEL-POC-19` §13.4）。
 
@@ -563,6 +563,7 @@
 | CH-MODEL-001 | 2026-12-21 | 首版：绑定事实基线 commit `c4787f0`，建立 MODEL-P0~P7 八阶段、四道硬闸、MC-01~MC-18 冲突台账、D1~D8 待拍板项与四张追踪矩阵 | `docs/model/` 35 篇 MLT-MODEL；主计划 §15；`MLT-PLAN-FV-001` |
 | CH-MODEL-002 | 2026-12-22 | MODEL-P0 治理接入与 D1~D8 拍板落地（责任人待补），G1 条件闭合；逐卡判据实测见 MDP0-evidence.md | §3 / §12 / 附录 B |
 | CH-MODEL-003 | 2026-12-22 | MODEL-P1 落点判定与覆盖矩阵产出，G2 解除；逐卡判据见 MDP1-evidence.md | §4 / §12 / 附录 B |
+| CH-MODEL-004 | 2026-12-22 | MODEL-P2 探针与 S0~S2 成本基线交付，编号归并 MPOC-nn；判据见 MDP2-evidence.md | §5 / §12 / 附录 B |
 
 ## 附录 B 文档自检清单
 
