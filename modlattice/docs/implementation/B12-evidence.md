@@ -633,7 +633,7 @@ detail: "0001_init：table models already exists" })`：
 | 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论**；C8 已用独立编排脚本 `scripts/c8-browser-e2e.sh` 给出浏览器真跑证据（模型/来源导入/审批三段真退码全 0 + `repo.db` 只读回读，见下「C8」节），但「生成」段因写侧端点未接线（`generations` plan/run 恒 503）仍阻塞、且不并入默认门禁（避免污染总验收语义） |
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4＋C6） | 见上面 A4 节（变异注入均真实报红）；**C6 补 `GoldenProjectE2E::persist_gt_verdicts` 让逐条 GT 判定事件真的入 `execution_evidence` 表**（提交 `daa386d`，见下面「C6」节，回读用例 `golden_gt_ledger.rs` 2 例） | 判定→平台链登记管道已闭合；GT **观测**权威来自生成工程真跑（`MODLATTICE_TASKFLOW_REAL_BUILD`，属 C2 环境门控），未真跑时上层传入 NOT_EXECUTED，不伪装 PASSED |
 | 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属证据台账自身的残余；本批 C4 已把 **Prototype 包正文**入 `content/`，与证据表引用不同一物）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读机制已在 C8 用**真实租户会话**跑通（新执行行携 `tenant=local`→`GET /executions/:id/logs` 可见，见下「C8」节）；但 golden **遗留行** `tenant_id=None` 的 REST 可见性仍未翻绿（需补真实租户归属、触 C1 台账口径，另议，不随 C8 关闭） |
-| 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
+| 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节）；**T-1 里登记的「带标签的新工程仍跑对旧 GT」残余已于 2026-12-23 由 C7 闭合**（`regenerate_from_journal_with_model` ＋ `tag_incremental_model_drives_an_in_place_re_render_of_the_project`，重渲染工程 build/test/GT 真退码全 0，见下面「C7 渲染链模型化」节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc` 只跑默认 features：`modlattice-desktop --features desktop` 的 Tauri 树文档未入门禁（属边界，不是已验） |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
 | 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（23 例）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 清单本身只能证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿：仍有 **18 份早期证据文档未绑定 `execution_id`／`commit_id`**（判 `OPEN_LEGACY`），需逐份补写或明确归档豁免 |
@@ -692,6 +692,11 @@ Project Baseline 真实落库（`baseline_id 01a29952-4e9d-77c2-a06d-0ee8060094c
   生成工程不会因而重建（否则 GT 基线就变了），所以它证的是「平台增量与既有 GT 不相互破坏」，
   **不是**「带标签的新工程仍跑对旧 GT」——后者需先把增量接到 phase4 渲染链，登记为残余；
 - 默认核心门禁不产出本项结论（开关不开只打印），不得拿「functional_tests_gt 8 passed」当重跑已做。
+- **（2026-12-23 更新）上面登记的「残余」已闭合**：「带标签的新工程仍跑对旧 GT」不再需要
+  「先把增量接到 phase4 渲染链」——该通路已于 C7 接上（见下面「C7 渲染链模型化」节），
+  并由新用例 `tag_incremental_model_drives_an_in_place_re_render_of_the_project` 真跑取证；
+  本文件所属套件的 hermetic 用例数由 8 回升到 **9**（不开开关时新用例同样只声明不产出结论）。
+  本节上面关于「生成工程不会因增量而重建」的描述仍是 T-1 当时的真实口径，不作回溯修改。
 
 ### T-1 门禁复跑（新增用例后真实执行）
 
@@ -1160,8 +1165,11 @@ ACC_EXIT=2
     状态 **DEFERRED**，正文明确「Server 基线固定 Linux＋bubblewrap；缺 bwrap…不退回 cwd 隔离」（:45）、「真实 Worker
     尚未交付」（:48）、且「刻意不建 `ExecutionProvider` trait，避免用本地形状猜测服务端形状」（R-009, :100）。
     故在 Darwin 上补一个进程隔离 Worker 会直接违反本 ADR 口径——属环境+架构双重阻塞，不得伪闭。
-- **C7（标签增量接渲染链）— 架构阻塞（已取证）**：`phase4_generation::execute_indexed` 无模型标签入口，
-  需渲染链模型化；属架构演进，本路线图不预排其代码。
+- **C7（标签增量接渲染链）— 已闭合（2026-12-23 据实改写，原先的「架构阻塞」结论作废）**：本行原写
+  「`phase4_generation::execute_indexed` 无模型标签入口 ⇒ 属架构演进、本路线图不预排其代码」——**不成立**。
+  `src/e2e/incremental.rs:231-250` 早就在用运行时 `MiniJinjaEngine::add_template` ＋一条 `TEMPLATES` 之外的
+  `MappingRule` 做模型驱动注入，说明该通路在本仓既有口径下可行；缺的只是没人把它接进 phase4 渲染链，
+  不是架构不允许。现已实现并真跑取证（见下面「C7 渲染链模型化」节），阶段 2 本机可闭项因此**多闭一项**。
 - **阶段 3/4/5 — 外部资源阻塞**：node22（需 Node 22 安装授权）、linux-sandbox（需 Linux 宿主）、
   tauri-native-window（需图形会话）、remote-ci（需 git remote + push 授权）均无本机可达途径；
   `p0-environment` 亦属外部——`environment-check.py` 的三项子探针在本宿主只能出 BLOCKED／NOT_EXECUTED
@@ -1171,9 +1179,9 @@ ACC_EXIT=2
   且确实能真跑，只是量测不可复现（见下面「`fv-bench` 本机开关实测」节），应归「本机可跑但证据不稳定」
   而非「无途径」。`acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2）。
 
-**阶段 2 本机可闭项收口现状**：C1/C2/C4/C5/C6/C9 已闭；C8 三段（模型/来源导入/审批）已闭、生成段如上阻塞。
+**阶段 2 本机可闭项收口现状**：C1/C2/C4/C5/C6/C7/C9 已闭；C8 三段（模型/来源导入/审批）已闭、生成段如上阻塞。
 **G3 仍 BLOCKED**：条件(b)（P0/P1/P2 闭合）=TRUE，条件(a)（阶段8 VERIFIED）=FALSE。解锁需用户提供外部资源
-（remote+push/Linux/Node22/GUI）或对 C3/C7/generations 写侧、golden 遗留行租户归属作治理口径裁决。
+（remote+push/Linux/Node22/GUI）或对 C3／generations 写侧、golden 遗留行租户归属作治理口径裁决。
 
 ## 追加（2026-12-23，主计划阶段 2/4）：`fv-bench` 本机开关实测——跑得起来但不可复现，据实保持 BLOCKED
 
@@ -1217,6 +1225,69 @@ ACC_EXIT=2
   「**开发宿主的时间噪声大于门禁容差**」：要闭合需一台空闲／专用 runner 上重复多轮取稳定中位
   （正是阶段 3「CI 按真实环境划分」的用途），或按 MLT-PLAN-FV-001 §1.5⑥ 把它明确定位成 CI 专属证据。
   **不得**以「三轮里有一轮绿了」记 PASSED，也不得因两轮红就断言存在真实性能回退——现有证据不足以区分二者。
+
+## 追加（2026-12-23，主计划阶段 2）：C7 渲染链模型化——标签增量后的新实体驱动重渲染，真跑闭合
+
+> 触发：重审上面那条「C7 架构阻塞」。结论：该结论错在把「没人做」当成「不能做」。
+> 计划 §五 B12 实施项对 C7 **没有任何前置裁决**，判据是外部真实副作用，属本机可闭项。
+
+### 实现（不碰两道已有门禁的前提下新增入口）
+
+- `src/e2e/phase4_generation.rs`：新增 `ModelRenderInput { entities }`、`execute_indexed_with_model`（首轮）、
+  `regenerate_from_journal_with_model`（原地重渲染，旧摘要**仍只取** Journal 主记录）；`generate` 多一个
+  `model` 参数，渲染上下文固定注入 `model_entities`（默认路径为空清单，不留 `undefined`——缺键会被
+  静默渲染成空串，把「模型没接上」伪装成「模型没有新增」）。
+- **刻意不改 `TEMPLATES`**：资产漂移门禁（`phase3_prototype.rs`）以 `template_inventory()` 的
+  `(templateRef, targetPattern)` 集合与 `mapping.yaml`／`project_structure.yaml` **严格相等**为判据，新增一条
+  模板当场被判漂移。模型化产物走 `incremental.rs` 同一手法：运行时 `add_template` ＋一条只在模型路径
+  注册的额外规则（`target_pattern = tests/tag_incremental.rs`，`priority = 110`）。
+- **产物落 `tests/`**：cargo 自动发现集成测试，无需改 `src/domain/mod.rs` 的模块声明 ⇒ 既有 26 个产物逐字不变。
+- `src/bin/taskflow-render.rs`：新增可重复的 `--model-entity <名>`，使该取证在干净检出上可复现（不依赖
+  跑完即删的临时目录）：
+  `cargo run -p taskflow --bin taskflow-render -- <目录> --reuse --model-entity Tag`。
+
+### 证据（只认真退码与库内回读）
+
+1. **hermetic（默认门禁内始终运行，5 例）**——`cargo test -p taskflow --lib` 全绿：
+   - 默认路径不变：`execute` 仍产 `TEMPLATES.len()` 个产物、磁盘上无 `tests/tag_incremental.rs`；
+   - 语义边界：`entities` 为空清单时必须退回默认产物集合（不得凭空造产物）；
+   - 模型路径：`execute_indexed_with_model` 只多 1 个产物，实体名进入产物、无 `{{`／`%}` 残留，
+     且**逐文件与默认渲染字节相等**；`template_inventory()` 不含模型化模板（漂移门禁未被牵动）；
+   - 原地重渲染：`regenerate_from_journal_with_model` 后旧产物 Journal 摘要逐条不变、新产物已登记；
+   - 负控：Journal 缺失／只含 `FAILED` 行时模型化重渲染一律拒绝，且不得先把产物写下去。
+2. **真跑（受控 Worker 真实退出码）**——`MODLATTICE_TASKFLOW_REAL_BUILD=1 cargo test -p taskflow
+   --test functional_tests_gt tag_incremental_model_drives` → **EXIT=0**（用例 `tag_incremental_model_drives_an_in_place_re_render_of_the_project`，91.80s）：
+   - Phase 1／2 ＋十三步真实增量后，**从平台库回读**领域实体：`before = ["系统","用户"]` →
+     `after = ["系统","用户","Tag"]`，差集 `["Tag"]` 驱动重渲染（不手填 `Tag`）；head 修订
+     `01a29f1c-c41f-768a-…` → `01a29f1c-c4e3-7104-…`（追写新修订而非就地改写，原有实体一个不少）；
+   - 重渲染落在**同一工程**，`tests/functional.rs` 字节逐字未变，旧产物 Journal 摘要逐条一致；
+   - 重渲染工程真跑 `cargo build --offline` / `cargo test --offline`：`build_exit_code = 0`、`test_exit_code = 0`；
+   - 原有 GT 套件 `cargo test --offline --test functional`：`gt_exit_code = 0`，13 条全 PASSED。
+3. **可证伪的两项补充实测**（一次性执行，现场在 gitignored 目录，**不作为文档内可核对证据路径**）：
+   - **发现性**：在 `taskflow-render` 渲染出的工程里直接 `cargo test --offline`，输出含
+     `Running tests/tag_incremental.rs` → `running 2 tests` → 两条均 `ok`，证明模型化产物真被 cargo 发现并执行；
+   - **变异负控**：把产物里的 `MODEL_ENTITIES` 改空后重跑 → `test result: FAILED`（报「模型化渲染必须带出
+     至少一个新增实体」），恢复后 → `ok`。说明该断言非装饰性、不会空跑。
+
+### 处置与边界
+
+- 本轮**未**改任何门禁阈值／判定集合，**未**动 `TEMPLATES`、`mapping.yaml`、`project_structure.yaml`；
+  资产漂移与 GT 矩阵双向断言保持原样且仍绿。
+- 模型化入口是**可选参数**：既有三个入口（`execute`／`execute_indexed`／`regenerate_from_journal`）签名行为
+  不变，调用方不传模型时逐字节相同——默认渲染链未被重写。
+- C7 闭合**不等于**阶段 2 全闭：C3（发布写侧审计语义）、C8-生成（`controllers/generations.rs:104-117` 恒 503）、
+  C10（Server 隔离 Worker，MLT-ADR-015 DEFERRED）仍阻塞；阶段 3/4/5 仍需外部资源。**G3 仍 BLOCKED**。
+
+### C7 门禁复跑（代码入 HEAD 后的真实执行）
+
+`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh`（**不开** `MODLATTICE_GATE_FV_BENCH`，避开上面
+已证实的宿主计时噪声）→ `CHECK_SH_EXIT=0`：18 行 steps 中 17 项 PASSED（含 `taskflow-real-run PASSED`）、
+`fv-bench` 记 BLOCKED，**无 FAILED**；`cargo test --workspace` **2399 passed / 0 failed**（较上轮 2393 增 6：
+本批 5 条 hermetic 守卫＋1 条真跑门控用例）重锚到同次运行 `EXEC-7805886-22392-190536`（`CI-evidence.md` ＋
+`RUN-LEDGER.md` 同步）。steps 快照入 tracked
+`docs/implementation/acceptance/steps-macos-arm64-20261222T190536Z-7805886.tsv`，用 `--steps <绝对路径>` 独立复算
+得同一 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`——C7 是阶段 2 的代码／取证据缺口，
+**不是** manifest 里的一个 job，因此总验收计数不变（不得拿它当「翻了一项 PASSED」上报）。
 
 
 
