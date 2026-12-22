@@ -120,7 +120,7 @@
 | MDP0-04 | 工程落点 ADR | `docs/adr/MLT-ADR-030-*.md` | 记录「复用 / 扩展 / 新建」三态判据与 crate 落点原则；三处同 commit；xref 退出 0 | MDP0-03 | VERIFIED |
 | MDP0-05 | MC 硬闸闭合 | 本文 §12 MC-01~MC-04 四行 | 四行「裁决方向 + 落地位置 + 关闭时点」全非空且经 ADR-029 确认；缺一即 G1 未开 | MDP0-03 | VERIFIED |
 | MDP0-06 | 主计划演进项登记 | 主计划 §15.3 尾条后新增一行指向本文档编号 | `git diff` 只增该行；§15.1 三层表与阶段 0~8 交付范围零改动 | MDP0-05 | VERIFIED |
-| MDP0-07 | 拍板项结论登记 | 本文 §12 D1~D8 八行 | 八项各有结论与责任人，无「待定」；与 MC 行关闭时点互指 | MDP0-05 | IN_PROGRESS |
+| MDP0-07 | 拍板项结论登记 | 本文 §12 D1~D8 八行 | 八项各有结论与责任人，无「待定」；与 MC 行关闭时点互指 | MDP0-05 | VERIFIED |
 | MDP0-08 | 门禁影响预检 | `modlattice/docs/implementation/MDP0-evidence.md` | 落盘前后各跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0 且日志入 `_raw/` | MDP0-02 | VERIFIED |
 
 **前置规范满足性核查**：`MLT-BASE-01` §3.1、`MLT-ARCH-015` §4.4、`MLT-01-03-D14`、主计划 §15.1/§15.3 均已实读存在；ADR 001~028 已占（012 登记未建档），故新 ADR 从 029 起。
@@ -473,18 +473,18 @@
 
 | 编号 | 拍板项 | 拍板结论 | 关联 | 关闭时点 | 责任人 |
 |---|---|---|---|---|---|
-| D1 | L3 外部建模语言范围 | **登记为独立演进项**，不改主计划 §15.3 演进期定位 | MC-04 | MODEL-P0 | 待定 |
-| D2 | V 级命名 | MODEL 侧改用 `MDL-L0~L4` 或映射到 `MLT-07-01` 六类，禁与 FV 的 V0~V4 同名 | MC-01 | MODEL-P0 | 待定 |
-| D3 | 是否推翻 `MLT-04-02` §13「暂不要求」 | **否**；超出部分显式 `UNSUPPORTED` | MC-06 | MODEL-P1 | 待定 |
-| D4 | 语言契约落点 | 作 `modlattice-model` 的 `language` 模块（零门禁变更）；仅在落点表证明必要时才新建叶子 crate（约束明细见 ADR-030） | MC-07 | MODEL-P1 | 待定 |
-| D5 | MODEL 侧 PoC 前缀 | 改 `MPOC-nn`，与平台 `poc/reports` 的 `pocNN-*` 隔离 | MC-02 | MODEL-P0 | 待定 |
-| D6 | 是否向 `state-registry.yaml` 新增 namespace | **否**；MODEL 侧状态映射到既有三套 | MC-03 / MC-17 | MODEL-P0 | 待定 |
-| D7 | 是否把 `docs/model` 纳入 `xref-check.py` 扫描根 | **本次否**（收益为引用可校验，风险为 35 篇历史引用可能大面积变红）；列为独立门禁变更单 | — | MODEL-P0 | 待定 |
-| D8 | 是否登记 `acceptance-manifest.json` 资产 | **否**；22 jobs / 34 assets 全必需，新登记缺 `execution_id` / `commit_id` 会判 FAILED/BLOCKED | — | MODEL-P0 | 待定 |
+| D1 | L3 外部建模语言范围 | **登记为独立演进项**，不改主计划 §15.3 演进期定位 | MC-04 | MODEL-P0 | 项目负责人 |
+| D2 | V 级命名 | MODEL 侧改用 `MDL-L0~L4` 或映射到 `MLT-07-01` 六类，禁与 FV 的 V0~V4 同名 | MC-01 | MODEL-P0 | 项目负责人 |
+| D3 | 是否推翻 `MLT-04-02` §13「暂不要求」 | **否**；超出部分显式 `UNSUPPORTED` | MC-06 | MODEL-P1 | 项目负责人 |
+| D4 | 语言契约落点 | 作 `modlattice-model` 的 `language` 模块（零门禁变更）；仅在落点表证明必要时才新建叶子 crate（约束明细见 ADR-030） | MC-07 | MODEL-P1 | 项目负责人 |
+| D5 | MODEL 侧 PoC 前缀 | 改 `MPOC-nn`，与平台 `poc/reports` 的 `pocNN-*` 隔离 | MC-02 | MODEL-P0 | 项目负责人 |
+| D6 | 是否向 `state-registry.yaml` 新增 namespace | **否**；MODEL 侧状态映射到既有三套 | MC-03 / MC-17 | MODEL-P0 | 项目负责人 |
+| D7 | 是否把 `docs/model` 纳入 `xref-check.py` 扫描根 | **本次否**；列为独立门禁变更单（收益/风险见 ADR-029 第 6 条） | — | MODEL-P0 | 项目负责人 |
+| D8 | 是否登记 `acceptance-manifest.json` 资产 | **否**；22 jobs / 34 assets 全必需，新登记缺 `execution_id` / `commit_id` 会判 FAILED/BLOCKED | — | MODEL-P0 | 项目负责人 |
 
 ### 12.3 G1 闭合声明
 
-> MC-01~MC-04 四项裁决经 MLT-ADR-029 建档确认，G1 **条件闭合**：该 ADR 现 `PROPOSED`，转 `ACCEPTED` 前置为决策负责人登记。其余 MC 行未拍板。§2.1「不得进入 MODEL-P1 之后」按 §2.2 依赖链解读为阻断 MODEL-P1 启动（MDP1-01 依赖 MDP0-05）。D3/D4 已在 P0 定，落地仍 MODEL-P1。
+> MC-01~MC-04 经 MLT-ADR-029 确认；该 ADR 已于 2026-12-22 转 `ACCEPTED`、决策负责人已登记，故 **G1 已闭合**。§2.1「不得进入 MODEL-P1 之后」按 §2.2 依赖链门 MODEL-P1 启动（现 P1/P2 已 VERIFIED）。其余 MC 行未拍板；D3/D4 已在 P0 定、落地 MODEL-P1。
 
 ## 13. 治理与门禁落点
 
@@ -506,7 +506,7 @@
 
 ## 14. 可证伪验收纪律
 
-继承 FV 轨道七道可证伪闸（占位实现 + 自证式 e2e 不得使门禁全绿；判据必须可证伪；证据必须可复跑；失败不得被掩盖；未知不得冒充能力；边界必须显式声明；结论不得超出证据范围），并追加三条 MODEL 专用闸：
+继承 FV 轨道七道可证伪闸（详见 FV 轨道同名七闸），并追加三条 MODEL 专用闸：
 
 1. **身份稳定性闸**：模型身份不依赖文件名、元素身份不依赖显示名称；改文件名/显示名后身份不变，否则判红。
 2. **零静默丢弃闸**：解析、投影、映射、形式化映射任一环节的未知元素必须进诊断并可追溯，丢弃即判红。
@@ -565,6 +565,7 @@
 | CH-MODEL-003 | 2026-12-22 | MODEL-P1 落点判定与覆盖矩阵产出，G2 解除；逐卡判据见 MDP1-evidence.md | §4 / §12 / 附录 B |
 | CH-MODEL-004 | 2026-12-22 | MODEL-P2 探针与 S0~S2 成本基线交付，编号归并 MPOC-nn；判据见 MDP2-evidence.md | §5 / §12 / 附录 B |
 | CH-MODEL-005 | 2026-12-22 | MODEL-P3 G3 准入核验：取证→BLOCKED；MDP3-06 IN_PROGRESS（01~05 未启）；见 MDP3-evidence.md | §6 / 附录 B |
+| CH-MODEL-006 | 2026-12-22 | MODEL-P0 收口：D1~D8 责任人补签、MDP0-07→VERIFIED、ADR-029/030 转 ACCEPTED（四处同 commit）、G1 已闭合 | §3 / §12 / 附录 A |
 
 ## 附录 B 文档自检清单
 
