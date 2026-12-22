@@ -1060,7 +1060,7 @@ ACC_EXIT=2
   实现在领域 crate `modlattice-prototype` 的 `PrototypeLoader::{stage_content_package, resolve_content_package,
   is_content_ref}`——`package_ref` 语义与装载热路径不变（`prototype_registry.rs::package_root_comes_from_the_registry_record`
   仍绿）。
-- **取证**（`examples/taskflow/tests/golden_content_package.rs` 2 例，真实宿主链）：
+- **取证 C4**（`examples/taskflow/tests/golden_content_package.rs` 2 例，真实宿主链）：
 
   | 判据 | 结果 |
   |---|---|
@@ -1069,10 +1069,19 @@ ACC_EXIT=2
   | 复原包按 Registry 登记摘要装载 | ✅ `PrototypeLoader::load` 阶段 3 记「比对通过」（非仅计算） |
   | 篡改 `content/` 一个包正文对象一字节 | ✅ 复原复验报 **DIGEST_MISMATCH**，拒产出被污染半成品包 |
 
-- **C5（A6 快照/恢复）由构造成立**：包正文既落 `content/`，即自动落入 ADR-014 已裁决的
-  快照一致单元（`backup_store.rs::snapshot` 对 `content_dir().root()` 做 `copy_tree`）；恢复实例仅凭
-  `repo.db` 的 `content_ref` 行 + 恢复出的 `content/` 即可复原并复验（缺正文即 `DIGEST_MISMATCH`），无需
-  为包正文另立备份路径。ADR-014「修订记录」已同步登记（AMEND 段）。
+- **取证 C5**（同文件新增 2 例，`VACUUM INTO` 快照 → 恢复到事先为空的新实例 → 退役主实例）：
+  包正文入 CAS 后不再只是「由构造落入 `backup_store.rs::snapshot` 的 `content/` `copy_tree`」这一弱论据，
+  而是现场真跑取证——把主实例 `repo.db`/`content/` 整体删除后，只认恢复实例自带的对象：
+
+  | 判据 | 结果 |
+  |---|---|
+  | 快照 `is_recoverable()` 且物理携带 `content/` | ✅ `integrity_check=ok` + `backup/content/` 为目录（包正文随备份搬移） |
+  | 主实例退役后仅凭**恢复实例** `repo.db` 读回 `content_ref` | ✅ `resolve_latest_published` 返回行 `content_ref.starts_with("cas:")`（非主实例内存态） |
+  | 仅凭恢复实例 `content_ref` + 恢复的 `content/` 复原整包 | ✅ 复原 29 文件、模板 **26** 齐、`PrototypeLoader::load` 按恢复行登记摘要「比对通过」 |
+  | 负控——删恢复实例 `content/` 一个模板正文对象 | ✅ 复原报 `内容对象缺失`（缺正文即 fail，不产出半成品包） |
+
+  与 A6 备份恢复取证（`golden_backup_restore.rs`）同一「快照→空实例→退役主实例→仅凭恢复实例回读」口径；
+  ADR-014「修订记录」已同步登记（AMEND 段，含 C5 显式测试落点）。
 - **口径与边界（不夸大）**：本批让包正文可内容寻址复原，但 `PrototypeLoader::load` 主装载入口仍以
   `package_ref` 解析出的本地目录副本为 `asset_root`（`resolve_content_package` 是独立的复原入口，供搬运/
   恢复场景与取证使用）；把热装载路径整体切成「直接读 CAS 字节」属后续演进，不宣称已完成。
