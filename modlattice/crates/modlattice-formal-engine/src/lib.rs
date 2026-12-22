@@ -21,12 +21,21 @@
 //! 复用 FV-P3 已入库的 `SAT→PROVED` / `TIMEOUT→DISPROVED` 等冲突禁令，适配器**不自带映射表**
 //! （单一真源，MLT-PLAN-FV-001 §1 原则）。
 //!
-//! ## 同步形态的非职责（登记留 FVP5，不写空壳方法）
+//! ## 同步形态的非职责（FVP5-01 已给出结论，不写空壳方法）
 //!
-//! MLT-FV-005 §6.2 契约含 `poll` / `cancel` 等**异步**槽位。本阶段为全同步执行栈
-//! （MLT-ADR-027），二者在同步形态下无对应物，故 [`crate::adapter::VerificationEngineAdapter`]
-//! 只实现同步 P0 子集：`describe` / `check_compatibility` / `translate` / `execute` /
-//! `normalize` / `health_check`。异步续跑/中途取消留 FVP5 并写明理由，不预留空壳方法。
+//! MLT-FV-005 §6.2 契约含 `poll` / `cancel` 等**异步**槽位。本 crate 为全同步执行栈
+//! （MLT-ADR-016/027），二者在同步形态下无对应物（异步续跑/中途挂起需非阻塞事件循环，
+//! 与全同步栈相悖），故 [`crate::adapter::VerificationEngineAdapter`] 只实现同步 P0 子集：
+//! `describe` / `check_compatibility` / `translate` / `execute` / `normalize` / `health_check`。
+//! 中途取消由 [`crate::process_port::ProcessOutcome::cancelled`] 表达（同步等待中的取消）；
+//! 异步续跑在同步栈下**无对应物、不预留空壳**（FVP5-01 结论，见计划已否决替代 6）。
+//!
+//! ## FVP5-01 语言中立化（行为逐字节不变）
+//!
+//! 适配契约已从 SMT2 专用泛化为 [`crate::adapter::EngineLanguage`] / [`crate::adapter::EngineGoal`] /
+//! [`crate::adapter::EngineProgram`] / [`crate::probe::EngineFingerprint`]（多引擎共用一套契约与
+//! [`crate::adapter::VerificationEngineAdapter`] 编排，单一真源）；旧名 `Smt2Goal` / `Smt2Script` /
+//! `Z3Fingerprint` 以类型别名保留，既有 Z3 路径逐字节不变（计划 D1）。
 //!
 //! ## 非职责
 //!
@@ -38,7 +47,7 @@
 /// 稳定 crate 标识，供装配自检与诊断输出使用。
 pub const CRATE_NAME: &str = "modlattice-formal-engine";
 
-/// 高层引擎适配契约 + 归一前后的数据形状（MLT-FV-005 §6.2 同步 P0 子集）。
+/// 高层引擎适配契约 + 归一前后的数据形状（MLT-FV-005 §6.2 同步 P0 子集，FVP5-01 语言中立化）。
 pub mod adapter;
 
 /// 低层受控进程端口（消费者拥有、runtime 实现），本 crate 零 `std::process`。
@@ -47,5 +56,5 @@ pub mod process_port;
 /// Z3 适配器：纯函数 stdout 分类 + [`crate::adapter::VerificationEngineAdapter`] 实现 + 缺位替身。
 pub mod z3;
 
-/// 装配期引擎探测：`z3 --version` 指纹，缺环境 → None → 触发 [`crate::z3::UnavailableEngine`]。
+/// 装配期引擎探测：版本查询命令指纹（语言中立），缺环境 → None → 触发 [`crate::z3::UnavailableEngine`]。
 pub mod probe;

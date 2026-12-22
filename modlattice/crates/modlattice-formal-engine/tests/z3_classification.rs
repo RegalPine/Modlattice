@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use modlattice_formal::result_semantics::ResultSemanticEngine;
 use modlattice_formal_engine::adapter::{
-    NativeVerdict, NormalizedVerdict, RawRun, SemanticsContext, Smt2Goal, VerificationEngineAdapter,
+    EngineGoal, NativeVerdict, NormalizedVerdict, RawRun, SemanticsContext,
+    VerificationEngineAdapter,
 };
 use modlattice_formal_engine::probe::parse_version;
 use modlattice_formal_engine::process_port::{EngineProcess, ProcessOutcome, ResourceBudget};
@@ -163,11 +164,12 @@ fn execute_writes_script_and_classifies_stub_stdout() {
         }),
         semantics(),
     );
-    let goals = vec![Smt2Goal {
+    let goals = vec![EngineGoal {
         obligation_id: "ob-1".to_string(),
-        smt2_body: "(declare-const x Int)\n(assert (> x 0))".to_string(),
+        logic: "QF_LIA".to_string(),
+        body: "(declare-const x Int)\n(assert (> x 0))".to_string(),
     }];
-    let script = adapter.translate(&goals, "QF_LIA").unwrap();
+    let script = adapter.translate(&goals).unwrap();
     let budget = ResourceBudget {
         timeout_ms: 1000,
         max_stdout_bytes: 1024,
@@ -195,7 +197,7 @@ fn empty_goals_translate_is_error_not_silent() {
         semantics(),
     );
     // 空目标：诚实报错，且 check_compatibility 为假（无指纹）。
-    assert!(adapter.translate(&[], "QF_LIA").is_err());
+    assert!(adapter.translate(&[]).is_err());
     assert!(!adapter.check_compatibility());
     assert!(!adapter.health_check().available);
 }

@@ -1,9 +1,18 @@
-//! 高层引擎适配契约 + 归一前后的数据形状（MLT-FV-005 §6.2 同步 P0 子集）。
+//! 高层引擎适配契约 + 归一前后的数据形状（MLT-FV-005 §6.2 同步 P0 子集，FVP5-01 语言中立化）。
 //!
 //! 只保留全同步执行栈（MLT-ADR-027）下有对应物的六个槽位：
 //! `describe` / `check_compatibility` / `translate` / `execute` / `normalize` / `health_check`。
-//! `poll` / `cancel` 等异步续跑槽位在同步形态下无对应物，登记留 FVP5（见 crate 文档），
-//! 不预留空壳方法。
+//! `poll` / `cancel` 等异步续跑槽位在同步形态下无对应物，`ProcessOutcome.cancelled` 已表达
+//! 同步取消（MLT-ADR-016/027 全同步栈下无异步续跑对应物，不预留空壳方法）。
+//!
+//! ## FVP5-01 语言中立化（行为逐字节不变）
+//!
+//! 契约已从 SMT2 专用泛化为语言中立：目标 [`crate::adapter::EngineGoal`]、脚本
+//! [`crate::adapter::EngineProgram`] 携带 [`crate::adapter::EngineLanguage`]，`translate` 把
+//! `logic` 收进逐目标载荷（形参由 `(goals, logic)` 收敛为 `(goals)`）。为保持既有 Z3 路径
+//! 零漂移，旧名 `Smt2Goal` / `Smt2Script` 以类型别名保留（见下），既有引用无需改动。
+//! 契约保持 object-safe：`execute` 由各适配器各自实现（读 `EngineProgram` 的 `program` /
+//! `args` / `file_name` 落盘并跑子进程），不引入泛型方法或模板默认实现。
 
 use std::collections::BTreeSet;
 
@@ -69,26 +78,75 @@ pub struct EngineHealth {
     pub reason: Option<String>,
 }
 
-/// 一条待验目标：义务标识 + 已由上层编码的 SMT-LIB2 断言段。
+/// 引擎输入语言（决定 [`crate::adapter::EngineProgram`] 如何被对应适配器解释执行）。
 ///
-/// 富编码（模型→SMT2 的完整翻译）留后续阶段；本阶段 `translate` 只负责**装配框架 +
-/// 稳定序 + 逐目标 check-sat 定界**，是真实且必要的组合工作（非空壳）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Smt2Goal {
-    /// 证明义务标识（用于回填台账行 / 证据定位）。
-    pub obligation_id: String,
-    /// 已编码的 `declare-const` / `assert` 等 SMT2 主体（不含框架）。
-    pub smt2_body: String,
+/// 穷尽匹配、`Copy`；**不加 `#[non_exhaustive]`**——本 crate 是内部叶子，新增语言须显式改
+/// 全部匹配点以强制各适配器作者复核（反「默默漏一分支」）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineLanguage {
+    /// SMT-LIB2（Z3）。
+    Smt2,
+    /// Alloy（SAT 模型检查器，经 `java -jar` 包装）。
+    Alloy,
+    /// TLA+（TLC 模型检查器）。
+    TlaPlus,
+    /// Lean（定理证明器）。
+    Lean,
 }
 
-/// 组装后的可执行 SMT2 脚本（写入 work_root 下临时文件，经 `-smt2` 交给 Z3）。
+impl EngineLanguage {
+    /// 稳定小写标识（证据 / 诊断留痕用，**不进** canonical 决策投影）。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Smt2 => "smt2",
+            Self::Alloy => "alloy",
+            Self::TlaPlus => "tla",
+            Self::Lean => "lean",
+        }
+    }
+}
+
+/// 一条待验目标：义务标识 + set-logic 名 + 已由上层按 [`crate::adapter::EngineLanguage`] 编码的断言主体。
+///
+/// `logic` 自 FVP5-01 起随目标携带（旧 `translate` 的第二形参），使多引擎共用同一契约时
+/// 各语言可自行决定如何解读 `body`（SMT2 用 `(set-logic …)`，其余语言可忽略）。富编码
+/// （模型→目标体的完整翻译）留后续阶段；本阶段 `translate` 仍只做**装配框架 + 稳定序 +
+/// 逐目标定界**（Z3 路径逐字节不变，见计划 D1）。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Smt2Script {
-    /// `(set-logic ...)` 逻辑名（如 `QF_LIA`）。
+pub struct EngineGoal {
+    /// 证明义务标识（用于回填台账行 / 证据定位）。
+    pub obligation_id: String,
+    /// 逻辑名（SMT2 的 `QF_LIA` 等；非 SMT2 语言可留占位，由对应适配器解释）。
     pub logic: String,
-    /// 完整脚本正文（含逐目标的 push/assert/check-sat/pop 定界）。
+    /// 已编码的断言主体（不含框架；SMT2 为 `declare-const` / `assert` 段）。
     pub body: String,
 }
+
+/// 向后兼容别名：旧名 `Smt2Goal` 继续可编译（FVP5-01 泛化的零改动保障，见计划 D1）。
+pub type Smt2Goal = EngineGoal;
+
+/// 组装后的可执行引擎程序（写入 work_root 下临时文件，经对应引擎二进制交给子进程）。
+///
+/// 承载「跑什么二进制、argv、落盘文件名、脚本正文」——语言中立；`execute` 各适配器据此
+/// 写盘并 [`crate::process_port::EngineProcess::run`]。`program` / `file_name` 为 `'static`
+/// 安全令牌（不含内容/重定向符，argv 不塞正文，见计划 C5 策略约束）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineProgram {
+    /// 目标语言（决定哪个适配器解释 `body`）。
+    pub language: EngineLanguage,
+    /// 可执行程序名（如 `z3`，非绝对路径，遵循 runtime `ProgramId` 约束）。
+    pub program: &'static str,
+    /// 命令行参数（argv，不含 program 本身）。
+    pub args: Vec<String>,
+    /// 脚本落盘的相对文件名（落在注入 `cwd` 内）。
+    pub file_name: &'static str,
+    /// 完整脚本正文（SMT2：含 `(set-logic)` 与逐目标 push/assert/check-sat/pop 定界）。
+    pub body: String,
+}
+
+/// 向后兼容别名：旧名 `Smt2Script` 继续可编译（FVP5-01 泛化的零改动保障，见计划 D1）。
+pub type Smt2Script = EngineProgram;
 
 /// 一次执行的归一前结果（原始事实 + 分类裁决）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,13 +235,19 @@ pub trait VerificationEngineAdapter: Send + Sync {
     /// 装配期兼容性探测：环境缺位返回 `false`，触发 [`crate::z3::UnavailableEngine`] 注入路径。
     fn check_compatibility(&self) -> bool;
 
-    /// 把待验目标编码为可执行 SMT2 脚本（装配框架 + 稳定序 + 逐目标 check-sat 定界）。
-    fn translate(&self, goals: &[Smt2Goal], logic: &str) -> Result<Smt2Script, EngineError>;
+    /// 把待验目标编码为可执行引擎程序（装配框架 + 稳定序 + 逐目标定界）。
+    ///
+    /// FVP5-01 起 `logic` 随 [`crate::adapter::EngineGoal`] 逐目标携带，故形参从
+    /// `(goals, logic)` 收敛为 `(goals)`；Z3 路径产出的脚本正文逐字节不变（见计划 D1）。
+    fn translate(&self, goals: &[EngineGoal]) -> Result<EngineProgram, EngineError>;
 
-    /// 执行脚本（经注入的进程端口跑子进程），交回归一前的原始事实与分类裁决。
+    /// 执行引擎程序（经注入的进程端口跑子进程），交回归一前的原始事实与分类裁决。
+    ///
+    /// 各适配器读 `program` / `args` / `file_name` / `body` 落盘并执行——保持 object-safe，
+    /// 不提供跨语言默认实现（不同引擎的写盘/参数策略各异）。
     fn execute(
         &self,
-        script: &Smt2Script,
+        script: &EngineProgram,
         cwd: &std::path::Path,
         budget: &ResourceBudget,
     ) -> RawRun;

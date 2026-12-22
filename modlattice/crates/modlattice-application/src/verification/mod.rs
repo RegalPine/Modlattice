@@ -27,7 +27,7 @@ pub use port::VerificationBaselineSource;
 use modlattice_formal::audit::{IdempotencyLedger, IdempotencyOutcome};
 use modlattice_formal::tally::{Tally, TallySeverity};
 use modlattice_formal_engine::adapter::{
-    NativeVerdict, NormalizedVerdict, SemanticsContext, Smt2Goal, VerificationEngineAdapter,
+    EngineGoal, NativeVerdict, NormalizedVerdict, SemanticsContext, VerificationEngineAdapter,
 };
 use modlattice_kernel::{DomainError, ErrorCategory, canonical};
 
@@ -131,11 +131,12 @@ impl VerificationService {
         }
 
         for ob in &ordered {
-            let goals = [Smt2Goal {
+            let goals = [EngineGoal {
                 obligation_id: ob.obligation_id.clone(),
-                smt2_body: ob.smt2_body.clone(),
+                logic: ob.logic.clone(),
+                body: ob.smt2_body.clone(),
             }];
-            match self.engine.translate(&goals, &ob.logic) {
+            match self.engine.translate(&goals) {
                 Err(e) => {
                     tally.record_error(format!("义务 {} 编码失败: {e}", ob.obligation_id));
                     outcomes.push(ObligationOutcome {

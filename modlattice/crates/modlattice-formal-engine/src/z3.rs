@@ -14,10 +14,10 @@ use std::sync::Arc;
 use modlattice_formal::result_semantics::{MappingOutcome, RawInput, ResultSemanticEngine};
 
 use crate::adapter::{
-    EngineDescriptor, EngineError, EngineHealth, NativeVerdict, NormalizedVerdict, RawRun,
-    SemanticsContext, Smt2Goal, Smt2Script, VerificationEngineAdapter,
+    EngineDescriptor, EngineError, EngineGoal, EngineHealth, EngineLanguage, EngineProgram,
+    NativeVerdict, NormalizedVerdict, RawRun, SemanticsContext, VerificationEngineAdapter,
 };
-use crate::probe::Z3Fingerprint;
+use crate::probe::EngineFingerprint;
 use crate::process_port::{EngineProcess, ProcessOutcome, ResourceBudget};
 
 /// Z3 可执行程序名（非绝对路径，遵循 runtime `ProgramId` 约束）。
@@ -47,7 +47,7 @@ pub fn classify(stdout: &[u8]) -> NativeVerdict {
 /// Z3 适配器：注入进程端口 + 探测指纹 + formal 结果语义引擎（映射真源不在此）。
 pub struct Z3Adapter {
     process: Arc<dyn EngineProcess>,
-    fingerprint: Option<Z3Fingerprint>,
+    fingerprint: Option<EngineFingerprint>,
     semantics: ResultSemanticEngine,
 }
 
@@ -56,7 +56,7 @@ impl Z3Adapter {
     #[must_use]
     pub fn new(
         process: Arc<dyn EngineProcess>,
-        fingerprint: Option<Z3Fingerprint>,
+        fingerprint: Option<EngineFingerprint>,
         semantics: ResultSemanticEngine,
     ) -> Self {
         Self {
@@ -88,10 +88,12 @@ impl VerificationEngineAdapter for Z3Adapter {
         self.fingerprint.is_some()
     }
 
-    fn translate(&self, goals: &[Smt2Goal], logic: &str) -> Result<Smt2Script, EngineError> {
+    fn translate(&self, goals: &[EngineGoal]) -> Result<EngineProgram, EngineError> {
         if goals.is_empty() {
             return Err(EngineError::EmptyGoals);
         }
+        // set-logic 取自首目标（旧调用方单目标逐字节等价；多目标共享同一逻辑）。
+        let logic = &goals[0].logic;
         let mut body = String::new();
         body.push_str("(set-logic ");
         body.push_str(logic);
@@ -101,18 +103,21 @@ impl VerificationEngineAdapter for Z3Adapter {
             body.push_str("(push 1)\n; obligation: ");
             body.push_str(&goal.obligation_id);
             body.push('\n');
-            body.push_str(goal.smt2_body.trim());
+            body.push_str(goal.body.trim());
             body.push_str("\n(check-sat)\n(pop 1)\n");
         }
-        Ok(Smt2Script {
-            logic: logic.to_string(),
+        Ok(EngineProgram {
+            language: EngineLanguage::Smt2,
+            program: Z3_PROGRAM,
+            args: vec!["-smt2".to_string(), Z3_SCRIPT_FILE.to_string()],
+            file_name: Z3_SCRIPT_FILE,
             body,
         })
     }
 
-    fn execute(&self, script: &Smt2Script, cwd: &Path, budget: &ResourceBudget) -> RawRun {
-        // SMT2 内容走文件（不塞 argv、不用重定向符，见计划 C5 策略约束）；argv 只带相对文件名。
-        if let Err(e) = std::fs::write(cwd.join(Z3_SCRIPT_FILE), &script.body) {
+    fn execute(&self, script: &EngineProgram, cwd: &Path, budget: &ResourceBudget) -> RawRun {
+        // 引擎内容走文件（不塞 argv、不用重定向符，见计划 C5 策略约束）；argv 只带 script.args。
+        if let Err(e) = std::fs::write(cwd.join(script.file_name), &script.body) {
             // 写盘失败：不伪造，交回未跑哨兵（native=Malformed），normalize 记 UNKNOWN 终态。
             return RawRun {
                 native: NativeVerdict::Malformed,
@@ -127,8 +132,7 @@ impl VerificationEngineAdapter for Z3Adapter {
                 },
             };
         }
-        let args = vec!["-smt2".to_string(), Z3_SCRIPT_FILE.to_string()];
-        let outcome = self.process.run(Z3_PROGRAM, &args, cwd, budget);
+        let outcome = self.process.run(script.program, &script.args, cwd, budget);
         let native = if outcome.cancelled {
             NativeVerdict::Cancelled
         } else if outcome.timed_out {
@@ -238,13 +242,13 @@ impl VerificationEngineAdapter for UnavailableEngine {
         false
     }
 
-    fn translate(&self, _goals: &[Smt2Goal], _logic: &str) -> Result<Smt2Script, EngineError> {
+    fn translate(&self, _goals: &[EngineGoal]) -> Result<EngineProgram, EngineError> {
         Err(EngineError::UnsafeEncoding(
             "引擎不可用，拒绝编码（义务行应由台账记 NOT_EXECUTED）".to_string(),
         ))
     }
 
-    fn execute(&self, _script: &Smt2Script, _cwd: &Path, _budget: &ResourceBudget) -> RawRun {
+    fn execute(&self, _script: &EngineProgram, _cwd: &Path, _budget: &ResourceBudget) -> RawRun {
         RawRun {
             native: NativeVerdict::Malformed,
             outcome: ProcessOutcome {
