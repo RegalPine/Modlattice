@@ -15,7 +15,7 @@
     {"id": "fmt", "step": "fmt", "required": true, "note": "cargo fmt --all -- --check"},
     {"id": "clippy-core", "step": "clippy-core", "required": true, "note": "clippy --workspace --all-targets --all-features -D warnings（排除 desktop）"},
     {"id": "clippy-desktop", "step": "clippy-desktop", "required": true, "note": "clippy -p modlattice-desktop --all-targets -D warnings"},
-    {"id": "desktop-feature", "step": "desktop-feature", "required": true, "note": "Tauri feature 编译/lint/单测；缺系统依赖时门禁记 BLOCKED"},
+    {"id": "desktop-feature", "step": "desktop-feature", "required": true, "note": "Tauri feature 编译/lint/单测/文档（rustdoc -D warnings）；缺系统依赖时门禁记 BLOCKED"},
     {"id": "test-workspace", "step": "test-workspace", "required": true, "note": "cargo test --workspace 真实退出码"},
     {"id": "evidence", "step": "evidence", "required": true, "note": "evidence.py 生成 CI-evidence.md 且自洽校验通过"},
     {"id": "run-ledger", "step": "run-ledger", "required": true, "note": "本轮运行身份已只追加进 docs/implementation/RUN-LEDGER.md（复补绑定的回读账本）"},

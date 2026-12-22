@@ -71,16 +71,19 @@ python3 scripts/desktop-gate.py > target/gate/desktop-gate.json
 # 的 clippy 会真实失败并由 run_step 记 FAILED 退出，不会静默走 BLOCKED 分支变绿。
 if [[ ${desktop_status} == EXECUTED ]]; then
     echo "-- desktop feature（Tauri）门禁：EXECUTED（${desktop_reason}）--"
-    # 附带修正（MLT-ADR-031 / 主计划阶段 1）：Tauri feature 的 clippy 与单测**合并成一条**
+    # 附带修正（MLT-ADR-031 / 主计划阶段 1）：Tauri feature 的 clippy、单测与文档**合并成一条**
     # desktop-feature 记录。旧写法把单测落在 `desktop-feature-test` 键上，而
     # acceptance-manifest.json 里没有该 job——结果单测「真跑了但总验收看不见」，
     # 与「每 key 单条」的跨 runner 合并规则也冲突。合并是收紧不是放宽：任一步退出码
-    # 非 0 仍记 FAILED 并中断门禁，而 PASSED 的含义变成「feature 编译/lint ＋单测均退出码 0」。
+    # 非 0 仍记 FAILED 并中断门禁，而 PASSED 的含义变成「feature 编译/lint ＋单测 ＋文档均退出码 0」。
+    # 第三步（rustdoc）补 B12 对表项 6 的残余：5/9 的 `cargo doc --workspace` 只走默认 features，
+    # 不加这一步则 desktop feature（Tauri 树）下的断链与私有项链接从不被 rustdoc 检。
     if cargo clippy -p modlattice-desktop --features desktop --all-targets -- -D warnings \
-        && cargo test -p modlattice-desktop --features desktop; then
-        record desktop-feature PASSED 'Tauri feature clippy -D warnings 与 cargo test 均退出码 0'
+        && cargo test -p modlattice-desktop --features desktop \
+        && env RUSTDOCFLAGS="-D warnings" cargo doc --locked -p modlattice-desktop --features desktop --no-deps; then
+        record desktop-feature PASSED 'Tauri feature clippy -D warnings、cargo test 与 rustdoc 均退出码 0'
     else
-        record desktop-feature FAILED "Tauri feature clippy／单测退出码 $?（详见 gate.log）"
+        record desktop-feature FAILED "Tauri feature clippy／单测／文档退出码 $?（详见 gate.log）"
         exit 1
     fi
 else
