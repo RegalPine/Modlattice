@@ -37,8 +37,18 @@ run_step fixtures-poc 'poc/scripts/tests 自测' python3 -m unittest discover -s
 run_step xref '四向交叉引用校验' python3 ../poc/scripts/xref-check.py
 # 完整 P0 环境验收须显式启用；本地核心门禁不代表 Server／Desktop 已验证。
 if [[ ${MODLATTICE_REQUIRE_P0_ENV:-0} == 1 ]]; then
+    # 修正（MLT-ADR-031）：environment-check.py 在缺图形窗口／Node22／Linux 等维度时总 status≠PASSED
+    # 会返回非零，旧写法在 set -euo pipefail 下于 record 之前中断整条门禁 → p0-environment 永远无法被记录。
+    # 改为捕获退出码、按其 JSON status 三态记录；FAILED 交由末尾 acceptance-manifest 收敛为总门禁失败。
+    set +e
     python3 scripts/environment-check.py | tee target/gate/environment.json
-    record p0-environment PASSED 'MODLATTICE_REQUIRE_P0_ENV=1 显式启用'
+    set -e
+    env_status=$(python3 -c "import json;print(json.load(open('target/gate/environment.json'))['status'])" 2>/dev/null || echo UNKNOWN)
+    case "${env_status}" in
+        PASSED) record p0-environment PASSED '完整 P0 环境预检全项通过' ;;
+        FAILED) record p0-environment FAILED '完整 P0 环境预检存在失败项（详见 target/gate/environment.json）' ;;
+        *) record p0-environment BLOCKED "完整 P0 环境预检存在未执行／阻塞项（status=${env_status}）" ;;
+    esac
 fi
 
 echo "== 1/9 fmt =="
@@ -170,6 +180,30 @@ if [[ ${MODLATTICE_GATE_TASKFLOW_REAL_RUN:-0} == 1 ]]; then
     echo "-- TaskFlow 真实构建链专项（MODLATTICE_GATE_TASKFLOW_REAL_RUN=1）--"
     run_step taskflow-real-run 'golden-project E2E 入口 bin 带真实构建跑通' \
         env MODLATTICE_TASKFLOW_REAL_BUILD=1 cargo run -p taskflow --bin taskflow-golden-project-e2e
+fi
+
+# MLT-ADR-031：补齐 remote-ci／tauri-native-window 的记录入口。此前二者在 check.sh 无任何 record
+# 分支，属门禁设计缺口（即便具备真环境也无把「真跑过」写成结构化记录的合法入口 → 总验收恒不可达
+# PASSED）。本块与 linux-sandbox 同构、严格 fail-closed：默认不开不记录、开而无真实前提记 BLOCKED、
+# 唯有真实执行（CI 运行标志／真窗口 smoke 用例退出码 0）才记 PASSED，绝不在本机冒充通过、不改判定语义。
+if [[ ${MODLATTICE_GATE_REMOTE_CI:-0} == 1 ]]; then
+    echo "-- 远端 CI 记录专项（MODLATTICE_GATE_REMOTE_CI=1，MLT-ADR-031）--"
+    if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
+        record remote-ci PASSED "远端 CI 真实运行：run=${GITHUB_RUN_ID:-?} repo=${GITHUB_REPOSITORY:-?} head=${GITHUB_SHA:-?}"
+    else
+        record remote-ci BLOCKED '非 CI 环境（GITHUB_ACTIONS≠true）：本机门禁不得冒充远端 CI 已运行'
+    fi
+fi
+if [[ ${MODLATTICE_GATE_TAURI_WINDOW:-0} == 1 ]]; then
+    echo "-- 原生窗口记录专项（MODLATTICE_GATE_TAURI_WINDOW=1，MLT-ADR-031）--"
+    tauri_smoke=crates/modlattice-desktop/tests/native_window_smoke.rs
+    if [[ -f "${tauri_smoke}" ]] && [[ -n "$(command -v cargo-tauri || true)" ]] \
+        && { [[ "$(uname -s)" == Darwin ]] || [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; }; then
+        run_step tauri-native-window 'desktop 原生窗口 smoke 用例真实执行（创建／连接／操作／退出）' \
+            cargo test -p modlattice-desktop --features desktop --test native_window_smoke
+    else
+        record tauri-native-window BLOCKED '缺真窗口 smoke 用例（native_window_smoke.rs）／tauri CLI／图形会话：不以 feature 编译冒充真实窗口'
+    fi
 fi
 
 if [[ ${desktop_status} == EXECUTED ]]; then
