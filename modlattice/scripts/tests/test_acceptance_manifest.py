@@ -64,6 +64,38 @@ class JobEvidenceTests(unittest.TestCase):
         self.assertTrue(report["open_items"])
         self.assertIn("外部阻塞", report["jobs"][0]["reason"])
 
+    def test_external_job_with_real_passed_record_can_turn_acceptance_green(self):
+        """正例（MLT-ADR-031）：补了真记录器后 PASSED 必须「可达」，否则变更单白做。
+
+        这条与上一条是一对：未记录 ⇒ BLOCKED，有真实 PASSED 记录 ⇒ 该 job 计入通过且不再
+        出现在阻塞清单。它钉住的是「记录器有合法入口」，不是「入口可以本机乱点」（后者由
+        `test_gate_recorders.py` 在 bash 层卡）。
+        """
+        manifest = {"jobs": [{"id": "remote-ci", "required": True, "external": True, "note": "远端 CI"}],
+                    "assets": []}
+        steps = "remote-ci\tPASSED\t远端 CI 真实运行：run=12 repo=owner/repo head=01234567\n"
+        verdict, code, report = verdict_for(manifest, steps, {})
+        self.assertEqual((verdict, code), (MODULE.PASSED, 0))
+        self.assertEqual(report["jobs"][0]["status"], MODULE.PASSED)
+        self.assertEqual(report["open_items"], [])
+
+    def test_single_host_passed_does_not_verify_the_whole_matrix(self):
+        """负例（反「scoped/PASSED 即全平台 VERIFIED」）：一个宿主绿不能替另一个宿主说话。"""
+        manifest = {"jobs": [
+            {"id": "linux-sandbox", "required": True, "external": True, "note": "需 Linux"},
+            {"id": "tauri-native-window", "required": True, "external": True, "note": "需图形会话"},
+        ], "assets": []}
+        steps = "linux-sandbox\tPASSED\tbwrap 真隔离用例退出码 0\n"
+        verdict, code, report = verdict_for(manifest, steps, {})
+        self.assertEqual((verdict, code), (MODULE.BLOCKED, 2))
+        statuses = {item["id"]: item["status"] for item in report["jobs"]}
+        self.assertEqual(statuses["linux-sandbox"], MODULE.PASSED)
+        # external job 未记录按 BLOCKED（带外部阻塞理由），不同于普通 job 的 NOT_RECORDED；
+        # 两者都不算通过，本例要钉的是「已绿一个平台不得把未跑的平台抹出清单」。
+        self.assertEqual(statuses["tauri-native-window"], MODULE.BLOCKED)
+        self.assertTrue(any("tauri-native-window" in item for item in report["open_items"]),
+                        "已绿一个平台不得把未跑的平台从不通过清单里抹掉")
+
     def test_malformed_and_blank_step_lines_are_ignored_not_guessed(self):
         steps = MODULE.parse_steps("\n\n# 注释\nonly-one-column\nfmt\tPASSED\tok\n")
         self.assertEqual(set(steps), {"fmt"})
