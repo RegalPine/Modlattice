@@ -8,6 +8,7 @@ commit_id + execution_id」的可追溯口径（§1.5⑥，禁以 CI 名义宣�
 """
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 import sys
@@ -61,7 +62,17 @@ def git_commit_id(root: Path) -> str:
         return "unknown"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    # 向后兼容：不给 --out 时仍写默认的 target/gate/bench.json（FVP3-08 语义不变）；
+    # FVP5-07 用它把现测聚合成 target/gate/bench.current.json、或把基线落到 tracked 的 scripts/。
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="聚合产物路径（相对当前工作目录）；缺省 = modlattice/target/gate/bench.json",
+    )
+    args = parser.parse_args(argv)
+
     root = repo_root()
     criterion_dir = root / "modlattice" / "target" / "criterion"
     if not criterion_dir.is_dir():
@@ -79,11 +90,19 @@ def main() -> int:
         "unit": "ns",
         "benchmarks": rows,
     }
-    out_dir = root / "modlattice" / "target" / "gate"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / "bench.json"
+    if args.out:
+        out_file = Path(args.out)
+        if not out_file.is_absolute():
+            out_file = Path.cwd() / out_file
+    else:
+        out_file = root / "modlattice" / "target" / "gate" / "bench.json"
+    out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-    print(f"✓ 聚合 {len(rows)} 条基准 → {out_file.relative_to(root)}")
+    try:
+        shown = out_file.relative_to(root)
+    except ValueError:
+        shown = out_file
+    print(f"✓ 聚合 {len(rows)} 条基准 → {shown}")
     return 0
 
 

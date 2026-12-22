@@ -12,6 +12,8 @@ exec > >(tee target/gate/gate.log) 2>&1
 printf '125\n' > target/gate/test.exit-code
 # FVP5-06：门禁台账每轮由判定测试重写，先清空禁复用上期（本轮未重写即为空 → 审计判红，非静默放行）。
 : > target/gate/fv-gate.json
+# FVP5-07：基准现测每轮重写（仅 MODLATTICE_GATE_FV_BENCH=1 时产出），清空禁复用上期基准。
+: > target/gate/bench.current.json
 # 必需 job／资产缺失必须使总验收 BLOCKED／FAILED（计划 §五 B12 实施项 8）：
 # 每一步的真实结果写进 steps.tsv，由 acceptance-manifest.py 判定，不拿「没跑」当通过。
 STEPS=target/gate/steps.tsv
@@ -39,10 +41,10 @@ if [[ ${MODLATTICE_REQUIRE_P0_ENV:-0} == 1 ]]; then
     record p0-environment PASSED 'MODLATTICE_REQUIRE_P0_ENV=1 显式启用'
 fi
 
-echo "== 1/8 fmt =="
+echo "== 1/9 fmt =="
 run_step fmt 'cargo fmt --all -- --check' cargo fmt --all -- --check
 
-echo "== 2/8 clippy（-D warnings 把 workspace.lints 的 warn 全部阻断）=="
+echo "== 2/9 clippy（-D warnings 把 workspace.lints 的 warn 全部阻断）=="
 # 核心门禁不得因 Desktop 的 Tauri 原生树失败（计划 §383：无图形环境仍能运行核心门禁）。
 # 因此核心 lint 排除 desktop 并保持 --all-features；desktop 默认部分始终检查，
 # desktop feature（Tauri）部分按环境门控，缺系统依赖时显式 BLOCKED，不伪报通过。
@@ -67,7 +69,7 @@ else
     record desktop-feature BLOCKED "环境不具备：${desktop_reason}"
 fi
 
-echo "== 3/8 test =="
+echo "== 3/9 test =="
 set +e
 CARGO_TERM_COLOR=never cargo test --workspace 2>&1 | tee target/gate/test.log
 pipeline_status=("${PIPESTATUS[@]}")
@@ -105,27 +107,40 @@ if [[ ${desktop_status} == EXECUTED ]]; then
         cargo test -p modlattice-desktop --features desktop
 fi
 
-echo "== 4/8 check =="
+echo "== 4/9 check =="
 run_step check 'cargo check --workspace --all-targets' cargo check --workspace --all-targets
 
-echo "== 5/8 doc =="
+echo "== 5/9 doc =="
 # RUSTDOCFLAGS="-D warnings" 把 rustdoc 断链与私有项链接当作真缺陷拦下（台账 B12-T2 已闭合）。
 run_step doc 'cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings）' \
     env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
-echo "== 6/8 deps =="
+echo "== 6/9 deps =="
 run_step deps '依赖双锁与边界' python3 scripts/deps-check.py
 
-echo "== 7/8 fv-contract =="
+echo "== 7/9 fv-contract =="
 # FVP3-09 契约门禁：$ref 闭包 / YAML 可解析 / 正负例成对 / 状态词 ⊆ state-registry / §2.1 审计矩阵单元格非空。
 # 唯一契约门禁入口（不产生第二门禁）；ci.yml 自动继承本步。
 run_step fv-contract '契约门禁（fv-contract-check.py）' python3 scripts/fv-contract-check.py
 
-echo "== 8/8 fv-gate =="
+echo "== 8/9 fv-gate =="
 # FVP5-06：门禁台账审计。判定本体在 Rust 单一真源（crates/modlattice-formal/src/gate.rs），
-# target/gate/fv-gate.json 由 step 3/8 的 cargo test（fv_gate_rules.rs）本轮重写；本步只审计
+# target/gate/fv-gate.json 由 step 3/9 的 cargo test（fv_gate_rules.rs）本轮重写；本步只审计
 # 词表/无掩蔽（FAIL·BLOCKED→PASS）/关键安全自我豁免放行，不重跑 evaluate → 非第二套门禁（MLT-FV-014 §7.4）。
 run_step fv-gate '门禁审计（fv-gate-check.py）' python3 scripts/fv-gate-check.py
+
+echo "== 9/9 fv-bench =="
+# FVP5-07：基准 diff 门禁（条件步）。默认 record BLOCKED（基准只测确定性平台成本，环境未开不当已执行）；
+# MODLATTICE_GATE_FV_BENCH=1 时真跑 `cargo bench -p modlattice-formal` → aggregate → 与 tracked 基线 diff。
+# diff 只比中位回退（>10% 且低方差确认才红），排除引擎墙钟噪声（R10/R12）。
+if [[ ${MODLATTICE_GATE_FV_BENCH:-0} == 1 ]]; then
+    run_step fv-bench 'cargo bench → aggregate → diff（vs tracked 基线）' \
+        bash -c 'cargo bench -p modlattice-formal >/dev/null 2>&1 \
+            && python3 scripts/fv-bench-aggregate.py --out target/gate/bench.current.json \
+            && python3 scripts/fv-bench-diff.py --current target/gate/bench.current.json --baseline scripts/fv-bench-baseline.json'
+else
+    record fv-bench BLOCKED '默认不跑：需 MODLATTICE_GATE_FV_BENCH=1（基准 diff 属环境门控证据，缺位不伤核心绿）'
+fi
 
 # 环境专项（台账 B12-T7a）：这三项属计划 §五 B12 实施项 7「CI 按真实环境划分」。
 # 默认不跑也不记录 ⇒ 总验收保持 BLOCKED（不得拿「没跑」当通过）；CI 在对应 runner 上

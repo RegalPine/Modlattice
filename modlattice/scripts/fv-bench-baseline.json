@@ -1,0 +1,58 @@
+{
+  "schema": "fv-p3-bench/1.0",
+  "note": "本地 `cargo bench -p modlattice-formal` 产出；非 CI 语义（MLT-PLAN-FV-001 §1.5⑥）。",
+  "commit_id": "ed6ad70ac6b8f56d3574d03f2467ec27c73ba392",
+  "generated_at": "2026-12-22T06:05:51.581181+00:00",
+  "unit": "ns",
+  "benchmarks": [
+    {
+      "benchmark": "aggregate/n10",
+      "median_ns": 5947.612381366704,
+      "median_ci_low_ns": 5878.9390285039635,
+      "median_ci_high_ns": 6125.566893424037,
+      "mean_ns": 6761.246502755946
+    },
+    {
+      "benchmark": "aggregate/n100",
+      "median_ns": 47383.83093434344,
+      "median_ci_low_ns": 46838.3,
+      "median_ci_high_ns": 48232.183333333334,
+      "mean_ns": 48035.49405476724
+    },
+    {
+      "benchmark": "aggregate/n1000",
+      "median_ns": 540099.52287182,
+      "median_ci_low_ns": 529770.828125,
+      "median_ci_high_ns": 551439.234965035,
+      "mean_ns": 546518.1585995243
+    },
+    {
+      "benchmark": "registry_compile",
+      "median_ns": 7213973.214285715,
+      "median_ci_low_ns": 7060517.785714285,
+      "median_ci_high_ns": 7328214.285714285,
+      "mean_ns": 7247013.874285716
+    },
+    {
+      "benchmark": "result_map",
+      "median_ns": 285.7852868931107,
+      "median_ci_low_ns": 281.6126261197933,
+      "median_ci_high_ns": 292.1245385387072,
+      "mean_ns": 289.52543540112083
+    },
+    {
+      "benchmark": "validate_cached/invalid",
+      "median_ns": 21064.08970099668,
+      "median_ci_low_ns": 20775.675744501736,
+      "median_ci_high_ns": 21585.116279069767,
+      "mean_ns": 21527.028194405502
+    },
+    {
+      "benchmark": "validate_cached/valid",
+      "median_ns": 20127.51484480432,
+      "median_ci_low_ns": 19373.775627240142,
+      "median_ci_high_ns": 20621.805555555555,
+      "mean_ns": 20223.398658520236
+    }
+  ]
+}
