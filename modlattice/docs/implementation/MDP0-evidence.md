@@ -3,7 +3,7 @@
 - execution_id：`EXEC-4e80131-10510-094459`（形制与合成规则见 §9 第 1 条）
 - timestamp：`2026-12-22T09:44:59Z`
 - 基线 commit：`c4787f0`（文档编写时绑定）→ `80c12bd`（MODEL-P0 开工时 HEAD，35 篇 `docs/model` 已入库）
-- 本轮提交序列：`3e2fadb` → `aedb2f4` → `aedf54f` → `dbb4d6a` → `93e462c` → `4e80131` → 本文件所在 commit
+- 本轮提交序列（7 卡 → 8 刀）：`3e2fadb`（MDP0-03）→ `aedb2f4`（MDP0-04）→ `aedf54f`（MDP0-02）→ `dbb4d6a`（MDP0-05）→ `93e462c`（MDP0-07）→ `4e80131`（MDP0-06）→ `9457375`（MDP0-08 主体）→ 本文件最后一次编辑所在 commit（MDP0-08 补 §10）。MDP0-01 无 commit，达成于先行的 `80c12bd`。
 - 交付文档：`docs/plans/Modlattice 多建模语言集成分阶段执行计划.md`
   - `wc -l` = 581（≤ 700）；`wc -c` = 56,250（≤ 56,320 = 55 KiB）
   - SHA-256 = `c43253ab16fa28f8eeea7b16e64dccfddd5d9d789e1bb10c1695d2593cbeb4ac`
