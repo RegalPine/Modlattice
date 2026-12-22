@@ -1206,6 +1206,13 @@ ACC_EXIT=2
     **刻意不作为文档里的可核对证据路径**（干净检出不可复现，见既有教训）。
   - 还原后复算 `python3 scripts/acceptance-manifest.py` → `ACC_EXIT=2`、合计 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`，
     与本轮开工前基线**逐项一致**；`git status` 干净——本次探查未留下任何状态损伤。
+  - **随后以正常口径复跑确认健康**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
+    `CHECK_SH_EXIT=0`，18 行 steps 中 17 项 PASSED、`fv-bench` 记 BLOCKED；`cargo test --workspace`
+    **2393 passed / 0 failed** 重锚到同次运行 `EXEC-df4d32d-82004-182836`（`docs/implementation/CI-evidence.md`
+    ＋`docs/implementation/RUN-LEDGER.md` 同步）。此轮**不开** bench 开关——既是先前已验证的口径，
+    也避开上面证实的宿主计时噪声；steps 快照入 tracked
+    `docs/implementation/acceptance/steps-macos-arm64-20261222T182836Z-df4d32d.tsv`，用 `--steps <绝对路径>`
+    复算得同一 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`（快照可独立复算，非只读存档）。
 - **诚实结论**：`fv-bench` 判 BLOCKED 不变。它的真实阻塞点从「默认开关没开」修正为
   「**开发宿主的时间噪声大于门禁容差**」：要闭合需一台空闲／专用 runner 上重复多轮取稳定中位
   （正是阶段 3「CI 按真实环境划分」的用途），或按 MLT-PLAN-FV-001 §1.5⑥ 把它明确定位成 CI 专属证据。
