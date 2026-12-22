@@ -70,3 +70,6 @@ pub mod cache;
 
 /// 治理度量：四维指标（覆盖率/充分性/可信度/风险），分母取自义务集、复用 `Tally`、落 `extensions`（FVP5-05）。
 pub mod metrics;
+
+/// 门禁裁决：`VerificationGate::evaluate` 取 `gate_decision` 六值 + §7.4 规则 5/6/8 前置（FVP5-06）。
+pub mod gate;

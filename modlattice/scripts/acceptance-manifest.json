@@ -23,6 +23,7 @@
     {"id": "doc", "step": "doc", "required": true, "note": "cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings，断链与私有项链接均阻断）"},
     {"id": "deps", "step": "deps", "required": true, "note": "依赖双锁与边界检查"},
     {"id": "fv-contract", "step": "fv-contract", "required": true, "note": "FVP3-09 契约门禁：$ref 闭包/YAML 可解析/正负例成对/状态词⊆state-registry/§2.1 审计矩阵非空"},
+    {"id": "fv-gate", "step": "fv-gate", "required": true, "note": "FVP5-06 门禁台账审计（判定在 Rust gate.rs，脚本只审计 target/gate/fv-gate.json：本轮身份/词表/无掩蔽/无自我豁免放行）"},
     {"id": "taskflow-real-run", "step": "taskflow-real-run", "required": true, "conditional": true, "note": "GT／E2E 真跑属环境门控证据（MODLATTICE_TASKFLOW_REAL_BUILD／_UI），核心门禁不记录即为未执行"},
     {"id": "p0-environment", "step": "p0-environment", "required": true, "conditional": true, "note": "完整 P0 环境预检需 MODLATTICE_REQUIRE_P0_ENV=1"},
     {"id": "linux-sandbox", "step": "linux-sandbox", "required": true, "external": true, "note": "Server＋bubblewrap 真隔离仅 Linux 可跑，本机无 Linux 环境"},
