@@ -16,6 +16,7 @@
 
 use std::collections::BTreeSet;
 
+use modlattice_formal::result_semantics::{MappingOutcome, RawInput, ResultSemanticEngine};
 use serde::{Deserialize, Serialize};
 
 use crate::process_port::{ProcessOutcome, ResourceBudget};
@@ -257,4 +258,64 @@ pub trait VerificationEngineAdapter: Send + Sync {
 
     /// 运行期健康检查。
     fn health_check(&self) -> EngineHealth;
+}
+
+/// 语言无关的归一：把 [`crate::adapter::RawRun`] 的原始裁决 + 语义前置**委托**
+/// [`modlattice_formal::result_semantics`] 映射为 [`crate::adapter::NormalizedVerdict`]。
+///
+/// Z3 / Alloy / Lean 等各引擎适配器的 `normalize` 统一调此函数（单一真源，计划 §11
+/// 复用面）：适配器只负责从各自 stdout 提取原始 [`crate::adapter::NativeVerdict`]，
+/// **不自带映射表**，结论一律由数据驱动的结果语义引擎决定（含 `SAT→PROVED` 冲突禁令）。
+pub fn normalize_raw(
+    run: &RawRun,
+    ctx: &SemanticsContext<'_>,
+    semantics: &ResultSemanticEngine,
+) -> NormalizedVerdict {
+    // 运行时终态优先：取消 / 未识别裁决（含畸形/空输出/未证）无对应引擎原始词，
+    // 保守记 UNKNOWN，绝不伪造为 PROVED/DISPROVED。
+    if run.outcome.cancelled || run.native == NativeVerdict::Cancelled {
+        return NormalizedVerdict::Undetermined {
+            logical_result: "UNKNOWN".to_string(),
+            reason: "引擎执行被取消".to_string(),
+        };
+    }
+    let Some(raw) = run.native.raw_result_key() else {
+        return NormalizedVerdict::Undetermined {
+            logical_result: "UNKNOWN".to_string(),
+            reason: "stdout 无被识别的独占行 verdict（畸形/空输出）".to_string(),
+        };
+    };
+    let input = RawInput {
+        query_semantics: ctx.query_semantics,
+        raw_engine_result: raw,
+        completeness: ctx.completeness,
+        semantic_translation: ctx.semantic_translation,
+        assumption_status: ctx.assumption_status,
+        evidence_status: ctx.evidence_status,
+        applicability: ctx.applicability,
+        attested_conditions: ctx.attested_conditions,
+    };
+    match semantics.map(&input) {
+        MappingOutcome::Mapped {
+            logical_result,
+            mapping_rule_id,
+            mapping_rule_version,
+            decision_trace,
+        } => NormalizedVerdict::Mapped {
+            logical_result,
+            mapping_rule_id,
+            mapping_rule_version,
+            decision_trace,
+        },
+        MappingOutcome::Rejected {
+            error,
+            reason,
+            decision_trace,
+            ..
+        } => NormalizedVerdict::Rejected {
+            error_code: error.as_code().to_string(),
+            reason,
+            decision_trace,
+        },
+    }
 }

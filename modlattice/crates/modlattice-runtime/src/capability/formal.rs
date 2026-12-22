@@ -19,8 +19,10 @@ use modlattice_capability::{
 };
 use modlattice_formal::result_semantics::ResultSemanticEngine;
 use modlattice_formal_engine::adapter::VerificationEngineAdapter;
-use modlattice_formal_engine::probe::Z3Fingerprint;
-use modlattice_formal_engine::z3::{UnavailableEngine, Z3Adapter};
+use modlattice_formal_engine::alloy::{ALLOY_PROGRAM, AlloyAdapter};
+use modlattice_formal_engine::lean::{LEAN_PROGRAM, LeanAdapter};
+use modlattice_formal_engine::probe::{EngineFingerprint, probe_version_for};
+use modlattice_formal_engine::z3::{UnavailableEngine, Z3_PROGRAM, Z3Adapter};
 use serde_json::Value;
 
 use crate::worker::WorkerEngineProcess;
@@ -136,6 +138,51 @@ pub fn formal_catalogue() -> &'static [FormalCapabilitySpec] {
     })
 }
 
+/// 形式化引擎种类（FVP5-01b/c 多引擎装配，计划 D2）。
+///
+/// 各种类绑各自**独立** [`WorkerEngineProcess`] 策略 + 适配器；探测失败一律降级
+/// [`UnavailableEngine`]（保留全部义务行，计划 D9）。绝不污染
+/// [`crate::worker::command_policy::CommandPolicy::default_for`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineKind {
+    /// Z3（SMT2）。
+    Z3,
+    /// Alloy（有界模型查找，`java -jar` 包装需 `JAVA_HOME`）。
+    Alloy,
+    /// Lean（定理证明）。
+    Lean,
+    /// TLA+/TLC（有限模型检查）——本机无 `tlc`，诚实不可用（见 [`UnavailableEngine`]）。
+    TlaPlus,
+}
+
+impl EngineKind {
+    /// 引擎裸程序名（探测与缺位替身自报用）。
+    #[must_use]
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::Z3 => Z3_PROGRAM,
+            Self::Alloy => ALLOY_PROGRAM,
+            Self::Lean => LEAN_PROGRAM,
+            Self::TlaPlus => "tlc",
+        }
+    }
+
+    /// 版本探测参数（TLA+ 无真适配器，留 C3；此处不会被调用）。
+    #[must_use]
+    pub fn version_args(self) -> &'static [&'static str] {
+        match self {
+            Self::Z3 | Self::Alloy | Self::Lean => &["--version"],
+            Self::TlaPlus => &["--version"],
+        }
+    }
+
+    /// 该引擎是否拥有真适配器（TLA+ 本阶段无真跑形制 → 诚实不可用）。
+    #[must_use]
+    pub fn has_real_adapter(self) -> bool {
+        !matches!(self, Self::TlaPlus)
+    }
+}
+
 /// `model.verify.formal` 的 Handler：契约转换 + 转调 [`VerificationService`]。
 pub struct FormalVerificationHandler {
     spec: &'static FormalCapabilitySpec,
@@ -158,22 +205,64 @@ impl FormalVerificationHandler {
         }
     }
 
-    /// 装配期构造引擎适配器：探测 `z3 --version`，成功 → [`Z3Adapter`]，缺环境 → [`UnavailableEngine`]。
-    ///
-    /// 契约加载失败（异常）也降级为 [`UnavailableEngine`]，让能力入口仍返回诚实 `NOT_EVALUATED`，
-    /// 而非 panic 或伪造结论。
+    /// 装配期构造 Z3 适配器（等价 [`Self::build_engine_for`] 传 [`EngineKind::Z3`]，零行为变化）。
     #[must_use]
     pub fn build_engine(work_root: &Path) -> Arc<dyn VerificationEngineAdapter> {
-        let process = Arc::new(WorkerEngineProcess::z3_policy(work_root));
-        let version = modlattice_formal_engine::probe::probe_version(process.as_ref(), work_root);
-        let fingerprint = version.map(|v| Z3Fingerprint {
+        Self::build_engine_for(work_root, EngineKind::Z3)
+    }
+
+    /// 装配期按引擎种类构造适配器（FVP5-01b 多引擎，计划 D2）：探测 `<program> --version`，
+    /// 成功 → 对应 [`Z3Adapter`]/[`AlloyAdapter`]/[`LeanAdapter`]，缺环境/契约加载失败/
+    /// 无真适配器（TLA+）→ [`UnavailableEngine`]（保留全部义务行，绝不伪造结论）。
+    #[must_use]
+    pub fn build_engine_for(
+        work_root: &Path,
+        kind: EngineKind,
+    ) -> Arc<dyn VerificationEngineAdapter> {
+        // 无真适配器（TLA+）：诚实缺位，早返回，不探测、不写盘。
+        if !kind.has_real_adapter() {
+            return Arc::new(UnavailableEngine::for_program(kind.program()))
+                as Arc<dyn VerificationEngineAdapter>;
+        }
+        let process: Arc<dyn modlattice_formal_engine::process_port::EngineProcess> = match kind {
+            EngineKind::Z3 => Arc::new(WorkerEngineProcess::z3_policy(work_root)),
+            EngineKind::Alloy => Arc::new(WorkerEngineProcess::alloy_policy(work_root)),
+            EngineKind::Lean => Arc::new(WorkerEngineProcess::lean_policy(work_root)),
+            EngineKind::TlaPlus => unreachable!("TLA+ 已在上方早返回"),
+        };
+        let version = probe_version_for(
+            process.as_ref(),
+            work_root,
+            kind.program(),
+            kind.version_args(),
+        );
+        let fingerprint = version.map(|v| EngineFingerprint {
             version: v,
             binary_digest: None,
         });
-        match (fingerprint, ResultSemanticEngine::load()) {
-            (Some(fp), Ok(semantics)) => Arc::new(Z3Adapter::new(process, Some(fp), semantics))
-                as Arc<dyn VerificationEngineAdapter>,
-            _ => Arc::new(UnavailableEngine::new()) as Arc<dyn VerificationEngineAdapter>,
+        let semantics = match ResultSemanticEngine::load() {
+            Ok(s) => s,
+            // 契约加载异常也降级为诚实缺位（同 build_engine 纪律）。
+            Err(_) => {
+                return Arc::new(UnavailableEngine::for_program(kind.program()))
+                    as Arc<dyn VerificationEngineAdapter>;
+            }
+        };
+        match (fingerprint, kind) {
+            (Some(fp), EngineKind::Z3) => {
+                Arc::new(Z3Adapter::new(process, Some(fp), semantics)) as _
+            }
+            (Some(fp), EngineKind::Alloy) => {
+                Arc::new(AlloyAdapter::new(process, Some(fp), semantics)) as _
+            }
+            (Some(fp), EngineKind::Lean) => {
+                Arc::new(LeanAdapter::new(process, Some(fp), semantics)) as _
+            }
+            // 探测缺位：诚实 UnavailableEngine（逐义务 NOT_EXECUTED，保留行）。
+            (None, _) => Arc::new(UnavailableEngine::for_program(kind.program())) as _,
+            (Some(_), EngineKind::TlaPlus) => {
+                Arc::new(UnavailableEngine::for_program(kind.program())) as _
+            }
         }
     }
 

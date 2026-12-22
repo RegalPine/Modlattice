@@ -56,5 +56,11 @@ pub mod process_port;
 /// Z3 适配器：纯函数 stdout 分类 + [`crate::adapter::VerificationEngineAdapter`] 实现 + 缺位替身。
 pub mod z3;
 
+/// Alloy 适配器（FVP5-01b）：`check`/`run` 裁决行分类 + [`crate::adapter::VerificationEngineAdapter`] 实现。
+pub mod alloy;
+
+/// Lean 适配器（FVP5-01b）：`#print axioms` 公理审计分类 + [`crate::adapter::VerificationEngineAdapter`] 实现。
+pub mod lean;
+
 /// 装配期引擎探测：版本查询命令指纹（语言中立），缺环境 → None → 触发 [`crate::z3::UnavailableEngine`]。
 pub mod probe;

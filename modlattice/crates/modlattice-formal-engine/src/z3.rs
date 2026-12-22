@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use modlattice_formal::result_semantics::{MappingOutcome, RawInput, ResultSemanticEngine};
+use modlattice_formal::result_semantics::ResultSemanticEngine;
 
 use crate::adapter::{
     EngineDescriptor, EngineError, EngineGoal, EngineHealth, EngineLanguage, EngineProgram,
@@ -144,52 +144,8 @@ impl VerificationEngineAdapter for Z3Adapter {
     }
 
     fn normalize(&self, run: &RawRun, ctx: &SemanticsContext<'_>) -> NormalizedVerdict {
-        // 运行时终态优先：取消 / 畸形（含写盘失败）无对应引擎原始词，保守记 UNKNOWN，绝不伪造。
-        if run.outcome.cancelled || run.native == NativeVerdict::Cancelled {
-            return NormalizedVerdict::Undetermined {
-                logical_result: "UNKNOWN".to_string(),
-                reason: "引擎执行被取消".to_string(),
-            };
-        }
-        let Some(raw) = run.native.raw_result_key() else {
-            return NormalizedVerdict::Undetermined {
-                logical_result: "UNKNOWN".to_string(),
-                reason: "stdout 无被识别的独占行 verdict（畸形/空输出）".to_string(),
-            };
-        };
-        let input = RawInput {
-            query_semantics: ctx.query_semantics,
-            raw_engine_result: raw,
-            completeness: ctx.completeness,
-            semantic_translation: ctx.semantic_translation,
-            assumption_status: ctx.assumption_status,
-            evidence_status: ctx.evidence_status,
-            applicability: ctx.applicability,
-            attested_conditions: ctx.attested_conditions,
-        };
-        match self.semantics.map(&input) {
-            MappingOutcome::Mapped {
-                logical_result,
-                mapping_rule_id,
-                mapping_rule_version,
-                decision_trace,
-            } => NormalizedVerdict::Mapped {
-                logical_result,
-                mapping_rule_id,
-                mapping_rule_version,
-                decision_trace,
-            },
-            MappingOutcome::Rejected {
-                error,
-                reason,
-                decision_trace,
-                ..
-            } => NormalizedVerdict::Rejected {
-                error_code: error.as_code().to_string(),
-                reason,
-                decision_trace,
-            },
-        }
+        // 委托语言无关归一（与 Alloy/Lean 共用单一真源映射逻辑，计划 §11）。
+        crate::adapter::normalize_raw(run, ctx, &self.semantics)
     }
 
     fn health_check(&self) -> EngineHealth {
@@ -207,18 +163,29 @@ impl VerificationEngineAdapter for Z3Adapter {
     }
 }
 
-/// 缺 Z3 环境的诚实替身：健康态不可用、执行返回未跑哨兵、normalize 记 UNKNOWN。
+/// 缺引擎环境的诚实替身：健康态不可用、执行返回未跑哨兵、normalize 记 UNKNOWN。
 ///
 /// 服务层应先 [`crate::adapter::VerificationEngineAdapter::check_compatibility`] /
 /// [`crate::adapter::VerificationEngineAdapter::health_check`] 判不可用并记 `NOT_EXECUTED`
 /// 保留全部义务行；本替身保证即便被调用也**绝不伪造成功结论**（反装饰性第四道闸）。
-pub struct UnavailableEngine;
+/// `program` 为诚实自报的引擎名（缺位引擎仍应报正确语言标识），默认 `z3`。
+pub struct UnavailableEngine {
+    program: &'static str,
+}
 
 impl UnavailableEngine {
-    /// 新建缺位替身。
+    /// 新建缺位替身（Z3，保持 FV-P4 既有调用点零改动）。
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self {
+            program: Z3_PROGRAM,
+        }
+    }
+
+    /// 指定引擎名的缺位替身（Alloy / Lean / TLA+ 等共用同一诚实路径，计划 D9）。
+    #[must_use]
+    pub fn for_program(program: &'static str) -> Self {
+        Self { program }
     }
 }
 
@@ -231,7 +198,7 @@ impl Default for UnavailableEngine {
 impl VerificationEngineAdapter for UnavailableEngine {
     fn describe(&self) -> EngineDescriptor {
         EngineDescriptor {
-            name: Z3_PROGRAM.to_string(),
+            name: self.program.to_string(),
             version: None,
             binary_digest: None,
             supported_query_semantics: std::collections::BTreeSet::new(),
@@ -273,7 +240,7 @@ impl VerificationEngineAdapter for UnavailableEngine {
     fn health_check(&self) -> EngineHealth {
         EngineHealth {
             available: false,
-            reason: Some("Z3 环境缺位（未装配真引擎）".to_string()),
+            reason: Some(format!("{} 环境缺位（未装配真引擎）", self.program)),
         }
     }
 }
