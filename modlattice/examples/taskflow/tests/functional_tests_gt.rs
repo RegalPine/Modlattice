@@ -32,6 +32,8 @@ use taskflow::e2e::gt_report::{
     self, GtStatus, GtVerdict, UI_REPORT_ENV, adjudicate, adjudicate_ui, combine, gt_matrix,
     parse_report, parse_ui_report, render_combined_table, summary,
 };
+use taskflow::e2e::phase2_modeling::DOMAIN_MODEL_TYPE;
+use taskflow::e2e::run_context::AssetRef;
 use taskflow::e2e::{GoldenProjectE2E, phase4_generation, phase5_verification};
 
 /// 开启 GT 真实业务运行的环境开关（与 phase5 真实构建同源）。
@@ -445,6 +447,231 @@ fn gt_suite_is_rerun_after_the_real_tag_incremental() {
         std::fs::read(&before_report).expect("首轮观测文件应仍可读"),
         first_bytes,
         "增量后重跑覆盖了首轮 GT 观测文件，历史结论不可回读"
+    );
+}
+
+/// 从平台库回读领域模型当前 head 的实体名清单。
+///
+/// 只认库内事实：读的是 `ModelAssetService::read_payload`（已提交 head 修订），而不是
+/// 驱动侧内存副本或能力回执里的自报字段——否则「模型驱动渲染」可以靠手填实体名就成立。
+/// 实体名同时接 `name`/`elementName`（与 `incremental::run_regression` 同一口径）。
+/// 同时返回 head 修订身份，用来证实增量真追写了新修订而不是就地改写。
+fn domain_head_in_library(e2e: &GoldenProjectE2E, domain: &AssetRef) -> (String, Vec<String>) {
+    let host = e2e.host().expect("装配成功即可回读库内资产");
+    let model_id = domain.model().expect("领域模型坐标应为合法身份");
+    let (head, payload) = host
+        .runtime()
+        .assets()
+        .read_payload(model_id)
+        .expect("库内领域模型回读不应报错")
+        .expect("领域模型资产必须已入库");
+    let names = payload
+        .get("entities")
+        .and_then(serde_json::Value::as_array)
+        .map(|entities| {
+            entities
+                .iter()
+                .filter_map(|entity| {
+                    entity
+                        .get("name")
+                        .or_else(|| entity.get("elementName"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (head.to_text(), names)
+}
+
+// ==================== 第 4 层：主计划 §五 B12 C7——渲染链模型化（真跑取证）====================
+
+/// 承接台账 B12-T1 后半句：过往的「标签增量」只到领域模型，**从不把新标签重渲染进
+/// 生成工程**，所以「模型变了而代码链跟不上」无从证伪。本用例把 C7 判据串成一条真实链：
+///
+/// 1. 先渲染工程并拍存量字节（重渲染不得改动既有产物）；
+/// 2. 跑**真实**标签增量（Phase 1／2 ＋十三步），并从平台库**回读**增量前后的领域实体名，
+///    取差集得到真正新增的实体（不手填 `Tag`，否则又是装饰性取证）；
+/// 3. 用该差集驱动 `regenerate_from_journal_with_model` 原地重渲染同一工程（旧摘要仍只取
+///    Journal）；
+/// 4. 对重渲染工程真跑 `cargo build`/`cargo test`（受控 Worker 真退码）与原有 GT 套件：新产物
+///    `tests/tag_incremental.rs` 会被 cargo 自动发现并真执行，产物有坏就当场报红；
+/// 5. 库回读：新实体仍在、增量前实体一个不少（旧数据仍存在）。
+///
+/// 与第 2／3 层同口径：未开 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 时只声明「不产出结论」。
+#[test]
+fn tag_incremental_model_drives_an_in_place_re_render_of_the_project() {
+    if !real_run_enabled() {
+        eprintln!(
+            "GT 真实运行未开启（设 {REAL_RUN_ENV}=1）：本用例不产出「模型驱动重渲染工程可用」结论"
+        );
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let gen_dir = render_project(dir.path());
+
+    // 1) 重渲染前拍存量事实：平台 Journal 摘要＋原有 GT 套件字节（模型化入口不得改动它们）。
+    let functional_before =
+        std::fs::read(gen_dir.join("tests/functional.rs")).expect("增量前 GT 套件应已落盘");
+    let digest_before =
+        phase4_generation::journal_digests(dir.path()).expect("首轮渲染应已写 Journal 主记录");
+    assert!(
+        !digest_before.contains_key("tests/tag_incremental.rs"),
+        "默认渲染不得已有模型化产物，否则后面的「新增」就不是增量带来的"
+    );
+
+    // 2) 真实标签增量，并从库里回读增量前后实体名取差集。
+    let host_dir = tempfile::tempdir().unwrap();
+    let (added, evidence_snapshot) = {
+        let mut e2e = GoldenProjectE2E::try_new(host_dir.path()).expect("宿主应装配成功");
+        e2e.run_phase1().expect("Phase 1 应成功");
+        e2e.run_phase2().expect("Phase 2 应成功");
+        let domain = e2e
+            .run_context()
+            .require_model(DOMAIN_MODEL_TYPE)
+            .expect("领域模型修订应已入库")
+            .clone();
+        let (head_before, before) = domain_head_in_library(&e2e, &domain);
+        let phase = e2e.run_incremental().expect("上游齐备时十三步增量应成功");
+        assert!(phase.success, "增量阶段应判定成功: {:?}", phase.details);
+        let (head_after, after) = domain_head_in_library(&e2e, &domain);
+        let added: Vec<String> = after
+            .iter()
+            .filter(|name| !before.contains(name))
+            .cloned()
+            .collect();
+        // 库回读得自己看出新增：接不上模型就后面的重渲染没有模型事实可带。
+        assert!(
+            !added.is_empty(),
+            "增量后库内领域实体应出现新增，实际 before={before:?} after={after:?}"
+        );
+        // 旧数据仍在：增量是追加而非替换，原有实体一个不能少。
+        let lost: Vec<&String> = before.iter().filter(|name| !after.contains(name)).collect();
+        assert!(lost.is_empty(), "标签增量丢掉了原有实体: {lost:?}");
+        // 增量必须是追写新修订而不是就地改写，否则「旧修订仍可读」无从谈起。
+        assert_ne!(
+            head_before, head_after,
+            "增量后库内 head 修订未变，新实体就不是真入库的模型事实"
+        );
+        let library_readback = serde_json::json!({
+            "entities_before": before,
+            "entities_after": after,
+            "added": added,
+            "head_revision_before": head_before,
+            "head_revision_after_incremental": head_after,
+        });
+        (added, library_readback)
+    };
+
+    // 3) 新标签驱动原地重渲染（旧摘要仍只取 Journal 主记录）。
+    let model = phase4_generation::ModelRenderInput { entities: &added };
+    let re_render = phase4_generation::regenerate_from_journal_with_model(
+        dir.path(),
+        "p-c7-model-render",
+        "e-c7-model-render",
+        None,
+        &model,
+    )
+    .expect("带新标签的原地重渲染应成功");
+    assert_eq!(
+        PathBuf::from(&re_render.output_dir).canonicalize().ok(),
+        gen_dir.canonicalize().ok(),
+        "重渲染必须落在同一个工程，而不是另起目录装作过了"
+    );
+    let product = gen_dir.join("tests/tag_incremental.rs");
+    let product_text =
+        std::fs::read_to_string(&product).expect("模型化产物必须随重渲染真实落盘到工程里");
+    for name in &added {
+        assert!(
+            product_text.contains(&format!("\"{name}\"")),
+            "库回读的新增实体 {name} 必须进入重渲染产物"
+        );
+    }
+    assert_eq!(
+        std::fs::read(gen_dir.join("tests/functional.rs")).expect("原有 GT 套件应仍在"),
+        functional_before,
+        "重渲染改动了原有产物字节：旧工程资产没被保护住"
+    );
+    // 平台 Journal 主记录口径逐条对比：既有产物一条摘要都不准变，新产物必须登记。
+    let digest_after =
+        phase4_generation::journal_digests(dir.path()).expect("重渲染后 Journal 应仍可回读");
+    for (path, digest) in &digest_before {
+        assert_eq!(
+            digest_after.get(path),
+            Some(digest),
+            "重渲染改动了既有产物摘要：{path}"
+        );
+    }
+    assert!(
+        digest_after.contains_key("tests/tag_incremental.rs"),
+        "模型化产物未进 Journal 主记录，下一轮重渲染就不认它"
+    );
+
+    // 4) 重渲染工程真跑 build/test + 原有 GT 套件（全走受控 Worker，只认真退码）。
+    let backend = phase5_verification::verify_project(&gen_dir, "EXEC-C7-RENDER")
+        .expect("重渲染工程的 build/test 应真实通过");
+    assert_eq!(
+        backend.verification_report["build_exit_code"],
+        serde_json::json!(0),
+        "重渲染工程 build 真退码非 0"
+    );
+    assert_eq!(
+        backend.verification_report["test_exit_code"],
+        serde_json::json!(0),
+        "重渲染工程 test 真退码非 0（含被自动发现的模型化产物套件）"
+    );
+    assert_eq!(
+        backend.verification_report["verified_scope"],
+        serde_json::json!("backend-cargo-only"),
+        "只跑后端维度时不得冒充全维度 VERIFIED"
+    );
+
+    let report_path = dir.path().join("gt-after-model-re-render.jsonl");
+    let gt = phase5_verification::run_functional_suite(&gen_dir, "EXEC-C7-GT", &report_path)
+        .expect("重渲染后应能跑原有 GT 套件");
+    let observed = parse_report(&gt.report_text).unwrap_or_else(|issues| {
+        panic!(
+            "重渲染后 GT 观测不合法（退出码 {:?}）: {issues:?}",
+            gt.exit_code
+        )
+    });
+    let verdicts = adjudicate(&observed);
+    persist_evidence(
+        "model-render",
+        &serde_json::json!({
+            "suite": "c7-model-driven-re-render",
+            "library_readback": evidence_snapshot,
+            "model_product": product.display().to_string(),
+            "build_exit_code": backend.verification_report["build_exit_code"],
+            "test_exit_code": backend.verification_report["test_exit_code"],
+            "gt_exit_code": gt.exit_code,
+            "gt_execution": gt.execution,
+            "case_count": observed.len(),
+            "summary": summary(&verdicts),
+            "table": render_table_plain(&verdicts),
+        }),
+    );
+    assert_eq!(
+        gt.exit_code,
+        Some(0),
+        "重渲染后 GT 真跑退出码非 0:\n{}",
+        render_table_plain(&verdicts)
+    );
+    assert!(
+        verdicts
+            .iter()
+            .all(|verdict| verdict.status == GtStatus::Passed),
+        "重渲染后 GT 未全过:\n{}",
+        render_table_plain(&verdicts)
+    );
+    let expected_ids: BTreeSet<String> = gt_matrix().iter().map(|row| row.gt.to_string()).collect();
+    let missing: Vec<&String> = expected_ids
+        .iter()
+        .filter(|id| !observed.contains_key(*id))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "重渲染工程丢掉了原有 GT 观测: {missing:?}"
     );
 }
 
