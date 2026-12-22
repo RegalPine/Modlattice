@@ -47,12 +47,15 @@ use modlattice_storage_sqlite::SqliteStore;
 
 use crate::capability::taskflow_scene::CoreHandlerInvoker;
 use crate::capability::{
-    EngineeringCapabilityHandler, ExecutionCoordinator, ModelMappingHandler,
-    PrototypeCapabilityHandler, RequirementModelingHandler, SchemaContractValidator,
-    SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver, engineering_catalogue,
-    model_catalogue, persistent_registry, prototype_catalogue, requirement_catalogue,
+    EngineeringCapabilityHandler, ExecutionCoordinator, FormalVerificationHandler,
+    ModelMappingHandler, PrototypeCapabilityHandler, RequirementModelingHandler,
+    SchemaContractValidator, SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver,
+    engineering_catalogue, formal::default_work_root, formal_catalogue, model_catalogue,
+    persistent_registry, prototype_catalogue, requirement_catalogue,
 };
 use crate::security_integration::{PrincipalResolver, SecurityAuthorizationPort};
+use modlattice_application::verification::VerificationService;
+use modlattice_application::verification::budget::EngineGate;
 
 /// 仓储集合：一次装配所需的全部持久化端口。
 ///
@@ -532,6 +535,23 @@ impl CoreRuntime {
             let definition = spec.definition()?;
             let handler =
                 Arc::new(EngineeringCapabilityHandler::new(spec)) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        // FVP4-05/06：注册唯一 `model.verify.formal`（REST/CLI/MCP 经同一 CapabilityExecutionService
+        // 自动同源，计划 D3）。装配期探测 z3，缺引擎注入 UnavailableEngine（能力仍 Active、诚实 NOT_EXECUTED）。
+        let fv_work_root = default_work_root();
+        let fv_service = Arc::new(VerificationService::new(
+            FormalVerificationHandler::build_engine(&fv_work_root),
+            EngineGate::new(2),
+            None,
+        ));
+        for spec in formal_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(FormalVerificationHandler::with_service(
+                spec,
+                Arc::clone(&fv_service),
+                fv_work_root.clone(),
+            )) as Arc<dyn CapabilityHandler>;
             self.ensure_active(&definition, handler)?;
         }
         Ok(())

@@ -19,6 +19,10 @@ modlattice-repository = { path = "../modlattice-repository" }
 modlattice-storage-sqlite = { path = "../modlattice-storage-sqlite" }
 modlattice-capability = { path = "../modlattice-capability" }
 modlattice-application = { path = "../modlattice-application" }
+# FV-P4（MLT-ADR-028）：runtime 实现 formal-engine 的 EngineProcess 端口（复用 worker 受控子进程），
+# 并在装配层构造 Z3Adapter/UnavailableEngine 注入 application 的 VerificationService（model.verify.formal 能力）。
+modlattice-formal = { path = "../modlattice-formal" }
+modlattice-formal-engine = { path = "../modlattice-formal-engine" }
 modlattice-security = { path = "../modlattice-security" }
 modlattice-traceability = { path = "../modlattice-traceability" }
 # B08 §1/§3：中立有界预算／回执接口（execution_bridge）由协议层与 runtime Dispatcher 共用，

@@ -27,6 +27,7 @@
 pub mod contract_validator;
 pub mod engineering;
 pub mod execution_coordinator;
+pub mod formal;
 pub mod handler_resolver;
 pub mod model;
 pub mod prototype;
@@ -37,6 +38,10 @@ pub use contract_validator::SchemaContractValidator;
 pub use engineering::{
     ENGINEERING_CAPABILITY_VERSION, EngineeringCapabilityHandler, EngineeringCapabilitySpec,
     engineering_catalogue,
+};
+pub use formal::{
+    FORMAL_CAPABILITY_VERSION, FormalCapabilitySpec, FormalVerificationHandler,
+    build_formal_handlers, formal_catalogue,
 };
 
 pub use execution_coordinator::{

@@ -30,6 +30,7 @@
 //!   测试对应套件在无 bwrap／非 Linux 环境诚实 `NOT_EXECUTED`，不降级为通过。
 
 pub mod command_policy;
+pub mod engine_process;
 pub mod linux_sandbox;
 pub mod local_process;
 pub mod process;
@@ -42,6 +43,7 @@ pub use command_policy::{
     AllowedProgram, CommandPolicy, EnvPolicy, Invocation, PolicyViolation, ProgramId,
     ResourceLimits, SanitizedInvocation,
 };
+pub use engine_process::WorkerEngineProcess;
 pub use process::{
     CancelHandle, CancelToken, CapturedOutcome, ExecOutcome, ExitSummary, OutputSlice,
     run_approved_capturing,

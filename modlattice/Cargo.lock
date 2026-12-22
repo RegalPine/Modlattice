@@ -2651,6 +2651,8 @@ dependencies = [
  "modlattice-adapter-common",
  "modlattice-application",
  "modlattice-capability",
+ "modlattice-formal",
+ "modlattice-formal-engine",
  "modlattice-generation",
  "modlattice-kernel",
  "modlattice-model",
