@@ -632,7 +632,7 @@ detail: "0001_init：table models already exists" })`：
 | 1 E2E 按真实资产依赖运行、固定夹具、确定性不被随机 plan_id／时间戳破坏 | **已闭合** | `crates/modlattice-generation/src/template/mod.rs::deterministic_render`、`modlattice-runtime/tests/prototype_engineering_e2e.rs::engineering_plan_executes_deterministically_through_coordinator`、`modlattice-workspace/tests/project_baseline_freeze.rs::frozen_digest_is_deterministic_across_freeze_calls`；执行 ID 每次不同由 `e2e_golden_project.rs::e2e_execution_id_is_unique` 守住 | — |
 | 2 Build／Test／浏览器／Verification 消费真实 Worker 结果；Baseline 完整通过后真实落库 | **已闭合** | `e2e_cannot_pass_without_real_verification`、`full_dimension_verified_requires_backend_and_frontend_together`、`frontend_suite_produces_real_exit_codes_for_every_step`（A5）；`incremental_evolution.rs::project_baseline_persists_and_reads_back`、`requirement_baseline_flow.rs::requirement_assets_and_baselines_survive_database_reopen`、`golden_project.rs::full_chain_persists_execution_records_and_five_evidence_types` | 浏览器与真跑那一半只在受控 env 开关下执行，**默认核心门禁不产出通过结论** |
 | 3 GT-001～012 由生成工程 API／库／浏览器验证 | **已闭合**（A4） | 见上面 A4 节（变异注入均真实报红） | 逐条 GT 事件仍未入平台侧链路（A4 残余） |
-| 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09 | 十八份证据仍不落 `execution_evidence` 表（A6 残余①） |
+| 4 GP-E01～18 逐份内容与上下游引用校验 | **已闭合**（A6＋A7＋C1） | `golden_evidence_matrix.rs` 4 例（含 `audit_rejects_tampered_digest_and_broken_reference`、`real_run_yields_all_eighteen_verifiable_evidence_items`）；A7 把 registry 事实并进 GP-E09；**C1 补 `GoldenProjectE2E::persist_evidence_ledger` 让 GP 证据真的入 `execution_evidence` 表**（提交 `2a441e5`，见下面「C1」节，回读用例 `golden_evidence_ledger.rs` 2 例） | 表内 `artifact_reference` 为受控相对引用而非 CAS 键（属 C4）；golden 执行行 `tenant_id=None` 使 REST **租户作用域** `GET /executions/:id/logs` 看不到这批证据（无主遗留行按 fail-closed 不可见，不伪造归属），作用域回读归 C8 |
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc` 只跑默认 features：`modlattice-desktop --features desktop` 的 Tauri 树文档未入门禁（属边界，不是已验） |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
@@ -941,6 +941,45 @@ ACC_EXIT=2
 - 并发在途改动：本批提交时工作树里另有其它会话为 FV-P1 改的 `scripts/tests/test_evidence.py`
   （＋35 行，`--workspace-dir` 归属与 `ignored` 计数）与 `poc/**`，**均未纳入本批提交**；上表的
   `Ran 83` 含其贡献，与本批 diff 不同源，本批自身的自测以 run-ledger 10 例＋manifest 31 例为准。
+
+## 追加（2026-12-22，主计划阶段 8 · C1）：GP 证据入 `execution_evidence` 平台表
+
+> 承接 A6 诚实边界里登记的「十八份 GP 证据未入库」（本文件 §A6 与对表实施项 4 的
+> 旧未闭合列），并作为对表实施项 4「已闭合」列的第三支柱（A6＋A7＋C1）。
+
+- **背景与真实副作用**：C1 之前，golden E2E 的 `examples/taskflow/src/e2e/evidence.rs::collect`
+  只做 `fs::write`（交付件 `GP-Exx.json`），平台 `execution_evidence` 表对这批交付证据**零行**
+  ——`EvidenceRepository::register` 未被 E2E 链调用。本批把「证据已入平台台账」从磁盘事实
+  升级为库表事实。
+- **落点**（提交 `2a441e5`）：
+
+  | 文件 | 内容 |
+  |---|---|
+  | `examples/taskflow/src/e2e/mod.rs` | 新增 `GoldenProjectE2E::persist_evidence_ledger()`：先把 golden 运行登记成真实 `ExecutionRecord`（`ExecutionType::Verification`，Succeeded 终态，作 FK 目标行），再逐份读磁盘 `GP-Exx.json` 原文按 `ContentDigest::of_bytes` 求摘要 `EvidenceRepository::register`；`evidence_type` 取 GP 证据 ID 作分类标签；`AlreadyExists`（同 ID 异字节）作为完整性信号上浮不吞 |
+  | `examples/taskflow/src/e2e/core_host.rs` | 新增 `CoreHost::workspace()` 访问器，golden 执行行复用宿主真实工作区 |
+  | `examples/taskflow/src/bin/taskflow-golden-project-e2e.rs` | 交付入口 bin 接入 `persist_evidence_ledger`，失败即 `exit 1`——真实运行（含 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 时的 18 份）即落库平台表 |
+  | `examples/taskflow/tests/golden_evidence_ledger.rs` | 新建 2 例：另开 `SqliteStore` 只读回读（宿主句柄已释放，数据必来自磁盘 `repo.db`），断言 golden 执行行存在、回读条数==磁盘 `GP-Exx.json` 份数、逐条 `content_digest` 与磁盘原文重算一致、`artifact_reference` 为受控相对引用不含绝对路径；负控——陌生 `execution_id` 回读为空 |
+
+- **真跑取证**（macOS arm64，HEAD 基线 `9f5a268`）：
+
+  | 命令 | 结果 |
+  |---|---|
+  | `cargo test -p taskflow --test golden_evidence_ledger` | **2 passed / 0 failed / EXIT=0** |
+  | `cargo test -p taskflow --test e2e_golden_project` | **9 passed / 0 failed**（无回归） |
+  | `cargo clippy -p taskflow --tests --bins` | 干净（`collapsible_if` 已修） |
+  | `python3 ../poc/scripts/xref-check.py` | **XREF_EXIT=0** |
+
+- **口径与边界（不夸大）**：
+  - **默认口径 15 份**：golden 默认 `phase5` fail-closed 只产 15 份证据，C1 保证「磁盘有几份、
+    表里就有几份且摘要一致」的 1:1 保真；**18 类齐需 real-build**（属 C2 范畴，bin 在
+    `MODLATTICE_TASKFLOW_REAL_BUILD=1` 下经本步即落 18 行）。
+  - **REST 作用域回读未闭合**：golden 执行行 `tenant_id=None`（无主遗留行），`GET /api/v1/executions/:id/logs`
+    是**租户作用域**内容读，按平台 fail-closed 规则对无主行不可见——本批不伪造归属，故 REST 可见性
+    登记为残余，归 C8（B11 浏览器／REST 主流程回读）连同真实租户接线一并闭合。
+  - **`artifact_reference` 非 CAS**：现为 `evidence/GP-Exx.json` 受控相对引用，未入 ADR-004 内容寻址存储
+    （属 C4/C5）。
+- **C1 完成 ≠ G3 开闸**：本批只消对表实施项 4 的一条未闭合残余，不改 `acceptance-manifest` 总验收判定；
+  阶段 3–5 的外部环境／授权依赖不受本批影响。
 
 
 
