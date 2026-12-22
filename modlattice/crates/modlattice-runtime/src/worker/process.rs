@@ -170,7 +170,7 @@ pub fn run_approved(
 /// 与 [`run_approved`] **完全同纪律**（同 spawn/env_clear/进程组 SIGKILL/双线程有界排空），
 /// 仅额外返回有界原始 stdout/stderr 前缀字节，供 FV-P4 引擎解析 `sat/unsat/unknown`
 /// 与证据链取 stdout 原文。追加式 API：不改 [`run_approved`] 签名、不复制进程树回收逻辑
-/// （二者共用私有 [`run_impl`]），回滚只需删本函数（无既有调用方）。
+/// （二者共用私有 `run_impl`），回滚只需删本函数（无既有调用方）。
 ///
 /// # Errors
 ///

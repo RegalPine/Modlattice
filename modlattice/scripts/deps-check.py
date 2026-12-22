@@ -31,7 +31,7 @@ INFRA = STORAGE | ADAPTERS | HOSTS | {"modlattice-runtime"}
 # FV 轨道（FV-P2）：modlattice-formal 是叶子契约 crate，独立成组只并入 ALL，
 # 不并入 DOMAIN/CORE——避免激活 infrastructure_sdks / 禁令 8 等 CORE 专属约束
 # 或扰动 DOMAIN 的禁令 2/3 迭代（MLT-PLAN-FV-001 §5 / §11）。
-FV = ["modlattice-formal"]
+FV = ["modlattice-formal", "modlattice-formal-engine"]
 ALL = CORE + sorted(INFRA) + FV
 # runtime → generation/workspace/prototype 为已批准的共享装配边；不得倒向 application。
 ASSEMBLY_EDGES = {"modlattice-generation", "modlattice-workspace", "modlattice-prototype"}
@@ -66,6 +66,11 @@ FORBIDDEN_EDGES = {
     "traceability 只依赖 kernel/repository": {"modlattice-traceability": set(ALL) - {KERNEL, "modlattice-repository", "modlattice-traceability"}},
     # FV-P2（MLT-ADR-026）：modlattice-formal 为叶子契约 crate，只依赖 kernel。
     "formal 只依赖 kernel（FV 叶子纪律）": {"modlattice-formal": set(ALL) - {KERNEL, "modlattice-formal"}},
+    # FV-P4（MLT-ADR-028）：modlattice-formal-engine 为叶子适配 crate，只依赖 kernel + formal；
+    # 绝不可依赖 runtime/application（否则 application → formal-engine → runtime → application 编译环）。
+    "formal-engine 只依赖 kernel/formal（FV 叶子纪律）": {
+        "modlattice-formal-engine": set(ALL) - {KERNEL, "modlattice-formal", "modlattice-formal-engine"}
+    },
     # 阶段 3 新增（ARCH-007 §2.1）：核心 crate 不得依赖 MCP 适配层。
     "禁令 8 核心 crate 不得依赖 MCP 适配层": {
         crate: {"modlattice-mcp"} for crate in CORE
@@ -104,6 +109,13 @@ FORBIDDEN_THIRDPARTY = {
     "modlattice-formal": {
         "z3-solver", "smtparse", "lean4", "tokio", "reqwest", "sqlx", "rusqlite",
         "diesel", "axum", "rmcp", "schemars", "futures", "async-std",
+    },
+    # FV-P4（MLT-ADR-028）：formal-engine 是叶子适配 crate，零 FFI / 零异步 / 零进程库 / 零 DB。
+    # Z3 以受控子进程在 runtime 侧执行（经 EngineProcess 端口），本 crate 绝不声明 command-group；
+    # 禁求解器绑定 / 异步运行时 / 进程库 / 网络 / DB 驱动 / 协议 SDK（MLT-PLAN-FV-001 §7 C3 / §11）。
+    "modlattice-formal-engine": {
+        "z3-solver", "smtparse", "lean4", "alloy", "command-group", "tokio", "futures",
+        "async-std", "sqlx", "rusqlite", "diesel", "axum", "rmcp", "reqwest", "schemars",
     },
 }
 

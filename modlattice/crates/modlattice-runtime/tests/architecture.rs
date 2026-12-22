@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// 完整 P0 的源码扫描范围；宿主也参与依赖方向和环检测。
-const CRATES: [&str; 22] = [
+const CRATES: [&str; 23] = [
     "modlattice-kernel",
     "modlattice-model",
     "modlattice-schema",
@@ -28,6 +28,8 @@ const CRATES: [&str; 22] = [
     "modlattice-traceability",
     // FV-P2（MLT-ADR-026）：机器契约叶子 crate，只依赖 kernel；源码侧与 deps-check 双锁同步登记。
     "modlattice-formal",
+    // FV-P4（MLT-ADR-028）：引擎适配叶子 crate，只依赖 kernel + formal；进程执行由 runtime 实现端口。
+    "modlattice-formal-engine",
     "modlattice-storage-sqlite",
     "modlattice-adapter-common",
     "modlattice-cli",

@@ -31,7 +31,7 @@ class DependencyGateTests(unittest.TestCase):
         for name in ["modlattice-adapter-common", "modlattice-rest", "modlattice-cli",
                      "modlattice-security", "modlattice-traceability", "modlattice-local",
                      "modlattice-server", "modlattice-storage-sqlite", "modlattice-desktop",
-                     "modlattice-formal"]:
+                     "modlattice-formal", "modlattice-formal-engine"]:
             with self.subTest(name=name):
                 meta = {**self.meta, "workspace_members": [n for n in self.meta["workspace_members"] if n != name]}
                 self.assertIn(name, "\n".join(GATE.validate(meta)))
@@ -102,6 +102,28 @@ class DependencyGateTests(unittest.TestCase):
         self.setUp()
         self.add("modlattice-formal", "modlattice-application")
         self.assertIn("formal 只依赖 kernel", self.problems())
+
+    # FV-P4 门禁自变异（MLT-PLAN-FV-001 §7 C3）：formal-engine 叶子 + 零进程库/零异步。
+    def test_formal_engine_is_leaf_and_rejects_process_libs(self):
+        # 空依赖的 formal-engine 必须绿（叶子适配 crate 基线）。
+        self.assertEqual(self.problems(), "")
+        # 声明 command-group（进程库）必红：Z3 只能在 runtime 侧受控执行。
+        self.setUp()
+        self.add("modlattice-formal-engine", "command-group")
+        self.assertIn("被禁第三方依赖", self.problems())
+        # 声明 tokio（异步）必红（§11 / ADR-016 同步叶子）。
+        self.setUp()
+        self.add("modlattice-formal-engine", "tokio")
+        self.assertIn("被禁第三方依赖", self.problems())
+        # 越界依赖 runtime/application 必被叶子纪律拦下（破编译环）。
+        self.setUp()
+        self.add("modlattice-formal-engine", "modlattice-runtime")
+        self.assertIn("formal-engine 只依赖 kernel/formal", self.problems())
+        # formal（kernel）仍为允许的内部依赖，注入 kernel+formal 不得报错。
+        self.setUp()
+        self.add("modlattice-formal-engine", "modlattice-kernel")
+        self.add("modlattice-formal-engine", "modlattice-formal")
+        self.assertNotIn("formal-engine 只依赖", self.problems())
 
 
 if __name__ == "__main__":

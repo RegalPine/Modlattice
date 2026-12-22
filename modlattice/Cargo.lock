@@ -2494,6 +2494,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "modlattice-formal-engine"
+version = "0.1.0"
+dependencies = [
+ "modlattice-formal",
+ "modlattice-kernel",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "modlattice-generation"
 version = "0.1.0"
 dependencies = [

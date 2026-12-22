@@ -1,0 +1,24 @@
+[package]
+name = "modlattice-formal-engine"
+description = "FV 引擎适配叶子 crate（FV-P4 / MLT-ADR-028）：同步 P0 引擎适配 trait + Z3 分类纯函数 + 进程端口，零 FFI/零异步/零 DB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = true
+
+[lints]
+workspace = true
+
+# FV-P4（MLT-ADR-028）：本 crate 是**叶子**——生产仅依赖 modlattice-kernel（摘要口径
+# ADR-017）+ modlattice-formal（复用 result_semantics/tally 单一真源）+ serde/serde_json。
+# 绝不依赖 runtime/application：进程执行由更上层（runtime）实现 [crate::process_port::EngineProcess]
+# 端口反向注入，破除 `application → formal-engine → runtime → application` 编译环。
+# 禁求解器 crate（z3-solver/smtparse/lean4）、进程库（command-group）、异步（tokio/futures）、
+# DB 驱动、协议 SDK——Z3 以受控子进程 + 独立策略在 runtime 侧执行，此处零 FFI
+# （deps-check 叶子禁令 + 第三方禁令，MLT-PLAN-FV-001 §7 C3 / §11）。
+[dependencies]
+modlattice-kernel = { path = "../modlattice-kernel" }
+modlattice-formal = { path = "../modlattice-formal" }
+serde = { workspace = true }
+serde_json = { workspace = true }

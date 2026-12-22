@@ -39,6 +39,9 @@ members = [
   # FV 轨道 FV-P2 交付入口（MLT-FV-CORE-IMPL-001~005 / MLT-ADR-026）：机器契约资产。
   # 叶子 crate，只依赖 kernel；执行器/引擎适配属 FV-P3/P4，本 crate 仅承载静态契约。
   "crates/modlattice-formal",
+  # FV 轨道 FV-P4 交付入口（MLT-ADR-028）：Z3 等真引擎的同步适配 crate。
+  # 叶子 crate，只依赖 kernel + formal + serde/serde_json；进程执行经 EngineProcess 端口反向由 runtime 实现。
+  "crates/modlattice-formal-engine",
   # 阶段 1 交付入口（MLT-IMPL-08 Golden Project）。F7 携带真实场景内容后从 exclude
   # 移入 members：它必须被 `cargo test --workspace` 与 `cargo clippy --workspace` 覆盖，
   # 否则 GP-01~GP-10 与门禁脱钩（F1 建空壳 bin crate 违反 MLT-IMPL-02 §13 的占位禁令）。
