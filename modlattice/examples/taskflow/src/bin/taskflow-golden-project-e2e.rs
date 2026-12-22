@@ -12,8 +12,15 @@ fn main() {
     let data_dir = std::env::var("TASKFLOW_E2E_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
+            // 默认目录必须逐次唯一：CoreHost 不可在同一已装配的 repo.db 上重复注册
+            // 能力契约（`requirement.model.create` v1.0.0 会 REVISION_CONFLICT 使宿主装配失败、
+            // 全链短路）。带 pid 去重同进程，Unix epoch 去重同机并发门禁，与 C9 夹具唯一性同源。
             let mut dir = std::env::temp_dir();
-            dir.push("taskflow-e2e");
+            let epoch = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_secs())
+                .unwrap_or(0);
+            dir.push(format!("taskflow-e2e-{}-{epoch}", std::process::id()));
             dir
         });
 
