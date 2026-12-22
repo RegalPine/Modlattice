@@ -15,9 +15,9 @@
 
 ### 1.1 定位与覆盖范围
 
-覆盖四项：多模型 PoC 验证阶段、工程实现阶段、与现有代码/规范对齐、与 `docs/fv` 轨道衔接。粒度为可执行任务级（单卡 0.5~2 人日）。不覆盖主计划阶段 0~8 编排、工作台 UI，以及 `docs/model` 缺失的 12 篇 IMPL 规范补写（只登记为规范缺口）。
+覆盖四项：多模型 PoC 验证阶段、工程实现阶段、与现有代码/规范对齐、与 `docs/fv` 轨道衔接。粒度任务级（单卡 0.5~2 人日）。不覆盖主计划阶段 0~8 编排、工作台 UI，以及 `docs/model` 缺失的 12 篇 IMPL 规范补写（登记为规范缺口）。
 
-**核心结论（决定本文骨架）**：`docs/model` 是治理孤岛——35 篇全部 git untracked、全仓零引用、未登记进 `MLT-BASE-01` §3.1、对 `MLT-14-05` 零引用；且与主计划 §15.1/§15.3 正面冲突（L3 属演进期）。故本文采用双段结构：**MODEL-P0~P2 可立即执行（docs-only + ADR + throwaway PoC），MODEL-P3~P7 全挂在「主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED」硬闸之后**。
+**核心结论**：`docs/model` 系治理孤岛（实证见 §1.6），且与主计划 §15.1/§15.3 正面冲突（L3 属演进期）。故本文双段：**MODEL-P0~P2 可立即执行（docs-only + ADR + throwaway PoC），MODEL-P3~P7 全挂「阶段 8 TaskFlow Golden Project VERIFIED」硬闸（G3）之后**。
 
 ### 1.2 与规范及两条并列计划的关系
 
@@ -204,7 +204,7 @@
 | MDP3-03 | 元素身份与版本关联（IMPL-04） | 身份映射与版本关联类型 + 测试 | 跨修订身份可追溯；身份映射冲突必须报错而非静默覆盖 | MDP3-01 | NOT_STARTED |
 | MDP3-04 | 元模型注册扩展 | 语言标识 / 元模型标识 / 原生类型引用 + 注册表 | 元模型引用有效性校验存在；元模型版本可被模型引用；落点为既有 crate 端口扩展（D4） | MDP3-02 | NOT_STARTED |
 | MDP3-05 | 架构双锁与依赖门禁 | `architecture.rs` / `deps-check.py` 改动（如需） | `cargo test -p modlattice-runtime --test architecture` 绿；`deps-check.py` 绿；新建 crate 则四处同 commit | MDP3-04 | NOT_STARTED |
-| MDP3-06 | G3 准入核验 | `MDP3-evidence.md` 准入节 | 主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED 的证据路径可 ls；MODEL-P0/P1/P2 全闭合 | 无 | NOT_STARTED |
+| MDP3-06 | G3 准入核验 | `MDP3-evidence.md` 准入节 | 主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED 的证据路径可 ls；MODEL-P0/P1/P2 全闭合 | 无 | IN_PROGRESS |
 
 **前置规范满足性核查**：`MLT-MODEL-02` §5.5/§6.3/§7.2/§11.1/§13 已实读；`MLT-04-02` §13「暂不要求」清单已实读（5 项）；`MLT-MODEL-02` §13 的 `async fn` 示例与 ADR-016 全同步口径冲突（MC-16）。
 
@@ -564,6 +564,7 @@
 | CH-MODEL-002 | 2026-12-22 | MODEL-P0 治理接入与 D1~D8 拍板落地（责任人待补），G1 条件闭合；逐卡判据实测见 MDP0-evidence.md | §3 / §12 / 附录 B |
 | CH-MODEL-003 | 2026-12-22 | MODEL-P1 落点判定与覆盖矩阵产出，G2 解除；逐卡判据见 MDP1-evidence.md | §4 / §12 / 附录 B |
 | CH-MODEL-004 | 2026-12-22 | MODEL-P2 探针与 S0~S2 成本基线交付，编号归并 MPOC-nn；判据见 MDP2-evidence.md | §5 / §12 / 附录 B |
+| CH-MODEL-005 | 2026-12-22 | MODEL-P3 G3 准入核验：取证→BLOCKED；MDP3-06 IN_PROGRESS（01~05 未启）；见 MDP3-evidence.md | §6 / 附录 B |
 
 ## 附录 B 文档自检清单
 
