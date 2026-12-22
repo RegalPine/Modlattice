@@ -34,6 +34,19 @@ pub struct GenerationIndex<'a> {
     pub project_id: ProjectId,
 }
 
+/// 模型化渲染输入（主计划 §五 B12 C7）：把标签增量**之后**模型里新增的实体带进渲染链。
+///
+/// 只承载模型事实，不承载模板清单：新增产物走运行时额外规则注入，`TEMPLATES` 与其
+/// 派生的 `mapping.yaml`／`project_structure.yaml` 双向漂移门禁保持原样（新增一条模板
+/// 就会被判漂移，那才是本末倒置）。
+pub struct ModelRenderInput<'a> {
+    /// 增量后新增的模型实体名（如 `["Tag"]`）。
+    ///
+    /// 由调用方从平台库回读得到，不得手填：写死实体名就等于把「渲染链模型化」
+    /// 退化成「模板里多了一句字样」，正是 §十一 A4 裁定的装饰性证据。
+    pub entities: &'a [String],
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Phase4Result {
     pub generation_plan: serde_json::Value,
@@ -185,6 +198,51 @@ const TEMPLATES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// 模型化渲染模板（主计划 §五 B12 C7）。
+///
+/// 实体清单**只能**来自渲染上下文 `model_entities`：模板本体不出现任何实体字样，
+/// 否则「渲染链模型化」就退化成「模板里写死一句 Tag」——那正是 §十一 A4 裁定的装饰性证据。
+/// 产物落 `tests/`：cargo 自动发现集成测试，无需改 `src/domain/mod.rs` 的模块声明，
+/// 因此既有 26 个产物逐字不变。
+const MODEL_TAG_INCREMENTAL_TEMPLATE: &str = r#"//! 标签增量模型驱动产物（主计划 §五 B12 C7）。
+//!
+//! 下方实体清单在渲染期来自平台库回读的模型实体，模板本身不含任何实体字样。
+//! 本文件会被 `cargo test` 自动发现执行：模型化重渲染若产出坏代码，构建与测试当场报红。
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+/// 本轮增量新增的模型实体（渲染期注入）。
+const MODEL_ENTITIES: &[&str] = &[
+{%- for entity in model_entities %}
+    "{{ entity }}",
+{%- endfor %}
+];
+
+/// 新增实体必须真的进入渲染产物：空清单说明模型事实没接上渲染链。
+#[test]
+fn tag_increment_entities_are_rendered_into_the_project() {
+    assert!(
+        !MODEL_ENTITIES.is_empty(),
+        "模型化渲染必须带出至少一个新增实体"
+    );
+    for entity in MODEL_ENTITIES {
+        assert!(!entity.is_empty(), "模型实体名不得为空");
+    }
+}
+
+/// 重渲染不得挤掉既有领域资产：增量前的源码文件必须仍在。
+#[test]
+fn tag_increment_render_preserves_prior_domain_sources() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for prior in ["src/domain/project.rs", "src/domain/task.rs", "src/db.rs"] {
+        assert!(
+            root.join(prior).is_file(),
+            "模型化重渲染后既有领域源码缺失：{prior}"
+        );
+    }
+}
+"#;
+
 /// 模板清单（ID, 模板源, 目标路径）：供资产漂移测试比对 `mapping.yaml` 与
 /// `project_structure.yaml`，避免声明文件与真实渲染器双轨漂移。
 pub fn template_inventory() -> &'static [(&'static str, &'static str, &'static str)] {
@@ -207,7 +265,32 @@ pub fn execute_indexed(
     execution_id: &str,
     index: Option<&GenerationIndex<'_>>,
 ) -> Result<Phase4Result, Box<dyn std::error::Error>> {
-    generate(data_dir, project_id, execution_id, &BTreeMap::new(), index)
+    generate(
+        data_dir,
+        project_id,
+        execution_id,
+        &BTreeMap::new(),
+        index,
+        None,
+    )
+}
+
+/// 模型化首轮渲染：把增量后新增的模型实体一起带进产物（计划 §五 B12 C7）。
+pub fn execute_indexed_with_model(
+    data_dir: &Path,
+    project_id: &str,
+    execution_id: &str,
+    index: Option<&GenerationIndex<'_>>,
+    model: &ModelRenderInput<'_>,
+) -> Result<Phase4Result, Box<dyn std::error::Error>> {
+    generate(
+        data_dir,
+        project_id,
+        execution_id,
+        &BTreeMap::new(),
+        index,
+        Some(model),
+    )
 }
 
 /// 原地再生成（增量演进入口）：旧摘要**只**取自平台 Journal 主记录。
@@ -233,7 +316,40 @@ pub fn regenerate_from_journal(
         )
         .into());
     }
-    generate(data_dir, project_id, execution_id, &trusted, index)
+    generate(data_dir, project_id, execution_id, &trusted, index, None)
+}
+
+/// 原地再生成 **且携带模型新增实体**（计划 §五 B12 C7 的「重渲染」入口）。
+///
+/// 旧摘要仍只取平台 Journal 主记录（与 [`regenerate_from_journal`] 同口径）：
+/// 模型化重渲染不得变成「拿磁盘字节冒充旧摘要」的后门。
+///
+/// # Errors
+///
+/// Journal 缺失／无可信行、渲染或写盘失败时返回错误。
+pub fn regenerate_from_journal_with_model(
+    data_dir: &Path,
+    project_id: &str,
+    execution_id: &str,
+    index: Option<&GenerationIndex<'_>>,
+    model: &ModelRenderInput<'_>,
+) -> Result<Phase4Result, Box<dyn std::error::Error>> {
+    let trusted = journal_digests(data_dir)?;
+    if trusted.is_empty() {
+        return Err(format!(
+            "平台 Journal 没有可信任的上一轮摘要（{JOURNAL_REL} 缺失或只含未提交行），\
+             拒绝以磁盘字节冒充旧摘要"
+        )
+        .into());
+    }
+    generate(
+        data_dir,
+        project_id,
+        execution_id,
+        &trusted,
+        index,
+        Some(model),
+    )
 }
 
 /// 从 Journal 主记录回读 `路径 → 上次生成摘要`（追加式序列，同一路径取最后一条）。
@@ -331,6 +447,7 @@ fn generate(
     execution_id: &str,
     trusted_digests: &BTreeMap<String, String>,
     index: Option<&GenerationIndex<'_>>,
+    model: Option<&ModelRenderInput<'_>>,
 ) -> Result<Phase4Result, Box<dyn std::error::Error>> {
     let output_dir = data_dir.join("generated-taskflow");
     // 根目录本身是 IO 前置，不属于被生成产物：先建根，再由 RootedFs 约束内部写入。
@@ -353,6 +470,13 @@ fn generate(
     );
     context.insert("prototype_version".to_string(), serde_json::json!("1.0.0"));
     context.insert("project_id".to_string(), serde_json::json!(project_id));
+    // 模型实体永远入上下文（默认路径为空清单）：缺键时渲染器会静默渲染成空串，
+    // 把「模型没接上」伪装成「模型没有新增」，因此这里不留 undefined。
+    let model_entities: &[String] = model.map(|input| input.entities).unwrap_or(&[]);
+    context.insert(
+        "model_entities".to_string(),
+        serde_json::json!(model_entities),
+    );
 
     // 注册模板引擎；仅收录能成功注册的模板，规则与之严格对应（缺模板即不进计划）。
     let engine = MiniJinjaEngine::new();
@@ -384,6 +508,31 @@ fn generate(
 
     if !rejected.is_empty() {
         return Err(format!("模板注册失败（fail-closed，不静默缺文件）：{rejected:?}").into());
+    }
+
+    // 模型化追加规则（计划 §五 B12 C7）：仅在携带新增实体时注入一条额外规则。
+    // 刻意不改 `TEMPLATES`：`template_inventory()` 与 `mapping.yaml`/`project_structure.yaml`
+    // 的集合相等断言是资产漂移门禁，动它们等于把渲染链的权威清单交给声明文件。
+    if model.is_some_and(|input| !input.entities.is_empty()) {
+        let name = "model_tag_incremental.rs.j2";
+        engine
+            .add_template(name, MODEL_TAG_INCREMENTAL_TEMPLATE)
+            .map_err(|error| format!("模型化模板注册失败（fail-closed）：{error}"))?;
+        template_refs.insert((*name).to_string(), (*name).to_string());
+        rules.push(MappingRule {
+            rule_id: (*name).to_string(),
+            name: (*name).to_string(),
+            input: InputSelector::ModelLayer {
+                layer: "implementation".into(),
+            },
+            target_type: TargetType::SourceFile,
+            target_pattern: "tests/tag_incremental.rs".to_string(),
+            transformation: None,
+            template_ref: Some((*name).to_string()),
+            priority: 110,
+            optional: false,
+            condition: None,
+        });
     }
 
     let mapping = PrototypeMapping {
@@ -1051,5 +1200,220 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ==================== 主计划 §五 B12 C7：渲染链模型化 ====================
+
+    /// C7 守卫（默认路径字节不变）：不带模型实体时产物集合必须仍是旧口径。
+    ///
+    /// 模型化入口一旦渗进默认渲染，`phase4_renders_every_template_without_placeholders`
+    /// 之类的既有断言就成了假事实，所以这里正面钉住「默认路径没有模型化产物」。
+    #[test]
+    fn phase4_default_render_emits_no_model_product() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = execute(dir.path(), "p1", "e1").unwrap();
+        let files = result.generated_files["files"].as_array().unwrap();
+        assert_eq!(
+            files.len(),
+            TEMPLATES.len(),
+            "默认渲染的产物数必须仍等于模板清单长度，模型化入口不得偷偷加产物"
+        );
+        assert!(
+            !files
+                .iter()
+                .any(|file| file["path"] == "tests/tag_incremental.rs"),
+            "默认渲染不得登记模型化产物"
+        );
+        assert!(
+            !Path::new(&result.output_dir)
+                .join("tests/tag_incremental.rs")
+                .exists(),
+            "模型化产物不得落到磁盘上（默认路径字节不变的硬要求）"
+        );
+    }
+
+    /// C7 语义边界：模型说「没有新增实体」时不得凭空造产物。
+    ///
+    /// 否则「渲染链已模型化」就只是入口存在，而不是入口真的以模型为输入。
+    #[test]
+    fn phase4_model_render_with_empty_entities_stays_on_default_products() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = execute_indexed_with_model(
+            dir.path(),
+            "p1",
+            "e1",
+            None,
+            &ModelRenderInput { entities: &[] },
+        )
+        .unwrap();
+        let files = result.generated_files["files"].as_array().unwrap();
+        assert_eq!(
+            files.len(),
+            TEMPLATES.len(),
+            "空实体清单必须退回默认产物集合，不得产出模型化文件"
+        );
+        assert!(
+            !Path::new(&result.output_dir)
+                .join("tests/tag_incremental.rs")
+                .exists(),
+            "空实体清单不得落模型化产物"
+        );
+    }
+
+    /// C7 正向：带新增实体渲染时产出模型化文件，且既有产物逐字节不变。
+    #[test]
+    fn phase4_model_render_adds_product_and_preserves_existing_bytes() {
+        let entities = vec!["Tag".to_string(), "Label".to_string()];
+        let model_dir = tempfile::tempdir().unwrap();
+        let modelled = execute_indexed_with_model(
+            model_dir.path(),
+            "p1",
+            "e1",
+            None,
+            &ModelRenderInput {
+                entities: &entities,
+            },
+        )
+        .unwrap();
+
+        let files = modelled.generated_files["files"].as_array().unwrap();
+        assert_eq!(
+            files.len(),
+            TEMPLATES.len() + 1,
+            "模型化渲染只应多出一个模型化产物，不得牵动其它产物"
+        );
+        let text = std::fs::read_to_string(
+            Path::new(&modelled.output_dir).join("tests/tag_incremental.rs"),
+        )
+        .expect("模型化产物必须真实落盘");
+        for entity in &entities {
+            assert!(
+                text.contains(&format!("\"{entity}\"")),
+                "模型实体 {entity} 必须进入渲染产物，否则渲染链没接上模型"
+            );
+        }
+        for marker in ["{{", "%}"] {
+            assert!(
+                !text.contains(marker),
+                "模型化产物残留未解析标记 {marker}（上下文变量缺失会静默渲染成空串）"
+            );
+        }
+        // 资产漂移门禁不受影响：模型化模板刻意不进 `TEMPLATES`（进了就被判漂移）。
+        assert!(
+            template_inventory()
+                .iter()
+                .all(|(name, _, _)| *name != "model_tag_incremental.rs.j2"),
+            "模型化模板不得进模板清单：漂移门禁以该清单与声明文件严格相等为判据"
+        );
+
+        // 既有产物逐字节不变：模型化入口不得改动默认渲染结果。
+        let plain_dir = tempfile::tempdir().unwrap();
+        let plain = execute(plain_dir.path(), "p1", "e1").unwrap();
+        for entry in plain.generated_files["files"].as_array().unwrap() {
+            let path = entry["path"].as_str().unwrap();
+            let plain_bytes = std::fs::read(Path::new(&plain.output_dir).join(path)).unwrap();
+            let modelled_bytes = std::fs::read(Path::new(&modelled.output_dir).join(path))
+                .unwrap_or_else(|error| panic!("模型化渲染后既有产物缺失 {path}: {error}"));
+            assert_eq!(
+                plain_bytes, modelled_bytes,
+                "模型化渲染改动了既有产物字节：{path}"
+            );
+        }
+    }
+
+    /// C7「重渲染」入口：增量后的工程原地重渲染，只增不改，且新产物进 Journal。
+    #[test]
+    fn phase4_regenerate_with_model_adds_product_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        execute(dir.path(), "p1", "e1").unwrap();
+        let before = journal_digests(dir.path()).unwrap();
+        assert_eq!(
+            before.len(),
+            TEMPLATES.len(),
+            "首轮 Journal 应逐条登记默认产物"
+        );
+
+        let entities = vec!["Tag".to_string()];
+        let second = regenerate_from_journal_with_model(
+            dir.path(),
+            "p1",
+            "e2",
+            None,
+            &ModelRenderInput {
+                entities: &entities,
+            },
+        )
+        .unwrap();
+
+        let text =
+            std::fs::read_to_string(Path::new(&second.output_dir).join("tests/tag_incremental.rs"))
+                .expect("重渲染必须把模型化产物写进同一个工程");
+        assert!(text.contains("\"Tag\""), "重渲染未带出增量实体");
+
+        let after = journal_digests(dir.path()).unwrap();
+        for (path, digest) in &before {
+            assert_eq!(
+                after.get(path),
+                Some(digest),
+                "重渲染改动了既有产物摘要：{path}"
+            );
+            let on_disk = ContentDigest::of_bytes(
+                &std::fs::read(Path::new(&second.output_dir).join(path)).unwrap(),
+            )
+            .to_hex();
+            assert_eq!(&on_disk, digest, "{path} 的 Journal 摘要与磁盘现状不符");
+        }
+        assert!(
+            after.contains_key("tests/tag_incremental.rs"),
+            "模型化产物必须登记进 Journal 主记录，否则下一轮重渲染不认它"
+        );
+    }
+
+    /// C7 负控：模型化重渲染不得放宽摘要来源口径——Journal 缺失／只含未提交行均拒。
+    ///
+    /// 这是 [`phase4_refuses_regeneration_without_journal_even_when_products_exist`] 与
+    /// [`phase4_journal_ignores_uncommitted_rows_and_rejects_corrupt_lines`] 的模型化对应项：
+    /// 加了新入口不能顺手把 fail-closed 口径放宽成后门。
+    #[test]
+    fn phase4_regenerate_with_model_refuses_without_trusted_journal() {
+        let entities = vec!["Tag".to_string()];
+        let model = ModelRenderInput {
+            entities: &entities,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        execute(dir.path(), "p1", "e1").unwrap();
+
+        // 1) Journal 缺失：拒收并点名摘要来源，且不删现有工程。
+        std::fs::remove_file(dir.path().join(JOURNAL_REL)).unwrap();
+        let err = regenerate_from_journal_with_model(dir.path(), "p1", "e2", None, &model)
+            .expect_err("无 Journal 主记录时模型化重渲染应被拒");
+        assert!(
+            err.to_string().contains("Journal"),
+            "拒绝理由要点名摘要来源：{err}"
+        );
+        assert!(
+            dir.path().join("generated-taskflow/Cargo.toml").exists(),
+            "拒的是摘要来源缺失，不是把生成工程删掉"
+        );
+        assert!(
+            !dir.path()
+                .join("generated-taskflow/tests/tag_incremental.rs")
+                .exists(),
+            "摘要来源缺失时不得先把模型化产物写下去"
+        );
+
+        // 2) Journal 只含未提交行：同样不得当旧摘要（否则伪造一行 FAILED 就能开锁）。
+        std::fs::write(
+            dir.path().join(JOURNAL_REL),
+            "{\"operation_id\":\"op-forged\",\"path\":\"README.md\",\
+             \"content_hash\":\"deadbeef\",\"result\":\"FAILED\"}\n",
+        )
+        .unwrap();
+        let err = regenerate_from_journal_with_model(dir.path(), "p1", "e3", None, &model)
+            .expect_err("无可信行时模型化重渲染应被拒");
+        assert!(
+            err.to_string().contains("拒绝以磁盘字节冒充旧摘要"),
+            "应报摘要来源不可信，实际: {err}"
+        );
     }
 }

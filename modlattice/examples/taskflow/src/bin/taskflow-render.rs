@@ -16,6 +16,8 @@
 //! ```text
 //! cargo run -p taskflow --bin taskflow-render -- /tmp/taskflow-generated
 //! cargo run -p taskflow --bin taskflow-render -- /tmp/taskflow-generated --reuse
+//! # 模型化重渲染（主计划 §五 B12 C7）：实体名应取自平台库回读，不得凭记忆手填
+//! cargo run -p taskflow --bin taskflow-render -- /tmp/taskflow-generated --reuse --model-entity Tag
 //! ```
 
 #![allow(clippy::expect_used)]
@@ -50,19 +52,32 @@ fn ensure_driver_project(
 }
 
 fn main() -> ExitCode {
-    let Some(target) = std::env::args().nth(1) else {
-        eprintln!("用法: taskflow-render <输出目录> [--reuse]");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(target) = args.first() else {
+        eprintln!("用法: taskflow-render <输出目录> [--reuse] [--model-entity <实体名>]");
         return ExitCode::FAILURE;
     };
-    let reuse = std::env::args().skip(2).any(|a| a == "--reuse");
-    if let Err(err) = run(Path::new(&target), reuse) {
+    let reuse = args.iter().any(|arg| arg == "--reuse");
+    // `--model-entity` 可重复：把标签增量后新增的模型实体带进渲染链（B12 C7）。
+    // 不传时走默认渲染，产物集合与旧口径逐字节一致。
+    let entities = flag_values(&args, "--model-entity");
+    if let Err(err) = run(Path::new(target), reuse, &entities) {
         eprintln!("渲染失败: {err}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-fn run(out: &Path, reuse: bool) -> Result<(), Box<dyn std::error::Error>> {
+/// 按标志名收集其后的值（重复出现则全部保留）：只认 `<flag> <值>` 相邻写法；
+/// 标志排在末尾无值时被丢弃而不是当成空实体，避开「写了标志却静默没生效」。
+fn flag_values(args: &[String], flag: &str) -> Vec<String> {
+    args.windows(2)
+        .filter(|pair| pair[0] == flag)
+        .map(|pair| pair[1].clone())
+        .collect()
+}
+
+fn run(out: &Path, reuse: bool, entities: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
     // 平台持久化句柄：与 E2E 同一套 SQLite 仓储端口，索引与主记录同源。
     let repos = modlattice_runtime::assembly::RepositorySet::open_local(out)?;
@@ -73,25 +88,47 @@ fn run(out: &Path, reuse: bool) -> Result<(), Box<dyn std::error::Error>> {
         project_id,
     };
 
-    let result = if reuse {
-        phase4_generation::regenerate_from_journal(
+    // 实体清单为空时必须走默认入口：不得把「传了空模型」当成功能已启用。
+    let model = (!entities.is_empty()).then_some(phase4_generation::ModelRenderInput { entities });
+    let result = match (reuse, model.as_ref()) {
+        (true, Some(model)) => phase4_generation::regenerate_from_journal_with_model(
             out,
             "render-driver",
             "render-reuse",
             Some(&index),
-        )?
-    } else {
-        phase4_generation::execute_indexed(out, "render-driver", "render-1", Some(&index))?
+            model,
+        )?,
+        (true, None) => phase4_generation::regenerate_from_journal(
+            out,
+            "render-driver",
+            "render-reuse",
+            Some(&index),
+        )?,
+        (false, Some(model)) => phase4_generation::execute_indexed_with_model(
+            out,
+            "render-driver",
+            "render-1",
+            Some(&index),
+            model,
+        )?,
+        (false, None) => {
+            phase4_generation::execute_indexed(out, "render-driver", "render-1", Some(&index))?
+        }
     };
 
     let count = print_files(&result);
     println!(
-        "总计 {count} 个文件 → {}（{}）",
+        "总计 {count} 个文件 → {}（{}{}）",
         result.output_dir,
         if reuse {
             "原地再生成"
         } else {
             "首轮渲染"
+        },
+        if entities.is_empty() {
+            String::new()
+        } else {
+            format!("，模型化实体 {entities:?}")
         }
     );
     println!(
