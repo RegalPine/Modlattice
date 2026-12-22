@@ -17,7 +17,7 @@
 
 覆盖四项：多模型 PoC 验证阶段、工程实现阶段、与现有代码/规范对齐、与 `docs/fv` 轨道衔接。粒度为可执行任务级（单卡 0.5~2 人日）。不覆盖主计划阶段 0~8 编排、工作台 UI，以及 `docs/model` 缺失的 12 篇 IMPL 规范补写（只登记为规范缺口）。
 
-**核心结论（决定本文骨架）**：`docs/model` 是治理孤岛——35 篇全部 git untracked、全仓零引用、未登记进 `MLT-BASE-01` §3.1 系列清单、对 `MLT-14-05` 零引用；且与主计划 §15.1/§15.3 正面冲突（L3 外部建模语言属演进期，不进入阶段 0~8 交付范围）。故本文采用双段结构：**MODEL-P0~P2 可立即执行（docs-only + ADR + throwaway PoC），MODEL-P3~P7 全部挂在「主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED」硬闸之后**。
+**核心结论（决定本文骨架）**：`docs/model` 是治理孤岛——35 篇全部 git untracked、全仓零引用、未登记进 `MLT-BASE-01` §3.1 系列清单、对 `MLT-14-05` 零引用；且与主计划 §15.1/§15.3 正面冲突（L3 属演进期）。故本文采用双段结构：**MODEL-P0~P2 可立即执行（docs-only + ADR + throwaway PoC），MODEL-P3~P7 全挂在「主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED」硬闸之后**。
 
 ### 1.2 与规范及两条并列计划的关系
 
@@ -63,7 +63,7 @@
 3. 状态词只用 §1.3 三套；不新增编号空间；**不写死行号**（并发编辑会漂移），一律用「文件路径 + 章节号 / 常量名 / 断言函数名」。
 4. 每阶段小节必含八个固定标签且顺序不变：`对应规范 → 目标 → 任务卡表 → 前置规范满足性核查 → 不做清单（指针式）→ Exit Criteria → 回滚点 → 证据文档路径`。
 5. 任务卡统一六列，禁止增删：`编号 | 任务 | 交付物（可 ls / grep 验证） | 验收判据（可证伪） | 依赖 | 状态`；规范指针只放阶段级「对应规范」块。
-6. FV § 引用只写 `§x` 或 `§x.y`（禁四级）且必须落在目标文档 `^#{2,3}` 数字章节集内——本文落 `docs/plans/` 即进入 `xref-check.py` 的 FV § 引用扫描面。**FV 文档编号与 `§` 之间不得插入反引号或其他字符**：门禁正则为「编号 + 可选空白 + § + 章节号」，编号被反引号包裹即**静默不校验**（B9 变异自检已实证，见 MDL-R-12）。
+6. FV § 引用只写 `§x` 或 `§x.y`（禁四级）且必须落在目标文档 `^#{2,3}` 数字章节集内——本文落 `docs/plans/` 即进入 `xref-check.py` 的 FV § 引用扫描面。**FV 文档编号与 `§` 之间不得插入反引号或其他字符**，否则门禁**静默不校验**（B9 已实证，见 MDL-R-12）。
 7. 禁止以 CI 名义宣称通过：本仓库 `git remote -v` 为空，只允许写「本地 `check.sh` 通过 + commit_id + execution_id」。
 
 ### 1.6 事实基线与复验方式
@@ -114,11 +114,11 @@
 
 | 编号 | 任务 | 交付物（可 ls / grep 验证） | 验收判据（可证伪） | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| MDP0-01 | `docs/model` git 纳管与基线锚点 | `docs/model/` 35 篇 tracked | `git ls-files docs/model` 计数 = 35；`git status --porcelain docs/model` 为空 | 无 | NOT_STARTED |
-| MDP0-02 | BASE 治理登记 | `MLT-BASE-01` §3.1 追加 MLT-MODEL 行 + 变更记录 | §3.1 含 MLT-MODEL 行且写明「独立轨道，未纳入 Baseline 1.0」；变更记录同 commit | MDP0-01 | NOT_STARTED |
-| MDP0-03 | 口径对齐 ADR | `docs/adr/MLT-ADR-029-*.md` | 覆盖 V 级 / 状态词 / PoC 编号空间 / FSIR↔FV 契约关系；ADR 三处同 commit（明细见 §13.1）；xref 退出 0 | MDP0-01 | NOT_STARTED |
-| MDP0-04 | 工程落点 ADR | `docs/adr/MLT-ADR-030-*.md` | 记录「复用 / 扩展 / 新建」三态判据与 crate 落点原则；三处同 commit；xref 退出 0 | MDP0-03 | NOT_STARTED |
-| MDP0-05 | MC 硬闸闭合 | 本文 §12 MC-01~MC-04 四行 | 四行「裁决方向 + 落地位置 + 关闭时点」全非空且经 ADR-029 确认；缺一即 G1 未开 | MDP0-03 | NOT_STARTED |
+| MDP0-01 | `docs/model` git 纳管与基线锚点 | `docs/model/` 35 篇 tracked | `git ls-files docs/model` 计数 = 35；`git status --porcelain docs/model` 为空 | 无 | VERIFIED |
+| MDP0-02 | BASE 治理登记 | `MLT-BASE-01` §3.1 追加 MLT-MODEL 行 + 变更记录 | §3.1 含 MLT-MODEL 行且写明「独立轨道，未纳入 Baseline 1.0」；变更记录同 commit | MDP0-01 | VERIFIED |
+| MDP0-03 | 口径对齐 ADR | `docs/adr/MLT-ADR-029-*.md` | 覆盖 V 级 / 状态词 / PoC 编号空间 / FSIR↔FV 契约关系；ADR 三处同 commit（明细见 §13.1）；xref 退出 0 | MDP0-01 | VERIFIED |
+| MDP0-04 | 工程落点 ADR | `docs/adr/MLT-ADR-030-*.md` | 记录「复用 / 扩展 / 新建」三态判据与 crate 落点原则；三处同 commit；xref 退出 0 | MDP0-03 | VERIFIED |
+| MDP0-05 | MC 硬闸闭合 | 本文 §12 MC-01~MC-04 四行 | 四行「裁决方向 + 落地位置 + 关闭时点」全非空且经 ADR-029 确认；缺一即 G1 未开 | MDP0-03 | VERIFIED |
 | MDP0-06 | 主计划演进项登记 | 主计划 §15.3 尾条后新增一行指向本文档编号 | `git diff` 只增该行；§15.1 三层表与阶段 0~8 交付范围零改动 | MDP0-05 | NOT_STARTED |
 | MDP0-07 | 拍板项结论登记 | 本文 §12 D1~D8 八行 | 八项各有结论与责任人，无「待定」；与 MC 行关闭时点互指 | MDP0-05 | NOT_STARTED |
 | MDP0-08 | 门禁影响预检 | `modlattice/docs/implementation/MDP0-evidence.md` | 落盘前后各跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0 且日志入 `_raw/` | MDP0-02 | NOT_STARTED |
@@ -438,11 +438,11 @@
 | POC-09 | Agent/MCP 集成 | P1 | `poc09-tlaplus-spike.md` |
 | POC-10 | 综合 Golden Project | P0 | `poc10-lean4-spike.md` |
 
-## 12. 冲突台账与待拍板项
+## 12. 冲突台账与拍板结论
 
 ### 12.1 冲突台账（MC-01~MC-18）
 
-| 编号 | 冲突双方原文位置 | 建议裁决方向 | 落地位置 | 关闭时点 |
+| 编号 | 冲突双方原文位置 | 建议裁决方向[MC-01~04 经 ADR-029 确认] | 落地位置 | 关闭时点 |
 |---|---|---|---|---|
 | MC-01 | `MLT-MODEL-01` §7.1（验证层次 V0~V4）vs MLT-FV-001 §6（验证等级 V0~V4）——**同名异义** | MODEL 侧改用 `MDL-L0~L4` 或映射到 `MLT-07-01` 六类；禁与 FV 的 V0~V4 同名，防污染 FV 已 VERIFIED 证据 | ADR-029 | MODEL-P0（**G1**） |
 | MC-02 | 五套 PoC 编号空间与优先级冲突[注1] | MODEL 侧探针改前缀 `MPOC-nn`；平台报告集不动（xref 报告集 ↔ `POC-RESULTS.md` 双向相等）；优先级以 `MLT-MODEL-POC-19` §3.1 为准并登记规范修订请求 | ADR-029 + MODEL-P2 命名 | MODEL-P0（**G1**） |
@@ -463,13 +463,13 @@
 | MC-17 | 验收结论词表：`MLT-MODEL-POC-19` §15.3 五值 vs `state-registry.yaml` 的 `gate_decision` 六值 | 综合结论与门禁判定分离；门禁判定一律用 MLT-FV-014 §7.3；是否新增 namespace 交 D6 | MODEL-P7 MDP7-07 | MODEL-P7 |
 | MC-18 | 序列化/摘要与存储口径：`MLT-MODEL-IMPL-02` §8.1（各自独立序列化）vs ADR-017 单一 canonical + `ContentDigest`、ADR-014 SQLite-only | 一律走 kernel canonical + `ContentDigest`；存储 SQLite-only；独立序列化登记为规范修订请求 | MODEL-P3 MDP3-02 | MODEL-P3 |
 
-> [注1] 五套来源：`MLT-MODEL-01` §12（六项）/ `MLT-MODEL-POC-01` §3+§5~§14（十项）/ 同文 §19（十二篇，见 MC-12）/ `docs/model/` 实际 19 篇 / 平台 `poc/reports`（`poc01`~`poc10`）。优先级冲突：`MLT-MODEL-POC-01` §3 标 POC-08/09 为 P1，`MLT-MODEL-POC-19` §3.1 标 A08~A13 为 P0。
+> [注1] 来源五套：`MLT-MODEL-01` §12 / `MLT-MODEL-POC-01` §3+§5~§14 / 同文 §19（见 MC-12）/ `docs/model/` 实际 19 篇 / 平台 `poc/reports`。优先级冲突：`MLT-MODEL-POC-01` §3 标 POC-08/09 为 P1，`MLT-MODEL-POC-19` §3.1 标 A08~A13 为 P0。
 >
-> [注2] 四套来源：`MLT-MODEL-01` §10（17 模块，含已存在的 `modlattice-formal` / `modlattice-traceability`）/ `MLT-MODEL-IMPL-01` §6 / `MLT-MODEL-IMPL-02` §2.1~§2.2（26 crate，含已 VERIFIED 的 `application` / `mcp` / `cli`）/ 现仓 `modlattice/Cargo.toml` + `architecture.rs` 的 23 crate。
+> [注2] 来源四套：`MLT-MODEL-01` §10（17 模块，含已存在的 `modlattice-formal` / `modlattice-traceability`）/ `MLT-MODEL-IMPL-01` §6 / `MLT-MODEL-IMPL-02` §2.1~§2.2（26 crate，含已 VERIFIED 的 `application` / `mcp` / `cli`）/ 现仓 `architecture.rs` 的 23 crate。
 >
-> [注3] 冲突来源：`MLT-MODEL-IMPL-01` §4.5/§4.6（后端与调度）、`MLT-MODEL-POC-12` §3.5（P0-E）、`MLT-MODEL-POC-19` §3.1 A08~A13；已交付侧为 `modlattice-formal`（19 Schema + 5 状态机）与 `modlattice-formal-engine`（z3 / alloy / lean / tlaplus / probe / adapter / process_port）。
+> [注3] 来源：`MLT-MODEL-IMPL-01` §4.5/§4.6（后端与调度）、`MLT-MODEL-POC-12` §3.5、`MLT-MODEL-POC-19` §3.1 A08~A13；已交付侧为 `modlattice-formal`（19 Schema + 5 状态机）与 `modlattice-formal-engine`（四引擎适配 + probe / adapter / process_port）。
 
-### 12.2 待拍板项（D1~D8）
+### 12.2 拍板结论（D1~D8）
 
 | 编号 | 拍板项 | 建议默认值 | 关联 | 关闭时点 |
 |---|---|---|---|---|
@@ -481,6 +481,10 @@
 | D6 | 是否向 `state-registry.yaml` 新增 namespace | **否**；MODEL 侧状态映射到既有三套 | MC-03 / MC-17 | MODEL-P0 |
 | D7 | 是否把 `docs/model` 纳入 `xref-check.py` 扫描根 | **本次否**（收益为引用可校验，风险为 35 篇历史引用可能大面积变红）；列为独立门禁变更单 | — | MODEL-P0 |
 | D8 | 是否登记 `acceptance-manifest.json` 资产 | **否**；22 jobs / 34 assets 全必需，新登记缺 `execution_id` / `commit_id` 会判 FAILED/BLOCKED | — | MODEL-P0 |
+
+### 12.3 G1 闭合声明
+
+> MC-01~MC-04 四项裁决经 MLT-ADR-029 建档确认（正文以该 ADR 为单一真源），G1 **条件闭合**：该 ADR 现 `PROPOSED`，转 `ACCEPTED` 前置为决策负责人登记。MC-05~MC-18 仍为建议方向。§2.1「不得进入 MODEL-P1 之后」按 §2.2 依赖链解读为阻断 MODEL-P1 启动（MDP1-01 依赖 = MDP0-05）。D3/D4 结论已在 P0 定，落地时点仍为 MODEL-P1。
 
 ## 13. 治理与门禁落点
 
@@ -498,7 +502,7 @@
 
 ### 13.2 复用面红线（禁新建第二套）
 
-摘要口径（kernel canonical + `ContentDigest`，ADR-017）｜执行状态机（`MLT-ARCH-014` §8.1）｜错误模型两层（`MLT-14-01` §9.3 + `MLT-ARCH-014` §8.3）｜追溯模型（`modlattice-traceability`）｜能力入口（capability registry + `runtime/src/capability/*`）｜门禁入口（`modlattice/scripts/check.sh`）｜长任务恢复（`workspace/src/journal`）｜幂等键（`capability/src/idempotency.rs`）｜求解器子进程（`EngineProcess` 端口 + `runtime/src/worker/engine_process.rs`）｜存储 SQLite-only（ADR-014）｜FV 契约 / 状态机 / 证据链 / 四引擎适配（`modlattice-formal` + `modlattice-formal-engine`）｜状态词（`docs/fv/registries/state-registry.yaml`）。
+摘要口径（kernel canonical + `ContentDigest`，ADR-017）｜执行状态机与错误模型两层（`MLT-ARCH-014` §8.1/§8.3 + `MLT-14-01` §9.3）｜追溯模型（`modlattice-traceability`）｜能力入口（capability registry + `runtime/src/capability/*`）｜门禁入口（`modlattice/scripts/check.sh`）｜长任务恢复（`workspace/src/journal`）｜幂等键（`capability/src/idempotency.rs`）｜求解器子进程（`EngineProcess` + `runtime/src/worker/*`）｜存储 SQLite-only（ADR-014）｜FV 契约 / 状态机 / 证据链 / 四引擎适配（`modlattice-formal` + `modlattice-formal-engine`）｜状态词（`docs/fv/registries/state-registry.yaml`）。
 
 ## 14. 可证伪验收纪律
 
@@ -539,7 +543,7 @@
 
 | 编号 | 风险 | 缓解 | 承接 |
 |---|---|---|---|
-| MDL-R-01 | 本文落 `docs/plans/` 即进入 FV § 引用扫描面，写错一条即令 `xref-check.py` 变红 | 只写二/三级 § 号；落笔前取目标文档 `^#{2,3}` 章节集；定稿实跑 + B9 变异自检 | 附录 B B2 / B9 |
+| MDL-R-01 | 本文落 `docs/plans/` 即进入 FV § 引用扫描面，写错一条即令 `xref-check.py` 变红 | 只写二/三级 § 号；落笔前取目标章节集；定稿实跑 + B9 变异自检 | 附录 B B2 / B9 |
 | MDL-R-02 | 越过 L3 闸直接排工程阶段 | G3 写进 §2.1 与 §15；MODEL-P3~P7 全部标注准入 = 阶段 8 VERIFIED | §2.1 G3 |
 | MDL-R-03 | 重复建设形式化能力 | §13.2 复用面红线 + MC-09；A08~A13 预期由 FV 承接 | MODEL-P6 |
 | MDL-R-04 | 新建 crate 触发架构双锁全红 | G2 先出落点表再建 crate；任务卡判据含四处同 commit | MODEL-P1 / MODEL-P3 |
@@ -550,7 +554,7 @@
 | MDL-R-09 | 越权补定义 12 份缺失规范 | 只登记为规范缺口走修订流程；正文零规范抄录 | MODEL-P1 MDP1-04 |
 | MDL-R-10 | 文档膨胀超预算 | §1.5 硬上限；超限外移 `MDP{n}-evidence.md`；矩阵只留指针列 | §1.5 / 附录 B B8 |
 | MDL-R-11 | 并发编辑导致断言漂移 | 正文不写死行号；必须处标「需实跑核验」；头部绑定基线 commit | §1.6 |
-| MDL-R-12 | FV § 引用的编号被反引号包裹时 `xref-check.py` 静默不校验，门禁形同虚设 | §1.5 第 6 条禁反引号包裹编号；B9 实证门禁可红；全部 FV § 引用均为可解析形态 | §1.5 / 附录 B B9 |
+| MDL-R-12 | FV § 引用的编号被反引号包裹时门禁静默不校验 | §1.5 第 6 条禁反引号包裹；B9 实证门禁可红 | §1.5 / 附录 B B9 |
 
 ## 附录 A 变更记录
 
