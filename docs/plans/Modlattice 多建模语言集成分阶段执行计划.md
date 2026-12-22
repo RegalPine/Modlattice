@@ -119,7 +119,7 @@
 | MDP0-03 | 口径对齐 ADR | `docs/adr/MLT-ADR-029-*.md` | 覆盖 V 级 / 状态词 / PoC 编号空间 / FSIR↔FV 契约关系；ADR 三处同 commit（明细见 §13.1）；xref 退出 0 | MDP0-01 | VERIFIED |
 | MDP0-04 | 工程落点 ADR | `docs/adr/MLT-ADR-030-*.md` | 记录「复用 / 扩展 / 新建」三态判据与 crate 落点原则；三处同 commit；xref 退出 0 | MDP0-03 | VERIFIED |
 | MDP0-05 | MC 硬闸闭合 | 本文 §12 MC-01~MC-04 四行 | 四行「裁决方向 + 落地位置 + 关闭时点」全非空且经 ADR-029 确认；缺一即 G1 未开 | MDP0-03 | VERIFIED |
-| MDP0-06 | 主计划演进项登记 | 主计划 §15.3 尾条后新增一行指向本文档编号 | `git diff` 只增该行；§15.1 三层表与阶段 0~8 交付范围零改动 | MDP0-05 | NOT_STARTED |
+| MDP0-06 | 主计划演进项登记 | 主计划 §15.3 尾条后新增一行指向本文档编号 | `git diff` 只增该行；§15.1 三层表与阶段 0~8 交付范围零改动 | MDP0-05 | VERIFIED |
 | MDP0-07 | 拍板项结论登记 | 本文 §12 D1~D8 八行 | 八项各有结论与责任人，无「待定」；与 MC 行关闭时点互指 | MDP0-05 | IN_PROGRESS |
 | MDP0-08 | 门禁影响预检 | `modlattice/docs/implementation/MDP0-evidence.md` | 落盘前后各跑一次 `python3 poc/scripts/xref-check.py`，两次均退出 0 且日志入 `_raw/` | MDP0-02 | NOT_STARTED |
 
