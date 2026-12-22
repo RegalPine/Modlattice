@@ -1437,6 +1437,47 @@ ACC_EXIT=2
   `EXEC-ce112a7-93591-202449`；快照入 tracked `docs/implementation/acceptance/steps-macos-arm64-20261222T203137Z-ce112a7.tsv`，
   独立复算仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`。
 
+## 追加（2026-12-23，主计划阶段 1「同步改自测」条）：外部证据记录器的 fail-closed 用例
+
+> 逐条对表阶段 1 时发现的第二处未落地项：计划要求「改门禁后自测同 commit，必须保留等强度替代断言
+> （如「external 未记录仍不得计入 PASSED」的正反用例）」。`check.sh:195-213` 的 `remote-ci`／
+> `tauri-native-window` 记录入口当时只有代码，**没有任何用例钉住它的 fail-closed 行为**——补入口而不
+> 补卡口，等于把「总验收数学不可达」换成「本机可把入口点成 PASSED」的新风险。
+
+- **`scripts/tests/test_gate_recorders.py`（新，6 例）**：不匹配脚本文本，而是把 `check.sh` 里那两小段
+  bash **抽出来交给真实 bash 解释器执行**（桩 `record`／`run_step` 收住写出的键·状态·明细）：开关不开
+  ⇒ 一条记录都不许写；开而无 CI 标志 ⇒ 只能 BLOCKED；开且 `GITHUB_ACTIONS=true` ⇒ 才允许 PASSED 且明细
+  须带 `run=/repo=/head=` 可回读标识；无 smoke 用例／无 tauri CLI／无图形会话的宿主上 tauri 只能 BLOCKED
+  （明细含「冒充」字样）。另有一条全文扫描拦「在判定块外面抢补一行 `record … PASSED`」。
+- **变异注入实测（三个变异，跑完逐字节还原，`git diff --quiet scripts/check.sh` 判 byte-exact）**：
+  A 把 remote-ci 的 BLOCKED 改 PASSED → **报红 1 例**；B 把 tauri 的 BLOCKED 改 PASSED → **报红 2 例**；
+  C 在开关判定之前抢记 remote-ci PASSED → 初版实现只截 `if…fi`，该变异**确实溜过去了（EXIT 仍 0）**，
+  据此把抽取区间放宽到整个记录器小节并补上全文扫描，改后 C 也被抓红（`MUTC_EXIT=1`）。这条溜号与修复
+  写进文档，是因为它同时是「守卫自己曾经不足」的现场。
+- **`scripts/tests/test_acceptance_manifest.py` +2 例（凑成计划要求的正反一对）**：正——有真实 PASSED
+  记录的 external job 必须把判定翻到 `PASSED`／退出码 0（否则补记录器就是白做）；负——单宿主绿不得把
+  未跑的平台抹出阻塞清单（该例同时实测出 `external` job 未记录映射为 `BLOCKED` 而非普通 job 的
+  `NOT_RECORDED`，断言按实现写）。整套 fixtures 由 123 → **131 例全过**（`Ran 131 tests / OK`）。
+- **两轮门禁复跑（真实退出码，非旁路日志）**：
+  1. 干净树、HEAD `f210c04`（即 `fix(gate)` 与 `docs(gate)` 已入库那一刻）→ **`CHECK_SH_EXIT=0`**，
+     `EXEC-f210c04-08600-203802`，17 行 = 16 PASSED + 1 BLOCKED，2400 passed / 0 failed，快照
+     `docs/implementation/acceptance/steps-macos-arm64-20261222T204207Z-f210c04.tsv`；
+  2. HEAD `446218f`（本批自测入库后）→ **`CHECK_SH_EXIT=0`**，`EXEC-446218f-19546-204658`，同样 17 行
+     （16 PASSED + `fv-bench` BLOCKED）无 FAILED，门禁内 `scripts/tests 自测` 那一步的日志即为
+     `Ran 131 tests`，`cargo test --workspace` 仍 **2400 passed / 0 failed**；快照
+     `docs/implementation/acceptance/steps-macos-arm64-20261222T212241Z-446218f.tsv` 独立复算仍
+     `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且 `ACC_EXIT=2`、`OPEN_LEGACY` 0 次。
+- **边界（不拿本项当翻绿）**：本轮只补「入口不可被本机点绿」的卡口，**没有**把任何 external job 翻成
+  PASSED——`remote-ci`／`tauri-native-window`／`linux-sandbox`／`node22-browser-baseline` 仍受外部资源
+  限制（无 remote／非 Linux／本机 Node 24），总验收仍 BLOCKED。本轮亦不新增 check.sh 记录
+  键（`test_gate_step_keys.py` 的孤儿键守卫仍绿），因此计数不变就是未改判定的旁证。
+- **顺手一条现场更正**：判定 `tauri-native-window` 前提时实测发现 `command -v cargo-tauri` 有值
+  （`/Users/wangqingsong/.cargo/bin/cargo-tauri`），**与基线里「无 tauri CLI」那句不符**；该 job 当前
+  真实卡的是 `crates/modlattice-desktop/tests/` 目录不存在（即「真窗口 smoke harness 未建」，MLT-ADR-031
+  已将其列为剩余实施项）＋需真正图形会话跑起来。两项本批均未实现，故本行仍记 BLOCKED；更正只为了
+  不把「缺工具」当成阻塞理由误报。
+
+
 
 
 

@@ -89,6 +89,17 @@
   计数均未变动；实测该树在 `-D warnings` 下干净（`DOC_EXIT=0`），故这一步是拦住未来退化而非放行存量。
 - **防复发守卫**：`modlattice/scripts/tests/test_gate_step_keys.py` 把「每个记录键都要被 manifest 消费」
   固化为机器约束，并在 fixture 上自证该守卫能报红（含历史上那个孤儿键）。
+- **自测（本 ADR 两个记录器入口的 fail-closed 卡口）**：`modlattice/scripts/tests/test_gate_recorders.py`（6 例）
+  把 `check.sh` 里 `remote-ci`／`tauri-native-window` 那两小段 bash 抽出来**交给真实 bash 执行**，断言
+  「开关不开⇒零记录、开而无真实前提⇒BLOCKED、`GITHUB_ACTIONS=true`⇒PASSED 且带 `run=/repo=/head=`」；
+  配套变异注入：把 BLOCKED 改成 PASSED、以及在开关判定前抢记 PASSED 均报红（第三个变异在初版只截
+  `if…fi` 时能溜，据此把抽取区间放宽到整小节并补全文扫描）。`test_acceptance_manifest.py` +2 例凑成
+  正反一对：有真实 PASSED 记录的 external job 能把判定翻绿（否则本 ADR 的「补记录器」白做），而单宿主
+  绿不得替未跑的平台说话。实测 `Ran 131 tests / OK`；`EXEC-446218f-19546-204658` 那轮 17 步无 FAILED。
+- **一条前提实测更正**：路线图基线里写的「本机无 tauri CLI」不成立——复跑记录器前提时实测
+  `command -v cargo-tauri` 有值（`~/.cargo/bin/cargo-tauri`）。故第 2 条列出的三个条件里，当前真实缺的只有
+  「`native_window_smoke.rs` 存在」（本 ADR 已登记为剩余实施项）与「图形会话真跑」两项，**不是缺工具**；
+  harness 落地前 `tauri-native-window` 仍诚实记 BLOCKED。
 - **实测**：`MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → `CHECK_SH_EXIT=0`；steps 由 18 行降为
   17 行（16 PASSED + 1 BLOCKED，无 FAILED、无孤儿键）；`cargo test --workspace` 仍 2400 passed；快照
   `modlattice/docs/implementation/acceptance/steps-macos-arm64-20261222T201841Z-e93d1dd.tsv` 独立复算得同一
