@@ -1,4 +1,4 @@
-//! Alloy 适配器：纯函数 stdout 分类（`check`/`run` 裁决行）+ [`crate::adapter::VerificationEngineAdapter`] 实现。
+//! Alloy 适配器：纯函数按输出分类（`check`/`run` 裁决行）+ [`crate::adapter::VerificationEngineAdapter`] 实现。
 //!
 //! 红线（MLT-FV-005 §8.2，锚定 `poc/reports/poc08-alloy-spike.md` 实测）：
 //! - Alloy CLI 对 `check` **求解否定**——`SAT` = 找到反例（断言在给定 scope 下无效），
@@ -31,7 +31,7 @@ pub const ALLOY_PROGRAM: &str = "alloy";
 /// 交给 Alloy 的模型相对文件名（落在注入 `cwd` 内；argv 只带此安全令牌，不带内容）。
 pub const ALLOY_MODEL_FILE: &str = "fv-model.als";
 
-/// 纯函数：从 Alloy CLI 的 stdout 原始字节分类出 [`crate::adapter::NativeVerdict`]。
+/// 纯函数：从 Alloy CLI 的输出原始字节（实测裁决行落 stderr，合并流传入）分类出 [`crate::adapter::NativeVerdict`]。
 ///
 /// 逐行找含 `check`/`run` 令牌的裁决行（照 poc08 `classify`，避免告警文本误判），
 /// 先判 `unsat`（含 `sat` 子串）再判 `sat`：
@@ -163,7 +163,14 @@ impl VerificationEngineAdapter for AlloyAdapter {
         } else if outcome.timed_out {
             NativeVerdict::Timeout
         } else {
-            classify_alloy(&outcome.stdout)
+            // 实测 Alloy CLI（`exec -f`）把 `check`/`run` 裁决行写到 **stderr**（stdout 常空），
+            // 而既有桩（`StubProcess::with_stdout`）把裁决行喂到 stdout；为兼容两种落点、
+            // 不依赖具体 CLI 版本把裁决写哪路，对 **stdout‖stderr 合并流**分类（裁决行只出现一次）。
+            let mut combined = Vec::with_capacity(outcome.stdout.len() + outcome.stderr.len() + 1);
+            combined.extend_from_slice(&outcome.stdout);
+            combined.push(b'\n');
+            combined.extend_from_slice(&outcome.stderr);
+            classify_alloy(&combined)
         };
         RawRun { native, outcome }
     }

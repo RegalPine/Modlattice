@@ -169,10 +169,15 @@ impl EngineKind {
     }
 
     /// 版本探测参数（TLA+ 无真适配器，留 C3；此处不会被调用）。
+    ///
+    /// 实测各引擎自报口径不同：Z3/Lean 认 `--version`（版本落 stdout）；Alloy CLI
+    /// 把 `--version` 当作非法选项（usage 落 stderr、stdout 空），版本串只在裸 `version`
+    /// 子命令的 stdout（本机 `alloy version` → `6.2.0`），故 Alloy 用 `version` 探测。
     #[must_use]
     pub fn version_args(self) -> &'static [&'static str] {
         match self {
-            Self::Z3 | Self::Alloy | Self::Lean => &["--version"],
+            Self::Z3 | Self::Lean => &["--version"],
+            Self::Alloy => &["version"],
             Self::TlaPlus => &["--version"],
         }
     }

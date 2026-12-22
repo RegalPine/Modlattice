@@ -62,7 +62,8 @@ impl WorkerEngineProcess {
         )
     }
 
-    /// 构造 Alloy 专用**独立**策略：只允许裸名 `alloy` 的 `exec`/版本子命令，
+    /// 构造 Alloy 专用**独立**策略：只允许裸名 `alloy` 的 `exec` 子命令与裸 `version`
+    /// 探测子命令（实测本 Alloy CLI 的版本只落在裸 `version`，`--version` 为非法选项），
     /// 环境透传 `PATH` + `JAVA_HOME`（Homebrew `alloy` 是 `java -jar` 包装，实测仅 PATH 不足，
     /// 计划 D2）。绝不复用/改写 [`CommandPolicy::default_for`]（R9）。
     #[allow(clippy::expect_used)]
@@ -72,10 +73,7 @@ impl WorkerEngineProcess {
         Self::with_env(
             CommandPolicy::new(
                 work_root,
-                vec![AllowedProgram::new(
-                    alloy,
-                    ["exec", "--version", "-version"],
-                )],
+                vec![AllowedProgram::new(alloy, ["exec", "version"])],
                 EnvPolicy::new(["PATH", "JAVA_HOME"]),
             ),
             vec!["PATH", "JAVA_HOME"],
