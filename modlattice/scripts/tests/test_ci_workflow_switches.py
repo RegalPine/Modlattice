@@ -76,6 +76,65 @@ def gate_jobs(workflow):
     return result
 
 
+def aggregate_job(workflow):
+    """真正调 `steps-aggregate.py` 的 job ⇒ (job_id, job)；没接则 (None, None)。"""
+    for job_id, job in (workflow.get("jobs") or {}).items():
+        for step in job.get("steps") or []:
+            if "steps-aggregate.py" in str(step.get("run", "")):
+                return job_id, job
+    return None, None
+
+
+def uploaded_artifact_names(workflow, exclude_job=None):
+    """全仓上传的 artifact 名（矩阵表达式归一为 `*`，便于与 download pattern 对表）。"""
+    names = set()
+    for job_id, job in (workflow.get("jobs") or {}).items():
+        if job_id == exclude_job:
+            continue
+        for step in job.get("steps") or []:
+            if "upload-artifact" not in str(step.get("uses", "")):
+                continue
+            name = str((step.get("with") or {}).get("name", ""))
+            name = re.sub(r"\$\{\{[^}]*\}\}", "*", name).strip()
+            if name:
+                names.add(name)
+    return names
+
+
+def download_patterns(job):
+    """聚合 job 的 download-artifact pattern 集合（缺省即 `*`，下载全部）。"""
+    patterns = set()
+    for step in (job or {}).get("steps") or []:
+        if "download-artifact" not in str(step.get("uses", "")):
+            continue
+        with_ = step.get("with") or {}
+        raw = str(with_.get("pattern") or with_.get("name") or "*")
+        for item in raw.splitlines():
+            item = item.strip().strip("'\"")
+            if item:
+                patterns.add(item)
+    return patterns
+
+
+def covers(patterns, name):
+    """任一 download pattern 能不能接到该 artifact 名。
+
+    `fnmatch(name, pattern)` 的参数方向故意写明：写反时 `gate-*` 对 `gate-desktop-*`
+    会被当成不匹配，守卫就会假红——本批首轮就踩了这个。
+    """
+    from fnmatch import fnmatch
+
+    return any(fnmatch(name, pattern) for pattern in patterns)
+
+
+def has_downgrade_switch(job):
+    """job 或其步骤里写了 continue-on-error 即为可降级——聚合入口绝不允许。"""
+    if str((job or {}).get("continue-on-error", "")).lower() == "true":
+        return True
+    return any(str(step.get("continue-on-error", "")).lower() == "true"
+               for step in (job or {}).get("steps") or [])
+
+
 class WorkflowSwitchMatrixTest(unittest.TestCase):
     def setUp(self):
         self.script = CHECK_SH.read_text(encoding="utf-8")
@@ -133,6 +192,51 @@ class WorkflowSwitchMatrixTest(unittest.TestCase):
         self.assertIn("MODLATTICE_GATE_REMOTE_CI", actual)
         self.assertIn("MODLATTICE_GATE_TAURI_WINDOW", actual)
 
+    def test_aggregate_job_is_wired_to_every_record_producer(self):
+        """聚合必须有触发入口：调 steps-aggregate.py 的 job 要 needs 全部跑门禁的 job。"""
+        job_id, job = aggregate_job(self.workflow)
+        self.assertIsNotNone(job, "全仓没有任何 job 调 steps-aggregate.py ⇒ 聚合只活在散文里")
+        producers = set(gate_jobs(self.workflow))
+        self.assertTrue(producers, "没有任何 job 跑 check.sh，gate_jobs 为空")
+        needs = set(job.get("needs") or ([] if isinstance(job.get("needs"), dict) else job.get("needs", [])))
+        if isinstance(job.get("needs"), dict):
+            needs = set(job["needs"])
+        self.assertEqual(producers, needs,
+                         "聚合 job 的 needs 必须恰好覆盖全部产记录的 job（多了会死待，少了会漏证据）")
+        self.assertEqual("always()", str(job.get("if", "")).strip(),
+                         "上游 FAILED 时也必须跑聚合，否则红轮次的记录从终判里消失")
+
+    def test_aggregate_downloads_every_uploaded_record_artifact(self):
+        """download pattern 必须接住每个 record producer 的 artifact，漏收等于当它没跑。"""
+        job_id, job = aggregate_job(self.workflow)
+        self.assertIsNotNone(job)
+        patterns = download_patterns(job)
+        self.assertTrue(patterns, "聚合 job 没有 download-artifact 步骤")
+        missing = {name for name in uploaded_artifact_names(self.workflow, exclude_job=job_id)
+                   if not covers(patterns, name)}
+        self.assertEqual(set(), missing, f"以下 artifact 不会被聚合消费：{sorted(missing)}")
+
+    def test_aggregate_adjudicates_without_downgrade_or_relative_paths(self):
+        """聚合命令必须带断言与绝对路径，且不得 continue-on-error。"""
+        _job_id, job = aggregate_job(self.workflow)
+        self.assertIsNotNone(job)
+        self.assertFalse(has_downgrade_switch(job), "聚合红了就是门禁红，不得降级为可忽略")
+        runs = [str(step.get("run", "")) for step in job.get("steps") or []
+                if "steps-aggregate.py" in str(step.get("run", ""))]
+        joined = "\n".join(runs)
+        self.assertIn("--require-passed", joined, "CI 终档必须断言 verdict=PASSED")
+        self.assertIn("--collect", joined)
+        for flag in ("--out", "--acceptance", "--collect"):
+            match = re.search(rf"{flag} +\"([^\"]+|\$\([^\)]+\))\"", joined)
+            self.assertIsNotNone(match, f"{flag} 必须加引号给出路径")
+            value = match.group(1)
+            self.assertTrue(value.startswith("$GITHUB_WORKSPACE/") or value.startswith("/"),
+                            f"{flag} 必须是绝对路径（实得 {value}）")
+        self.assertNotIn("--mixed-commits-ok", joined,
+                         "CI 同次运行的 commit 天然一致；预先放行混 commit 等于拆掉证据绑定约束")
+        self.assertNotIn("--resolve", joined,
+                         "冲突需人工裁决，不得在 workflow 里预先写死裁决结果")
+
 
 class GuardBitesTest(unittest.TestCase):
     """守卫必须能报红：否则它只是文档，不是门禁。"""
@@ -175,6 +279,30 @@ class GuardBitesTest(unittest.TestCase):
              "with": {"path": "modlattice/docs/implementation/acceptance/\nmodlattice/target/gate/"}},
         ]}}}
         self.assertEqual(gate_jobs(workflow)["check"], {"snapshot": True, "upload_tracked": True})
+
+    def test_detects_aggregate_job_being_absent(self):
+        """没接聚合入口时守卫必须报红（这就是本批之前的真实状态）。"""
+        workflow = {"jobs": {"check": {"steps": [{"run": "bash scripts/check.sh"}]}}}
+        self.assertEqual((None, None), aggregate_job(workflow))
+
+    def test_detects_unconsumed_artifact_and_downgrade_switch(self):
+        """新增 artifact 不被任何 pattern 接住、或聚合被降级，都必须被发现。"""
+        job = {"steps": [
+            {"uses": "actions/download-artifact@v4", "with": {"pattern": "gate-*"}},
+            {"run": "python3 scripts/steps-aggregate.py --require-passed",
+             "continue-on-error": True},
+        ]}
+        self.assertFalse(covers(download_patterns(job), "evidence-ubuntu-latest"))
+        self.assertTrue(covers(download_patterns(job), "gate-linux-sandbox"))
+        self.assertTrue(has_downgrade_switch(job))
+
+    def test_detects_relative_paths_in_aggregate_command(self):
+        job = {"steps": [{"run": (
+            "python3 scripts/steps-aggregate.py --out merged.tsv --acceptance acc.json "
+            "--collect .gate-artifacts --require-passed")}]}
+        joined = str(job["steps"][0]["run"])
+        match = re.search(r"--out +\"([^\"]+|\$\([^\)]+\))\"", joined)
+        self.assertIsNone(match, "不加引号的相对路径本就不合约定，守卫必须拿不到合法值")
 
 
 if __name__ == "__main__":

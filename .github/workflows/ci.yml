@@ -48,6 +48,11 @@
 # `steps-<host>-<UTC stamp>-<commit>.tsv` 落进 tracked 目录 docs/implementation/acceptance/，
 # 随 artifact 上传；跨 runner 合并一律走 scripts/steps-merge.py（每 key 单条、同键异状态必须
 # 人工裁决并留双方原文），禁止把多份 steps 直接 cat 在一起——parse_steps 同键静默取末条会盖掉 FAILED。
+# 聚合的**触发入口**是下面的 `gate-aggregate` job：它 needs 全部产记录的 job、下载各自的 artifact，
+# 再跑 `scripts/steps-aggregate.py --require-passed`（合并 → 终判 → 断言 verdict=PASSED）。
+# 此前 steps-merge.py／acceptance-manifest.py 都有实现但全仓无调用点，聚合语义只活在散文里
+# （MLT-ADR-031 第二轮登记的同型缺口）。download pattern 必须覆盖每个 upload-artifact 的名字，
+# `scripts/tests/test_ci_workflow_switches.py` 会把两侧对表，漏收一个 record producer 就报红。
 #
 # 注入面约束：本文件**不得**把 `github.event.*`（issue/PR/commit/ref 等外部可控字段）
 # 内插进 run 脚本或 checkout 参数；只用矩阵／平台变量（matrix.os／runner.os）、
@@ -330,3 +335,61 @@ jobs:
           python-version: "3.12"
       - name: xref-check
         run: python3 poc/scripts/xref-check.py
+
+  # ── 跨 runner 聚合与总验收判定（主计划阶段 3「聚合」／阶段 4 的第一合取支）──────
+  # 这一步只负责「把各 job 的记录合成一份并交给 acceptance-manifest.py 终判」，判定语义
+  # 全在脚本里；本 job 不重实现规则，也不得 continue-on-error——聚合红就是门禁红。
+  # 关键约定：
+  # - `if: always()`：上游 job 失败也要把它的记录拉来合并，否则「FAILED 的那轮」反而从
+  #   总验收里消失，红被结构性地洗掉（不是被谁美化的）。
+  # - download pattern 覆盖上文每一个 artifact 名（`gate-*` 与 `evidence-*`），漏收等于
+  #   把某个 record producer 的结论当没发生。
+  # - `--out/--acceptance/--collect` 一律给绝对路径：脚本内部固定 cwd 为仓库根，相对路径
+  #   会指向另一个文件（历史上 `--steps` 相对路径就坑过终判）。
+  # - 当前本机实测：verdict=BLOCKED／退出码 2（六项环境阻塞仍在），所以这个 job 在真 runner
+  #   补齐环境前**本来就应当是红的**；不得为了变绿而删必需项或降级 required。
+  gate-aggregate:
+    name: aggregate gate records across runners
+    runs-on: ubuntu-latest
+    needs: [check, linux-sandbox, desktop-native, web-taskflow-browser]
+    if: always()
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 不写 pattern 的 download-artifact 会把所有 artifact 合并到同一目录，同名文件互相覆盖；
+      # 这里按 artifact 名各建子目录，聚合器靠「目录＝产出方」区分同 host 的不同 job。
+      - name: Download per-job gate records
+        uses: actions/download-artifact@v4
+        with:
+          pattern: 'gate-*'
+          path: .gate-artifacts
+      - name: Download core-gate records (remote-ci 记录只在这些 artifact 里)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: 'evidence-*'
+          path: .gate-artifacts
+
+      - name: Aggregate snapshots and adjudicate acceptance
+        working-directory: modlattice
+        run: |
+          python3 scripts/steps-aggregate.py \
+            --collect "$GITHUB_WORKSPACE/.gate-artifacts" \
+            --out "$GITHUB_WORKSPACE/.gate-artifacts/steps-merged.tsv" \
+            --acceptance "$GITHUB_WORKSPACE/.gate-artifacts/acceptance.json" \
+            --require-passed
+
+      - name: Upload the merged record and the verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-aggregate
+          path: |
+            .gate-artifacts/steps-merged.tsv
+            .gate-artifacts/acceptance.json
+          if-no-files-found: error
