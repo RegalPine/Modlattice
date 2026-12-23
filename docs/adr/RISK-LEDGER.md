@@ -323,6 +323,14 @@ Remote MCP 生命周期由 B08 的 `modlattice-mcp/tests/remote_mcp_flow` 真实
 > `MODLATTICE_GATE_TAURI_WINDOW=1` 执行），本批**未跑**、`tauri-native-window` 仍 NOT_RECORDED；
 > 接入真实 remote、备 Linux runner 与 Node 22 三项依旧未取得证据。
 
+> **2026-12-23 追加（B12-T7b 第二项跟进，阶段 3「聚合」的触发入口）**：上面两个跟进都没覆盖同一形状的
+> 最后一块：`modlattice/scripts/steps-merge.py` 全仓无调用点，多 runner 那一份合并结果从来不会被产生
+> （`acceptance-manifest.py` 只在 `check.sh:251` 对单宿主跑一次）。本批已补 `scripts/steps-aggregate.py`
+> 与 `ci.yml` 的 `gate-aggregate` job（`6c5fb05`／`749ee40`）：`if: always()` 保证 FAILED 轮次也被合并、
+> download pattern 覆盖全部 record producer、断言同时要 `verdict=PASSED` 与 `exit_code=0`。
+> 本机真数据实跑仍是 `AGGREGATE_EXIT=2`／`verdict=BLOCKED`，**不改变任何计数**；本批只是把「等真
+> runner 就位时还得先补聚合」这一项从台账里摘掉。
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。

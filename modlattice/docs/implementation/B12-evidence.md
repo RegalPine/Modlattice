@@ -1837,6 +1837,128 @@ Tauri 生成目录的 gitignored-artifact 豁免与本批无关，保留。
   `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`verdict=BLOCKED`（EXIT=2）；未改 job 集合、未降级任何阈值。
 - 本批只把「未写」改成「写了且默认不跑」，不声称任何外部条件已满足；真窗口这一项眼下仍只能由真跑翻绿。
 
+## 追加（2026-12-23，主计划阶段 3「聚合」的另一半）：跨 runner 合并有工具，但没有触发入口
+
+### 缺口是怎么定位到的
+
+上一节把快照侧闭上了（`modlattice/scripts/steps-snapshot.py` 已接进 `ci.yml` 每个 job）。本批对表
+计划 line 55 剩下的那半句「各 runner 快照 → 合并 → 终判断言 verdict=PASSED」时发现：
+
+- `modlattice/scripts/steps-merge.py`（227 行，合并规则）**早就存在**，但 `ci.yml` 里 `steps-merge`
+  只出现在注释文本中，**没有任何调用点**，也没有消费各 job artifact 的聚合 job（基线 `c97611e` 上
+  `git grep -n steps-merge` 只得 7 处注释／文档／自测引用，无一个执行入口）。
+- 口径说清：`acceptance-manifest.py` 本身是**有**调用点的——`modlattice/scripts/check.sh:251` 会对本机
+  单轮跑一次终判；缺的是计划 line 55 那整段「各 runner 快照 → **合并** → 对合并结果终判断言」，
+  即多 runner 形状下那份终判根本没人产生。
+- 这与 MLT-ADR-031 第二轮登记的「记录器有实现但无触发入口」是同一形状：**工具在，没人跑**，
+  于是「每 key 单条、冲突必须人工裁决」这些规则只在散文里成立——谁都能手 cat 三份 steps 再自称
+  「多环境已验」，而 `parse_steps` 同键静默取末条会把 FAILED 洗掉。
+- 本项**不依赖外部资源**（写脚本＋接 workflow 都能本机完成与取证），所以属本机可闭范围，本批闭。
+
+### 实现：`modlattice/scripts/steps-aggregate.py`
+
+把「收集 → 合并 → 终判 → 回读」变成一条可执行、可失败、可复核的链，规则是判定而不是注释：
+
+| 规则 | 具体判定 |
+| --- | --- |
+| 绝对路径强制 | `--out/--acceptance/--collect/--input/--manifest/--ledger` 一律要求绝对，相对即退出 1；脚本给子进程固定 `cwd=仓库根`，相对路径会让终判读到别的文件 |
+| 同产出方取新 | 按**（目录，host）**分组只留最新 stamp，弃用者逐条点名；`--collect` 递归子目录以接住 `download-artifact` 的默认布局 |
+| 身份不明不进合并 | 命名不合 `steps-<host>-<stamp>-<commit>.tsv` 的文件**可见地排除**（点名但不阻断），绝不进合并 |
+| 证据绑定同次运行 | 跨 commit 混合默认拒绝，确要混合必须给 `--mixed-commits-ok "理由"`，理由写进输出可 grep |
+| 不吞退出码 | `steps-merge.py` 退 2 时原样退出 2 且**不落盘任何结果**；终判 BLOCKED=2／FAILED=1 原样带出 |
+| 断言两个合取支 | `--require-passed` 同时断言计划 line 55 写明的 `--field verdict`=PASSED **与** `--field exit_code`=0；「退了 0 但断言不成立」抬为 1 |
+| 空集合不是通过 | 一份快照都没收到即退出 1，不产出可被误读的 verdict |
+
+### 实现过程中被实测推翻的三处自身缺陷
+
+1. **首跑真数据即不可用**：tracked 的 `modlattice/docs/implementation/acceptance/` 里真有命名规则
+   建立之前的早期快照（如 `steps-macos-arm64-20261222T143434Z.tsv` 缺 commit 段）。一律 raise 会让
+   聚合在真数据上根本跑不起来，静默跳过又等于悄悄缩小证据集 → 改为「可见地排除」，并有断言证明
+   被排除文件的原文不得出现在合并产物里。
+2. **按全局 host 取新是错的**：这是写多 job 夹具时才暴露的缺陷——CI 里同一个 OS 会跑多个 job
+   （`check`／`linux-sandbox`／`desktop-native`／`web-taskflow-browser`），`host_id()` 由平台推导故**同名**，
+   但它们记录的是各自开关下的专项步骤。全局取新会把别的 job 刚产出的证据丢掉，终判就拿着「缺记录的
+   清单」给出错结论 → 分组加上父目录（一个 artifact＝一个产出方），并补递归收集。
+3. **用法校验顺序**：首轮守卫报红显示相对路径错误被「没有收集到任何 steps 快照」掩盖（校验发生在
+   收集之后）→ 把所有路径校验提到主流程开头，并断言下游报错不得出现。
+
+### 守卫与变异注入（真实退出码）
+
+`modlattice/scripts/tests/test_steps_aggregate.py` 16 例，主链一律走**真实子进程**退出码与落盘回读；
+只有「终判工具自己矛盾（退了 0 但 verdict 不是 PASSED／exit_code 不是 0）」那 2 例在子进程边界上桩测
+——真实的 `EXIT_BY_VERDICT` 不会自相矛盾，桩掉的是外部命令的返回而不是要验的判定。
+
+| 变异（注入 `steps-aggregate.py`） | 命中的用例 |
+| --- | --- |
+| 吞掉 merge 退出码（`if proc.returncode != 0:` → `if False:`） | `test_conflict_exits_two_and_writes_no_result`、`test_conflicting_status_across_jobs_on_same_host_still_needs_adjudication` |
+| 去掉绝对路径校验 | `test_relative_out_and_acceptance_are_refused` |
+| 去掉陈旧快照剔除 | `test_stale_snapshot_cannot_mask_the_newer_verdict` |
+| 去掉 `--require-passed` 的矛盾抬升 | `test_exit_code_contradicting_verdict_is_not_silently_passed`、`test_passed_verdict_with_nonzero_exit_code_is_also_refused` |
+| 去掉 `exit_code=0` 那个合取支 | `test_passed_verdict_with_nonzero_exit_code_is_also_refused`、`test_require_passed_keeps_blocked_code_and_states_the_assertion` |
+| 收集改回非递归（`rglob` → `glob`） | `test_collect_recurses_into_artifact_subdirectories` ＋另 2 例 |
+| 分组改回全局 host | `test_same_host_from_two_artifact_dirs_both_contribute`、`test_conflicting_status_across_jobs_on_same_host_still_needs_adjudication` |
+
+七个变异复位后复绿：`Ran 16 tests / OK`；全量 `modlattice/scripts/tests` **`Ran 235 tests / OK`**
+（基线 213 例——按 `git show c97611e` 逐文件数出的 `def test_ ` 总数；本批新增聚合守卫 16 例
+＋ workflow 守卫 6 例）。
+
+### workflow 侧接线与守卫对表
+
+`ci.yml` 新增 `gate-aggregate` job：`needs` 恰为全仓跑 `check.sh` 的四个 job、`if: always()`（上游 FAILED
+也要把记录拉来合并，否则红轮次从总验收里消失＝结构性洗红）、两次 `download-artifact`
+（pattern `gate-*` ＋ `evidence-*`，因为 `remote-ci` 的记录只在 check job 的 `evidence-<os>` 里）、
+聚合命令一律绝对路径且带 `--require-passed`，并上传合并结果与终判。
+
+`modlattice/scripts/tests/test_ci_workflow_switches.py` 10 → 16 例把两侧对表：聚合 job 存在且
+`needs == 产记录 job 集合`、每个 `upload-artifact` 名都能被某个 download pattern 接住、命令无降级
+开关且不含预置的 `--resolve`／`--mixed-commits-ok`。守卫有效性同样逐个变异实测（改 `.github/workflows/ci.yml`）：
+
+| ci.yml 变异 | 命中的用例 |
+| --- | --- |
+| `needs` 少一个 job | `test_aggregate_job_is_wired_to_every_record_producer` |
+| 删 `if: always()` | `test_aggregate_job_is_wired_to_every_record_producer` |
+| 聚合步骤加 `continue-on-error: true` | `test_aggregate_adjudicates_without_downgrade_or_relative_paths` |
+| 删 `--require-passed` | `test_aggregate_adjudicates_without_downgrade_or_relative_paths` |
+| 把某个 artifact 改名成不被 pattern 消费 | `test_aggregate_downloads_every_uploaded_record_artifact` |
+| `--out` 改相对路径 | `test_aggregate_adjudicates_without_downgrade_or_relative_paths` |
+
+另有一处守卫自身的真缺陷首轮即暴露：`covers()` 把 `fnmatch` 的参数顺序写反（`pattern` 当文件名、
+`name` 当模式），于是 `gate-*` 对 `gate-desktop-*` 被判成不匹配、守卫假红；已按
+`fnmatch(name, pattern)` 修正并留注释。
+
+### 真数据实跑（本机 tracked 目录）
+
+```
+python3 scripts/steps-aggregate.py --collect "$PWD/docs/implementation/acceptance" --require-passed
+· 排除 steps-macos-arm64-20261222T143434Z.tsv：命名不合 steps-<host>-<stamp>-<commit>.tsv，身份不明的记录不进合并
+· 排除 steps-macos-arm64-20261222T151951Z-C5.tsv：命名不合 …（共点名排除 2 份）
+· 弃用 steps-macos-arm64-20261222T182836Z-df4d32d.tsv：acceptance/macos-arm64 有更新一轮 …（同 host 共点名弃用 11 份陈旧快照）
+· commit=cb53075 hosts=macos-arm64
+· merged=…/target/gate/steps-merged.tsv（keys=18）
+· acceptance=…/target/gate/acceptance.json verdict=BLOCKED exit_code=2
+· --require-passed 断言 verdict=PASSED 且 exit_code=0，实测 verdict=BLOCKED／exit_code=2：总验收未过
+AGGREGATE_EXIT=2
+```
+
+即：聚合链真跑通了（产出可溯源的合并文件与终判 JSON），但**如实报非零**——本机仍是
+`{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／`verdict=BLOCKED`，本批不改变任何计数。
+
+### 对本批前两刀提交信息的更正
+
+`6c5fb05` 与 `749ee40` 的提交信息里写了「workflow 守卫 13 → 16 例」，**与实测不符**：
+`test_ci_workflow_switches.py` 在基线 commit `c97611e` 上数出的是 **10 例**（本批 +6 → 16）。
+13 这个数来自本轮中途的一次旧估计，没拿基线核对。两笔提交已入库且本节就是可复核的更正记录，
+故不改写历史；ADR-031 第二轮当时记的「10 例」与本节一致。
+
+### 边界（本批不翻任何一项）
+
+- 本机只有**一个宿主**，聚合入口目前是「一份快照也要走真链」；多 runner 的真实聚合与
+  `remote-ci`、`linux-sandbox`、`node22-browser-baseline`、`tauri-native-window` 四项仍属外部资源依赖，
+  本批**没有任何一份证据来自 GitHub Actions**（无 remote、未 push），YAML 解析通过只证明文件语义合法。
+- 总验收计数不变：`python3 scripts/acceptance-manifest.py` 仍 `verdict=BLOCKED`（EXIT=2）；未删必需项、
+  未降级阈值、未新增 job 键。
+- 本批改变的是「等真 runner 就位时无需再补聚合入口」，不是「多环境已验」。
+
 
 
 

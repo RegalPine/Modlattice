@@ -214,6 +214,32 @@
   harness 与记录块的执行行校验，但那会重新造成「默认门禁在开发者桌面弹窗口」与「0 executed 冒充
   窗口验过」。
 
+### 追加（同日第五轮）：聚合侧也是同型缺口——合并规则无人调，终判只能单轮算
+
+- **残余缺口**：第二轮已把「每个跑 `check.sh` 的 job 必须快照」写成硬约束，但对表主计划阶段 3 下半句时发现：
+  `modlattice/scripts/steps-merge.py` 在基线 `c97611e` 上只有 7 处注释／文档／自测引用，**零个执行入口**；
+  `ci.yml` 无消费各 job artifact 的 job。`acceptance-manifest.py` 并不是无人跑（`check.sh:251` 每轮会
+  对单宿主 steps 终判一次），而是**多 runner 那一份合并结果从来不会被产生**——所以本 ADR 追求的
+  「总验收可达」在跨环境维度上仍不可判定。
+- **修法**：新增 `modlattice/scripts/steps-aggregate.py`（收集 → 合并 → 终判 → 回读，退出码全透传；
+  绝对路径强制、同产出目录同 host 取新、跨 commit 需书面理由、`--require-passed` 同时断言
+  `verdict=PASSED` 与 `exit_code=0`）与 `ci.yml` 的 `gate-aggregate` job（`needs` 四个产记录 job、
+  `if: always()`、pattern `gate-*` ＋ `evidence-*` 覆盖全部 record producer、无 `continue-on-error`、
+  不预置 `--resolve`／`--mixed-commits-ok`）。
+- **实现中被实测推翻的两处**：① 首版按**全局 host** 取新——CI 同一 OS 跑多个 job 且 `host_id()`
+  由平台推导同名，会把别的 job 刚产的记录当陈旧丢弃（错的是一个与目标相反的方向：不是放宽而是误删
+  证据），已改为「目录＋host」分组＋递归收集并补两条多 job 夹具用例；② 首版对命名不合的早期快照
+  一律 raise，会使工具在真数据上直接不可用（tracked 目录里确实有规则建立前的文件），已改为
+  「可见地排除」。
+- **守卫与变异**：`test_steps_aggregate.py` 16 例（走真实子进程退出码）＋ `test_ci_workflow_switches.py`
+  10 → 16 例；13 个变异（7 个改聚合脚本、6 个改 `ci.yml`）逐个命中对应用例，详见
+  `modlattice/docs/implementation/B12-evidence.md` 「阶段 3 聚合的另一半」节。
+- **实测**：真数据实跑 `AGGREGATE_EXIT=2`（18 keys、`verdict=BLOCKED`、`exit_code=2`，如实非零而非洗绿）；
+  `Ran 235 tests / OK`（基线 213）。
+- **边界与可逆性**：本批同样**没拿到任何 GitHub Actions 证据**（无 remote、未 push）；接线只保证
+  「真 runner 就位时无需再改门禁」。删除 `gate-aggregate` job 与 `steps-aggregate.py` 即可回退，
+  但会重新回到「谁都能手 cat 三份 steps 自称多环境已验」的状态。
+
 ## Validation Evidence
 
 本 ADR 为门禁治理决策记录，PROPOSED 待实施证据齐备后由决策负责人推进；建档时机器校验如下：
