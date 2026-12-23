@@ -10,7 +10,7 @@
 
 > **横幅措词订正（2026-12-23，就地加注，不回写判定）**：本横幅与标题在 HEAD `d905637`（2026-12-21，B12-0 当日）
 > 原写「B12 证据（当前仅覆盖 B12-0 治理对齐）」与「B12 整批**未开始**……B12 主体……**均无证据**」。该措词已被后续
-> 批次证伪：上述 `model-p3/C*` 与门禁变更单的取证节都在本文件里（12 个提交号逐个以 `git cat-file -e` 核实存在），
+> 批次证伪：上述 `model-p3/C*` 与门禁变更单的取证节都在本文件里（15 个提交号逐个以 `git cat-file -e` 核实存在），
 > 且 `docs/plans/Modlattice 分阶段实现计划.md:18` 早已写为「未达 VERIFIED，但已不再是『未开始』」——两处口径本就不一致。
 > 此订正只拆**已不成立的旧说法**，**不构成任何翻绿**：`verdict=BLOCKED`、6 项 BLOCKED、撤横幅的前置（主计划阶段 4 合取支）
 > 一字未改。现场与可复核命令见本文件末节「横幅措词订正的现场」。
@@ -1999,9 +1999,9 @@ AGGREGATE_EXIT=2
 
 | 项 | 结果 |
 | --- | --- |
-| 引用面反查 | `git grep -n "整批未开始\|整批\*\*未开始"` → 恰 3 处：本文件 `:3`（横幅本体）＋ `MDP3-evidence.md:48`／`:53`（引它作 §3(b2) 证据与漂移登记）；两处已同步就地加注 |
+| 引用面反查 | **订正前**（HEAD `ed10039`）`git grep -c "整批未开始\|整批\*\*未开始"` → 共 **3 处**：本文件 1（横幅本体，`:3`）＋ `MDP3-evidence.md` 2（`:48` 引作 §3(b2) 证据、`:53` 漂移登记）；命令：`git grep -c <串> ed10039 -- modlattice/docs/implementation/`。**订正后**同一串只以历史引文形式存在（本文件 4 处、`MDP3-evidence.md` 3 处，均为加注或引号内原文），不再是状态声明 |
 | 标题文本引用 | `git grep -n "当前仅覆盖 B12-0"` → 仅本文件 `:1` 一处，改名无外部依赖 |
-| 提交存在性 | `git cat-file -e <sha>^{commit}` 对 `2a441e5`（C1）／`abacd60`、`0a1ff38`（C2）／`28ea7f5`（C5）／`daa386d`（C6）／`f7e98b4`（C7）／`5faa8e2`、`c41fee0`、`743bdae`、`aba1b83`、`e93d1dd`（C8）／`fad4e86`（C9）**逐个 OK，零 MISSING** |
+| 提交存在性 | `git cat-file -e <sha>^{commit}` 对 C1 `2a441e5`／C2 `abacd60`・`0a1ff38`／C4 `c5d4be6`・`dcfdda4`・`8a6cda0`／C5 `28ea7f5`／C6 `daa386d`／C7 `f7e98b4`／C8 `5faa8e2`・`c41fee0`・`743bdae`・`aba1b83`・`e93d1dd`／C9 `fad4e86` 共 **15 枚逐个 OK，零 MISSING** |
 | 只读复算 | `python3 scripts/acceptance-manifest.py` → `总验收判定：BLOCKED`、`合计：{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、**`ACC_EXIT=2`**（6 项 BLOCKED：`fv-bench`、`p0-environment`、`linux-sandbox`、`tauri-native-window`、`node22-browser-baseline`、`remote-ci`） |
 | 清单↔记录器双向对表 | `acceptance-manifest.json` 22 个必需 step：`check.sh` 写入集 ⊇ step 集（无孤儿记录）、最新快照 key 集 ⊆ step 集（无进不了总验收的记录）、只有 4 个 step 本轮无记录且正是上述外部四项 |
 | 守卫 | `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` → `Ran 235 tests / OK`、`FIXTURES_EXIT=0`（工作树未被本批之外的动作改动） |
@@ -2011,6 +2011,12 @@ AGGREGATE_EXIT=2
 - 本批**没有**改动 `acceptance-manifest.py`／`check.sh`／`ci.yml`／任何脚本与代码，**没有**新增或删除必需项、**没有**降级阈值。
 - 撤除「未达 VERIFIED」声明仍按主计划阶段 4 的前置执行（`acceptance.verdict=PASSED` ∧ 九项对表未闭合列全空 ∧ 4 external job 真 runner PASSED），本批不预判。
 - `MDP3-evidence.md` 的 G3 谓词求值不受影响：其 §3(b2) 的 FALSE 由 `verdict=BLOCKED` 独立支撑，横幅措词只是当时的旁证。
+
+### 对本节首刀提交信息的更正（不改写历史）
+
+首刀 `e7e2825` 的提交信息写「12 个提交号逐个以 `git cat-file -e` 核实存在」——**数字不完整**：当时只列了
+C1/C2/C5/C6/C7/C8/C9 十二枚，漏了 C4 的 `c5d4be6`・`dcfdda4`・`8a6cda0`（本刀补验，同样逐个 OK）。实为 **15 枚**。
+该提交已入库且未 push，按既有纪律**不回写其提交信息**，现场留在本小节；订正后的横幅与本节均以 15 为准。
 
 
 
