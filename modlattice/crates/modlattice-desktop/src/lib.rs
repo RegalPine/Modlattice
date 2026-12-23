@@ -32,6 +32,8 @@ pub mod page_type;
 pub mod commands;
 #[cfg(feature = "desktop")]
 pub mod host;
+#[cfg(feature = "desktop")]
+pub mod smoke;
 
 /// 启动 Tauri 应用：托管嵌入式宿主、注册受限原生命令并运行主窗口。
 ///
@@ -39,11 +41,15 @@ pub mod host;
 ///
 /// 应用退出（[`tauri::RunEvent::Exit`]）时回收本地宿主：停止受理、关闭 listener
 /// 并中止派发循环（B11 实施 2「退出时关闭 listener、停止受理和回收任务」）。
+///
+/// 带 [`smoke::FLAG`] 启动时额外起一条观测线程跑真窗口 smoke 链（MLT-ADR-031）：
+/// 事件循环仍须在主线程跑，故不能把这套装配搬进 `#[test]`。
 #[cfg(feature = "desktop")]
 pub fn run() {
     use tauri::Manager as _;
 
-    let app = tauri::Builder::default()
+    let observing = smoke::requested();
+    let mut builder = tauri::Builder::default()
         .manage(std::sync::Arc::new(host::DesktopHost::new()))
         .invoke_handler(tauri::generate_handler![
             commands::start_local_host,
@@ -55,7 +61,15 @@ pub fn run() {
             commands::store_token,
             commands::get_token,
             commands::delete_token
-        ])
+        ]);
+    if observing {
+        builder = builder.setup(|app| {
+            smoke::observe(app.handle().clone());
+            Ok(())
+        });
+    }
+
+    let app = builder
         .build(tauri::generate_context!())
         .expect("构建 Modlattice Desktop 失败");
 
