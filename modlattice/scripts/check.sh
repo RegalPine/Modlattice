@@ -210,11 +210,30 @@ if [[ ${MODLATTICE_GATE_REMOTE_CI:-0} == 1 ]]; then
 fi
 if [[ ${MODLATTICE_GATE_TAURI_WINDOW:-0} == 1 ]]; then
     echo "-- 原生窗口记录专项（MODLATTICE_GATE_TAURI_WINDOW=1，MLT-ADR-031）--"
-    tauri_smoke=crates/modlattice-desktop/tests/native_window_smoke.rs
+    # 用例路径留一个覆盖入参：记录器行为用例要跑「缺 harness ⇒ BLOCKED」分支，又不能去改仓库里的
+    # 真文件。默认值仍是唯一合法落点（与 `environment-check.py` 的 WINDOW_HARNESS 同一路径）。
+    tauri_smoke="${MODLATTICE_TAURI_SMOKE_PATH:-crates/modlattice-desktop/tests/native_window_smoke.rs}"
+    # 真窗口用例带 `#[ignore]`（默认门禁不许弹用户桌面窗口），所以必须显式 `-- --ignored`。
+    # 漏掉它时 cargo 以「0 passed; 1 ignored」退出 0——一条都没跑不等于窗口验过，故除了退出码
+    # 还核到真实执行行（`test_gate_recorders.py::TauriWindowRecorderTests` 拿桩 cargo 钉住这条）。
+    tauri_window_smoke() {
+        mkdir -p target/gate
+        local log=target/gate/tauri-window-smoke.log
+        cargo test -p modlattice-desktop --features desktop --test native_window_smoke -- --ignored 2>&1 | tee "${log}"
+        local code=${PIPESTATUS[0]}
+        if [[ ${code} -ne 0 ]]; then
+            return "${code}"
+        fi
+        if grep -qE '^test [A-Za-z0-9_:]+ \.\.\. ok$' "${log}"; then
+            return 0
+        fi
+        echo "tauri-native-window：退出码 0 却没有任何用例真实执行（0 executed ≠ 真窗口验过）" >&2
+        return 3
+    }
     if [[ -f "${tauri_smoke}" ]] && [[ -n "$(command -v cargo-tauri || true)" ]] \
         && { [[ "$(uname -s)" == Darwin ]] || [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; }; then
         run_step tauri-native-window 'desktop 原生窗口 smoke 用例真实执行（创建／连接／操作／退出）' \
-            cargo test -p modlattice-desktop --features desktop --test native_window_smoke
+            tauri_window_smoke
     else
         record tauri-native-window BLOCKED '缺真窗口 smoke 用例（native_window_smoke.rs）／tauri CLI／图形会话：不以 feature 编译冒充真实窗口'
     fi

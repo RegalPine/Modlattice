@@ -19,8 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 CARGO_TIMEOUT = 900
 # 真窗口 smoke 的唯一合法命令，与 `check.sh` 的 `MODLATTICE_GATE_TAURI_WINDOW` 记录器逐字对齐
 # （`test_environment_check.py` 拦住两处的漂移）：预检与门禁必须跑同一条用例，不得各有标准。
+# `-- --ignored` 不是可选项：harness 带 `#[ignore]`（默认门禁不许弹用户窗口），少了它
+# cargo 会以「0 passed; 1 ignored」退 0，把「一条没跑」报成「窗口验过」。
 WINDOW_SMOKE = ["cargo", "test", "-p", "modlattice-desktop", "--features", "desktop",
-                "--test", "native_window_smoke"]
+                "--test", "native_window_smoke", "--", "--ignored"]
 WINDOW_HARNESS = ROOT / "crates" / "modlattice-desktop" / "tests" / "native_window_smoke.rs"
 
 

@@ -170,6 +170,25 @@ class TauriWindowProbeTests(unittest.TestCase):
         script = (Path(__file__).parents[1] / "check.sh").read_text(encoding="utf-8")
         self.assertIn(" ".join(MODULE.WINDOW_SMOKE), script)
 
+    def test_ignored_harness_and_explicit_ignore_flag_go_together(self):
+        """`#[ignore]` 与 `-- --ignored` 必须同时存在，否则两种假绿各占一头。
+
+        去掉 `--ignored`：cargo 以「0 passed; 1 ignored」退 0，探针会报「窗口验过」而一条未跑；
+        去掉 `#[ignore]`：默认 `cargo test --workspace` 与 `desktop-feature` 步就会在开发者
+        桌面弹窗口。两个前提彼此制衡，以文件与命令两头各自钉住。
+        """
+        # 本类的 setUp 把 WINDOW_HARNESS 桩到了临时目录，故这里直接算仓库里的真路径。
+        harness = Path(__file__).resolve().parents[2] / "crates/modlattice-desktop/tests/native_window_smoke.rs"
+        self.assertIn("--ignored", MODULE.WINDOW_SMOKE)
+        self.assertTrue(harness.is_file(), "harness 已属本批交付，不得从树上消失")
+        # 这里必须锚「行首属性紧贴真窗口用例自身」，而不是子串：本文件的注释里也写
+        # `#[ignore]`，子串断言会被散文满足而丢掉真正的跳屏防御（已拿变异注入实测）。
+        self.assertRegex(
+            harness.read_text(encoding="utf-8"),
+            r"(?ms)^#\[ignore[^\n]*\n(?:#[^\n]*\n)*fn native_window_is_created_operated_and_closed_for_real\b",
+            "真窗口用例必须带自身的行首 `#[ignore]` 属性，否则默认门禁会弹用户桌面窗口",
+        )
+
     def test_overall_status_can_turn_passed_once_every_probe_is_green(self):
         """把旧缺陷钉死：写死 NOT_EXECUTED 时 total 永不可能 PASSED，补齐后必须能。"""
         self.harness_ready()

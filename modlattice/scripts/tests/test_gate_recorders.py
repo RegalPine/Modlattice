@@ -200,34 +200,126 @@ class RemoteCiRecorderTests(unittest.TestCase):
 
 
 class TauriWindowRecorderTests(unittest.TestCase):
+    """真窗口记录器只认「用例真的执行了」；行为用例本身绝不弹用户桌面窗口。
+
+    旧写法按宿主状态分支（harness 存在 + 有 cargo-tauri + 有图形会话 ⇒ 真跑 smoke），
+    那意味着 harness 一旦落库，默认门禁的 `fixtures-scripts` 步就会在开发者桌面弹出真
+    窗口（`desktop-feature` 步亦复如此）。现桩 `cargo`／`cargo-tauri`：四个分支由 PATH 与
+    覆盖入参决定，与宿主有无 WindowServer 无关，因而可在任意宿主上确定性跑。
+
+    钉住的假绿通道：`#[ignore]` 用漏了 `-- --ignored` 时 cargo 以「0 passed; 1 ignored」退 0
+    ——退出码全绿而一条未跑，必须 FAILED。
+    """
+
+    # 注意：`MODLATTICE_ROOT` 是 `scripts/` 本身（由 `check.sh` 取父级得来），crate 路径要从
+    # 它的父目录算。上一版本写的是 `MODLATTICE_ROOT / "crates/…"`，该路径从来不存在 → 旧用例
+    # 的 `host_ready` 永远为假，「harness 已落库 ⇒ 必须真跑」那条分支从未被守卫覆盖过。
+    HARNESS = MODLATTICE_ROOT.parent / "crates/modlattice-desktop/tests/native_window_smoke.rs"
+    GREEN = (
+        "running 1 test\n"
+        "test native_window_is_created_operated_and_closed_for_real ... ok\n"
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out\n"
+    )
+    IGNORED_ONLY = (
+        "running 0 tests\n"
+        "test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 3 filtered out\n"
+    )
+    # 属性必须紧贴真窗口用例的 `fn`（中间允许别的属性），且必须出现在行首。
+    # 只看是否含 `#[ignore` 子串是不够的：本文件的文档注释里就写着这个词，去掉真属性
+    # 后守卫仍全绿（变异注入实测过），那样默认门禁会在开发者桌面弹出真窗口。
+    IGNORED_ATTR = re.compile(
+        r"(?ms)^#\[ignore[^\n]*\n(?:#[^\n]*\n)*fn native_window_is_created_operated_and_closed_for_real\b"
+    )
+
     def setUp(self):
         self.block = recorder_section("MODLATTICE_GATE_TAURI_WINDOW")
 
+    def run_smoke(self, tmp: Path, cargo_out: str, cargo_exit: str, harness: Path,
+                  switch: str | None = "1") -> tuple[int, list[list[str]], Path]:
+        """在临时目录里跑该记录器块，桩 cargo 并记录它被怎样调用。"""
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        calls = tmp / "cargo.calls"
+        out_file = tmp / "cargo.out"
+        out_file.write_text(cargo_out, encoding="utf-8")
+        stub = bin_dir / "cargo"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'printf "%s\\n" "$*" >> "$CALLS"\n'
+            'cat "$FAKE_CARGO_OUT"\n'
+            'exit "${FAKE_CARGO_EXIT:-0}"\n',
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        # `command -v cargo-tauri` 只影响前提判定；桩一个退 0 的，不让真 CLI 参与。
+        tauri_stub = bin_dir / "cargo-tauri"
+        tauri_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        tauri_stub.chmod(0o755)
+        code, rows = run_block(
+            self.block,
+            {
+                "MODLATTICE_GATE_TAURI_WINDOW": switch,
+                "MODLATTICE_TAURI_SMOKE_PATH": str(harness),
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "CALLS": str(calls),
+                "FAKE_CARGO_OUT": str(out_file),
+                "FAKE_CARGO_EXIT": cargo_exit,
+                # 非 Darwin 宿主靠 DISPLAY 满足图形前提，使本类不依赖宿主桌面会话。
+                "DISPLAY": ":0",
+                "WAYLAND_DISPLAY": "wayland-0",
+            },
+            cwd=tmp,
+        )
+        return code, rows, calls
+
     def test_switch_off_writes_no_record_at_all(self):
-        code, rows = run_block(self.block, {"MODLATTICE_GATE_TAURI_WINDOW": None})
+        with tempfile.TemporaryDirectory() as tmp:
+            code, rows, calls = self.run_smoke(Path(tmp), self.GREEN, "0", self.HARNESS, switch=None)
         self.assertEqual(code, 0)
         self.assertEqual(rows, [], "未开原生窗口开关时不得写任何 tauri 记录")
+        self.assertFalse(calls.exists(), "开关不开时连 cargo 都不许调")
 
-    def test_missing_preconditions_block_not_borrow_feature_compile(self):
-        # feature 编译通过 ≠ 真窗口跑过：前提缺失（无 smoke 用例／无 tauri CLI／无图形会话）
-        # 时只许 BLOCKED。前提齐备的宿主上本例改为断言「真实执行过」（PASSED 或 FAILED）。
-        code, rows = run_block(
-            self.block, {"MODLATTICE_GATE_TAURI_WINDOW": "1", "DISPLAY": "", "WAYLAND_DISPLAY": ""}
-        )
+    def test_missing_harness_blocks_and_never_runs_the_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            absent = Path(tmp) / "absent_window_smoke.rs"
+            code, rows, calls = self.run_smoke(Path(tmp), self.GREEN, "0", absent)
         self.assertEqual(code, 0, "该块本身不得把门禁点红，判定由记录状态承载")
         self.assertEqual([row[0] for row in rows], ["tauri-native-window"])
-        status, detail = rows[0][1], rows[0][2]
-        smoke_exists = (
-            MODLATTICE_ROOT / "crates/modlattice-desktop/tests/native_window_smoke.rs"
-        ).is_file()
-        host_ready = smoke_exists and shutil.which("cargo-tauri") is not None and (
-            sys.platform == "darwin" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        self.assertEqual(rows[0][1], "BLOCKED", "缺真窗口前提却记 PASSED 即冒充验收")
+        self.assertIn("冒充", rows[0][2])
+        self.assertFalse(calls.exists(), "前提缺失时不得跑 smoke（否则会在未知宿主上弹窗口）")
+
+    def test_harness_present_on_disk_is_a_tracked_reality(self):
+        # 本节其余用例桩 cargo，但「harness 已落库」是本批的真实交付：在这里坐实，
+        # 否则记录器分支长期只跑桩、真文件丢了也不会有人知道。
+        self.assertTrue(self.HARNESS.is_file(), "native_window_smoke.rs 必须已入库")
+        text = self.HARNESS.read_text(encoding="utf-8")
+        self.assertTrue(
+            self.IGNORED_ATTR.search(text),
+            "真窗口用例必须带紧贴自身 `fn` 的行首 `#[ignore]` 属性，不得被 cargo test --workspace 弹出",
         )
-        if host_ready:  # pragma: no cover - 仅真窗口宿主会走到
-            self.assertIn(status, {"PASSED", "FAILED"}, "真环境必须真实执行而非记 BLOCKED")
-        else:
-            self.assertEqual(status, "BLOCKED", "缺真窗口前提却记 PASSED 即冒充验收")
-            self.assertIn("冒充", detail)
+        self.assertIn('"--native-window-smoke"', text, "用例必须跑真二进制的 smoke 旗标，而不是自建窗口")
+
+    def test_zero_executed_green_is_not_taken_as_passed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, rows, calls = self.run_smoke(Path(tmp), self.IGNORED_ONLY, "0", self.HARNESS)
+            # 临时目录一出 with 就被删，调用记录必须在里面读出来。
+            invoked = calls.read_text(encoding="utf-8") if calls.exists() else ""
+        self.assertEqual([row[0] for row in rows], ["tauri-native-window"])
+        self.assertEqual(rows[0][1], "FAILED", "漏了 --ignored 时 cargo 退 0 但一条未跑，不得记 PASSED")
+        self.assertIn("--ignored", invoked, "记录器必须显式执行 ignored 用例")
+
+    def test_real_execution_is_the_only_passed_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, rows, _ = self.run_smoke(Path(tmp), self.GREEN, "0", self.HARNESS)
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[0][:2], ["tauri-native-window", "PASSED"])
+
+    def test_smoke_failure_is_recorded_failed_not_downgraded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, rows, _ = self.run_smoke(Path(tmp), self.GREEN, "101", self.HARNESS)
+        self.assertEqual(code, 0, "记录 FAILED 交由末尾总验收收敛，本块不自家点断")
+        self.assertEqual(rows[0][1], "FAILED", "真跑了但红了，不得改成 BLOCKED／未执行放过")
 
 
 #: 预检桩：只伪 `environment-check.py` 的输出与退出码，其余 python3 调用（门禁自己那条
