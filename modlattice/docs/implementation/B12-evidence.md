@@ -1959,6 +1959,17 @@ AGGREGATE_EXIT=2
   未降级阈值、未新增 job 键。
 - 本批改变的是「等真 runner 就位时无需再补聚合入口」，不是「多环境已验」。
 
+### 定稿轮（在文档与代码全部入库后的干净门禁＋快照＋聚合复跑）
+
+| 项 | 真实结果 |
+| --- | --- |
+| 定稿门禁 | `MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → **`CHECK_SH_EXIT=0`** |
+| steps | 18 行 = **16 PASSED ＋ 2 BLOCKED**（`p0-environment`、`fv-bench`），无 FAILED |
+| 快照 | `docs/implementation/acceptance/steps-macos-arm64-20261223T023331Z-8e7c043.tsv`（由 `steps-snapshot.py` 自产，身份 `EXEC-8e7c043-60580-022806`，计数 `{'PASSED': 16, 'BLOCKED': 2}`） |
+| 独立复算 | `python3 scripts/acceptance-manifest.py` → `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`ACC_EXIT=2`（与基线逐项一致） |
+| 聚合链 dogfood | 对上述新一轮快照重跑 `steps-aggregate.py --require-passed`（聚合器按文件名与时间戳选择，不依赖 git tracked）→ 选中 `commit=8e7c043`、keys=18、`verdict=BLOCKED`、**`AGGREGATE_EXIT=2`**（12 份陈旧快照逐条点名弃用，新轮不被历史掩盖） |
+| 守卫全量 | `Ran 235 tests / OK`；`evidence-paths-check.py` → `EVP_EXIT=0`（本批未新增豁免） |
+
 
 
 

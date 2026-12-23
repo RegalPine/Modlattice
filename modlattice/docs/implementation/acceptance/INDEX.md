@@ -32,3 +32,4 @@
 | steps-macos-arm64-20261223T011123Z-5d30d7e.tsv | macos-arm64 | `5d30d7e` | `EXEC-5d30d7e-38602-010635` | BLOCKED=2, PASSED=16 | — |
 | steps-macos-arm64-20261223T012431Z-f11d613.tsv | macos-arm64 | `f11d613` | `EXEC-f11d613-59069-012048` | BLOCKED=2, PASSED=16 | — |
 | steps-macos-arm64-20261223T015733Z-cb53075.tsv | macos-arm64 | `cb53075` | `EXEC-cb53075-11904-015538` | BLOCKED=2, PASSED=16 | 定稿轮：harness 落地后本机干净门禁（开 P0_ENV/TASKFLOW_REAL_RUN，未开 TAURI_WINDOW，故 tauri-native-window 无记录） |
+| steps-macos-arm64-20261223T023331Z-8e7c043.tsv | macos-arm64 | `8e7c043` | `EXEC-8e7c043-60580-022806` | BLOCKED=2, PASSED=16 | — |
