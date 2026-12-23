@@ -314,6 +314,15 @@ Remote MCP 生命周期由 B08 的 `modlattice-mcp/tests/remote_mcp_flow` 真实
 > 无 remote/CI、无图形会话、非 Linux、Node 24 仍使这四项真实判 BLOCKED，`acceptance-manifest` 本机仍 BLOCKED；
 > 建 tauri native_window smoke harness、接入真实 remote、备 Linux runner 与 Node 22 仍是未取得证据的实施项。
 
+> **2026-12-23 追加（B12-T7b 跟进，逐句实测后只改一项措词）**：上面末句的四个实施项里，
+> 「建 tauri native_window smoke harness」**已完成**：`crates/modlattice-desktop/tests/native_window_smoke.rs`
+> 与其 `src/smoke.rs` 装配已入库（`f85c264`），记录器只认「用例真执行」且对 0 executed 判红（`066ee7e`）。
+> 同时纠正一项早期措词：本机实测 `cargo tauri --version` 退 **0**（`tauri-cli 2.12.3`）、预检输出
+> `tauri_cli_detected PASSED` → 真窗口卡住的原因从来不是 CLI，而是 harness 未写，现已写。**仍成立的阻塞**只剩
+> 「真跑需用户图形会话许可」：默认门禁不弹窗口（真窗口用例带 `#[ignore]`，仅经显式 `-- --ignored` ＋
+> `MODLATTICE_GATE_TAURI_WINDOW=1` 执行），本批**未跑**、`tauri-native-window` 仍 NOT_RECORDED；
+> 接入真实 remote、备 Linux runner 与 Node 22 三项依旧未取得证据。
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。

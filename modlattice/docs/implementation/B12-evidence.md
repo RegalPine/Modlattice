@@ -1188,6 +1188,10 @@ ACC_EXIT=2
   两面」节），「永不为 PASSED」的探针那半边已消除，今天仍 BLOCKED 的原因是真缺 harness／图形会话；
   ② 非零拖成 FAILED 的机制已真跑验证：子探针跑的是 `cargo tauri --version`，实测缺子命令时退出码 **101**（非 0），
   而 `environment-check.py:27` 的「工具不可用→BLOCKED」只在 `cargo` 本体缺失时命中，故原句成立。
+  **再据实跟进（2026-12-23，见下面「真窗口 harness 已落地」节）**：上面两句已到现树需各纠一处——
+  harness 已不再缺（`crates/modlattice-desktop/tests/native_window_smoke.rs` 已入库），真窗口今天只卡在
+  「未跑」而非「未写」；而 101／FAILED 只描述缺 CLI 的宿主，本机实测 `cargo tauri --version` 退 **0**
+  （`tauri-cli 2.12.3`）、预检输出 `tauri_cli_detected PASSED`，即 CLI 前提已满足。
   **据实修正（2026-12-23）**：本节原写「6 项 BLOCKED 均无本机可达途径」不准确——`fv-bench` 有本机开关
   且确实能真跑，只是量测不可复现（见下面「`fv-bench` 本机开关实测」节），应归「本机可跑但证据不稳定」
   而非「无途径」。`acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2）。
@@ -1610,6 +1614,11 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
 命中 `environment-check.py:31` 的「非 0 即 FAILED」；`:27` 的 FileNotFoundError→BLOCKED 只在 `cargo` 本体
 缺失时命中。所以原句（缺 CLI 会把 p0 拖成 FAILED 并压红核心门禁）成立，已按实测数字回改两处文本。
 
+**同一行的结论在现树上已不适用（就地加注）**：上述机制仍适用于缺 CLI 的宿主，但**不适用于本机**：
+本轮实测 `command -v cargo-tauri` 有值、`cargo tauri --version` 退 **0**（`tauri-cli 2.12.3`），预检现场
+输出 `tauri_cli_detected PASSED` → 真窗口的本机瓶颈从来不是 CLI，而是 harness 一行未写（已补，
+见下面「真窗口 harness 已落地」节）。不得再拿「缺 CLI → 101」当本机 `tauri-native-window` 的阻塞理由。
+
 ### 真跑证据（定稿轮，只认退出码与落盘记录）
 
 1. **定稿门禁**：`MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
@@ -1734,6 +1743,85 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
   未手改 steps；未创建 `native_window_smoke.rs`、未弹用户桌窗口（需许可）、未 push（仓库仍无 remote）。
 - 历史证据文档（B02／B03／B10／F7／FVP2／FVP5／MDP0 等）里的非 tracked 路径**不删不改**，只按上述
   7 类逐条给出可审解释；若后续这些路径重新可解析，核查器会因「失效豁免」退出 2 而逼着把条目删掉。
+
+## 追加（2026-12-23，主计划阶段 1 line 53 收尾）：真窗口 smoke harness 落地——「阻塞」与「未实现」的边界由此改写
+
+> 起因是一个直接提问：「除了阻塞的还有没实现的吗」。逐条实测对表后结论：`tauri-native-window`
+> 不属「环境不给跑」，而属「**harness 一行未写**」——这是阶段 1 line 53 列出的最后一个本机可闭实现项。
+
+### 实测对表：哪些是「未实现」而不是「被外部阻塞」
+
+| 项 | 实树证据（本轮当场跑） | 分类 |
+| --- | --- | --- |
+| C3 发布写侧端点 | `grep -rn 'publication' crates/modlattice-rest/src/` **零命中**；而端口层已在：`modlattice-prototype/src/services/mod.rs:134`、`modlattice-storage-sqlite/src/prototype_store.rs:301`（含 `publish_version_advances_row_and_rejects_replay`／`publish_version_refuses_unvalidated_authority`） | 实现未写 ＋ 治理裁决未给（tenant/actor 与审计语义），**双缺** |
+| C8 生成写侧 | `crates/modlattice-rest/src/controllers/generations.rs:104-117` 的 `plan_generation`／`run_generation` 仍恒 `Err(RestError::unavailable())`（503）；读侧 `get_generation`／`get_generation_diff` 已真接 | 实现未写（不是环境阻塞） |
+| C10 Server 隔离 Worker | `crates/modlattice-server/src/execution_worker.rs` 仅 90 行，`pub struct WorkerManager { _config: WorkerConfig }` 只有 `new()`，注释自陈「Worker 管理器（骨架）」 | 实现未写（MLT-ADR-015 DEFERRED ＋ 需 Linux） |
+| tauri 真窗口 harness | `ls crates/modlattice-desktop/tests/` → **No such file or directory** | 实现未写 → **本批已闭** |
+| 全仓隐藏骨架 | `grep -rn 'todo!()\|unimplemented!()' --include='*.rs' crates/ examples/` 命中**全部**在 `#[cfg(test)]` 的 trait 对象安全探针（`workspace_repository.rs:135`、`journal_repository.rs:95`、`generation_repository.rs`） | 生产代码无骨架 |
+
+### 变更
+
+- **新增** `crates/modlattice-desktop/src/smoke.rs`：`--native-window-smoke` 旗标下起后台观测线程跑
+  五步真链（created／sized／visible／title／closed），逐行输出 `SMOKE step=… ok=… detail=…` 与
+  `SMOKE result=PASSED|FAILED`，并按结果 `app.exit(code)`；总期限 120s、轮询 100ms，超时一律判红不猜。
+- **新增** `crates/modlattice-desktop/tests/native_window_smoke.rs`：纯函数 `parse`／`verdict` 守住
+  「日志必须证明真窗口」（缺步、ok=false、detail 空、sized 非真实非零、title 未读回、result≠PASSED
+  全部记问题）；3 例非 ignore 守卫进默认门禁，1 例真窗口用例带 `#[ignore]`。
+- **改** `src/lib.rs`：`run()` 仅在旗标在场时追加 `setup` 观测，默认路径同构不变。不能把装配搬进
+  `#[test]` 的原因是硬约束：macOS 的 NSWindow／WKWebView 事件循环必须跑在主线程，而 `cargo test`
+  跑在用例线程上——所以用例只跑真子进程并按真实退出码判定。
+- **改** `scripts/check.sh`：记录块走 `tauri_window_smoke()`，退 0 后还须 `grep` 到 `^test … ok$` 执行行
+  否则 `return 3`；PASSED 仍只能由 `run_step` 产生（脚本里不出现字面 `record … PASSED`）。
+- **改** `scripts/environment-check.py`：`WINDOW_SMOKE` 追加 `-- --ignored`，与记录器保持同一条用例。
+
+### 真跑取证（只认退出码与落盘输出，本批未弹任何窗口）
+
+| 命令 | 现场结果 |
+| --- | --- |
+| `cargo test -p modlattice-desktop --features desktop --test native_window_smoke` | **退 0**；`3 passed; 0 failed; 1 ignored`，且日志明写该例 `ignored, 会在用户桌面真的弹出一个窗口…` → 默认门禁不弹窗 |
+| `… -- --ignored --list` | `1 test, 0 benchmarks` → ignored 用例存在且只能显式拉到 |
+| `cargo check -p modlattice-desktop`（不带 feature）／`--features desktop` | 均 **退 0**（两条 feature 配置都不被本批破坏） |
+| `cargo clippy -p modlattice-desktop --features desktop --all-targets -- -D warnings` | **CLIPPY_DESKTOP_EXIT=0** |
+| `cargo fmt --all --check` | 首跑 **退 1**（新增两文件未按 rustfmt）→ `cargo fmt --all` 后复跑 **退 0** |
+| `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` | **退 0**；`Ran 213 tests / OK`（上批 208） |
+| `python3 scripts/environment-check.py` | ENV_EXIT=1、总状态 BLOCKED；`tauri_cli_detected PASSED`；`tauri_native_window NOT_EXECUTED reason="真窗口前提已齐但未开 MODLATTICE_GATE_TAURI_WINDOW…"` |
+
+### 三个变异负控（其中一个把守卫本身打回原形）
+
+| 变异 | 预期 | 实测 |
+| --- | --- | --- |
+| M1：`WINDOW_SMOKE` 去掉 `"--", "--ignored"` | 共存守卫报红 | `FAILED (failures=1)`·`test_ignored_harness_and_explicit_ignore_flag_go_together`（退 1） |
+| M2：`check.sh` 去掉 executed 行校验 | 0 executed 被记 PASSED 时被抓 | `FAILED (failures=1)`·`test_zero_executed_green_is_not_taken_as_passed`：`AssertionError: 'PASSED' != 'FAILED'`（退 1） |
+| M3：harness 去掉行首 `#[ignore]` 属性 | 跳屏防御守卫报红 | **首轮未抓到**（`Ran 23 tests / OK`）。根因：旧断言只查 `#[ignore` 子串，而该文件文档注释里就写着这个词（`//! ## 为什么 `#[ignore]``）→ 子串恒真。改为锚「行首属性紧跟该用例 `fn`」后重放 → `FAILED (failures=2)`（退 1），且脚本打印的 `M3_REAPPLIED True` 正是子串仍存在的自证 |
+
+同时修掉一处既有缺陷：`test_gate_recorders.py` 的 `MODLATTICE_ROOT = CHECK_SH.parent` 实为 `scripts/`，
+旧代码 `MODLATTICE_ROOT / "crates/…"` 永不存在 → 旧 `host_ready` 恒假，「harness 已落库 ⇒ 必须真跑」
+那条分支从未被守卫覆盖过（本轮才首次有人跑到它）。
+
+### 台账副作用：三条豁免按预告失效并删除
+
+上面「证据路径可复现核查」节预言过：路径重新可解析时核查器会退出 2 逼着删条目。本批就发生了这件事，
+并且顺序不能反——核查器以 **git tracked** 文件为准，harness 还是 untracked 时 `EVP_EXIT=0`（豁免仍算必要），
+只有先提交代码刀再跑才会退出 2。实测两跑均存档：
+
+| 时机 | `python3 scripts/evidence-paths-check.py` | 输出 |
+| --- | --- | --- |
+| harness 仍 untracked | **EVP_EXIT=0** | 914 个路径声称、豁免 48 条，全部可解析 |
+| 代码刀入库后（`f85c264`） | **EVP_EXIT=2** | 三条「失效豁免」，与预期逐字对得上 |
+| 删除三条后 | **EVP_EXIT=0** | 见下面「定稿轮」记录 |
+
+删的是 `scripts/evidence-paths-exemptions.json` 里这三条：ADR-031 的
+`crates/modlattice-desktop/tests/native_window_smoke.rs`（planned-or-normative）、B12 的
+`crates/modlattice-desktop/tests` 与 `tests/native_window_smoke.rs`。而 B11 里那条指向
+Tauri 生成目录的 gitignored-artifact 豁免与本批无关，保留。
+
+### 边界（本批不翻任何一项）
+
+- **本批没有跑 `-- --ignored`**，未弹用户桌面窗口——要跑需用户许可 + `MODLATTICE_GATE_TAURI_WINDOW=1`；
+  `tauri-native-window` 仍 NOT_RECORDED，`p0-environment` 仍 BLOCKED。
+- 总验收计数不因本批改变：`python3 scripts/acceptance-manifest.py` 仍
+  `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`verdict=BLOCKED`（EXIT=2）；未改 job 集合、未降级任何阈值。
+- 本批只把「未写」改成「写了且默认不跑」，不声称任何外部条件已满足；真窗口这一项眼下仍只能由真跑翻绿。
 
 
 

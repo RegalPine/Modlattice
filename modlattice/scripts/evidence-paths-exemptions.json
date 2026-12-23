@@ -28,13 +28,6 @@
     ]
   },
   {
-    "doc": "docs/adr/MLT-ADR-031-acceptance-external-job-closure.md",
-    "path": "crates/modlattice-desktop/tests/native_window_smoke.rs",
-    "category": "planned-or-normative",
-    "reason": "该句在说明真窗口 smoke harness 尚缺、故 tauri-native-window 只能记 BLOCKED；写的是待建落点，不是已存在的证据。",
-    "verified_by": ["modlattice/scripts/check.sh", "modlattice/scripts/environment-check.py"]
-  },
-  {
     "doc": "modlattice/docs/implementation/B02-evidence.md",
     "path": "modlattice/target/gate",
     "category": "gitignored-artifact",
@@ -145,20 +138,6 @@
     "path": "modlattice/target",
     "category": "gitignored-artifact",
     "reason": "该句明写「原始失败现场只留在 gitignored 目录，刻意不作为文档里的可核对证据路径」。"
-  },
-  {
-    "doc": "modlattice/docs/implementation/B12-evidence.md",
-    "path": "crates/modlattice-desktop/tests",
-    "category": "planned-or-normative",
-    "reason": "该句描述真窗口 smoke harness 应当放置的目录，尚未创建（需图形会话真跑许可），故是待建落点。",
-    "verified_by": ["modlattice/scripts/check.sh"]
-  },
-  {
-    "doc": "modlattice/docs/implementation/B12-evidence.md",
-    "path": "tests/native_window_smoke.rs",
-    "category": "planned-or-normative",
-    "reason": "预检与记录器引用的 harness 文件名，缺它正是 tauri-native-window 记 BLOCKED 的原因；两侧均有 tracked 判定逻辑。",
-    "verified_by": ["modlattice/scripts/environment-check.py", "modlattice/scripts/check.sh"]
   },
   {
     "doc": "modlattice/docs/implementation/F7-evidence.md",

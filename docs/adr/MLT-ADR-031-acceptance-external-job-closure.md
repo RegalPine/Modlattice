@@ -175,16 +175,53 @@
   `EXEC-1c39a18-85244-003852`）独立复算仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`ACC_EXIT=2`。即开不开
   P0 开关不改总验收计数（conditional job 无记录与记录 BLOCKED 同样落 BLOCKED），本批未压红也未伪造。
 - **边界与可逆性**：`p0-environment` 仍 BLOCKED（node22／bwrap／真窗口三项真实缺）；本批只消除「任何环境都
-  不可能翻绿」的写死，不声称任何外部条件已满足；未建 `native_window_smoke.rs`、未弹过窗口（需用户许可）；
+  不可能翻绿」的写死，不声称任何外部条件已满足；未建 `native_window_smoke.rs`（← 该句已被同日第四轮推翻：
+  harness 当时确实一行未写，现已入库，见下节）、未弹过窗口（需用户许可）；
   要回退只需把探针改回直接 append 并删守卫，但那会重新造成预检无 PASSED 路径（用例会据此报红）。
+
+### 追加（同日第四轮）：harness 已落地；上一轮「缺 tauri CLI → 101／FAILED」在现树上不再成立
+
+- **实施状态更正（本 ADR 第 4 项缺口）**：`crates/modlattice-desktop/tests/native_window_smoke.rs` 与
+  `src/smoke.rs` 装配已入库（`f85c264`）。此前它不是「写了未跑」而是**完全没写** ——
+  `crates/modlattice-desktop/tests/` 目录都不存在（`ls` 报 No such file or directory）。真窗口链五步
+  （created／sized／visible／title／closed）由 `--native-window-smoke` 旗标触发，在主线程装配 app、
+  后台线程观测并按结果给退出码；macOS 的 NSWindow 事件循环必须在主线程跑，故不能把这套装配搬进
+  `#[test]`，用例只跑真子进程并按 `SMOKE` 协议行＋退出码判定。
+- **现树推翻上一轮的一条结论（就地加注，不静默删改）**：`:168-170` 写「`cargo tauri --version` 子命令
+  缺失实测退出码 101 → FAILED」。本轮实测本机 `command -v cargo-tauri` 有值、`cargo tauri --version` 退
+  **0**（`tauri-cli 2.12.3`），预检现场输出 `tauri_cli_detected PASSED` → 那个 101 分支只在缺 CLI 的宿主
+  成立，本机 CLI 前提**已满足**，不得再据它认为真窗口仍卡在 CLI 上。`tauri_native_window` 的 `reason`
+  也随之从「缺 harness／缺 CLI」变为「真窗口前提已齐但未开 `MODLATTICE_GATE_TAURI_WINDOW`」。
+- **本批新引出的假绿通道与两处守卫缺陷（均拿变异注入实测）**：
+  ① `#[ignore]` 用例漏了 `-- --ignored` 时 cargo 以「0 passed; 1 ignored」退 0 → `check.sh` 在退出码之外
+     还须核到真实执行行，否则 `return 3`（变异 M2：去掉该校验 → 记录器把 0 executed 记成 PASSED，用例红）；
+  ② 去掉 `WINDOW_SMOKE` 的 `--ignored`（变异 M1）→ 共存守卫
+     `test_ignored_harness_and_explicit_ignore_flag_go_together` 红；
+  ③ 去掉 harness 的 `#[ignore]`（变异 M3）**首轮未被抓到**：原断言只查 `#[ignore` 子串，而该文件的文档
+     注释里就写着这个词 → 子串恒真、跳屏防御形同虚设。已改为锚「行首属性紧跟该用例 `fn`」，
+     M3 重放后 2 例判红（`failures=2`）。
+  另修一处既有缺陷：`test_gate_recorders.py` 的 `MODLATTICE_ROOT` 实为 `scripts/`，旧
+  `MODLATTICE_ROOT / "crates/…"` 永不存在 → 旧 `host_ready` 恒假，「harness 已落库 ⇒ 必须真跑」那条
+  分支从未被守卫覆盖过。
+- **实测**：`cargo test -p modlattice-desktop --features desktop --test native_window_smoke` →
+  `3 passed; 0 failed; 1 ignored`（退 0，**未弹任何窗口**）；`-- --ignored --list` → 1 test；带／不带
+  desktop feature 的 `cargo check` 均退 0；`cargo clippy --all-targets -- -D warnings` 退 0；
+  `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` → `Ran 213 tests / OK`；
+  `python3 scripts/environment-check.py` → `tauri_cli_detected PASSED`、`tauri_native_window NOT_EXECUTED`、
+  总状态仍 BLOCKED（ENV_EXIT=1）。
+- **边界与可逆性**：本批**没有**跑 `-- --ignored`，未弹用户桌面窗口；`tauri-native-window` 仍只能由
+  「用户显式许可 ＋ `MODLATTICE_GATE_TAURI_WINDOW=1`」翻绿，总验收计数不因本批改变。要回退只需删
+  harness 与记录块的执行行校验，但那会重新造成「默认门禁在开发者桌面弹窗口」与「0 executed 冒充
+  窗口验过」。
 
 ## Validation Evidence
 
 本 ADR 为门禁治理决策记录，PROPOSED 待实施证据齐备后由决策负责人推进；建档时机器校验如下：
 
 - 缺口复核入口（本机可只读复算）：`modlattice/scripts/acceptance-manifest.py`（判定 `:115-140`）、`modlattice/scripts/acceptance-manifest.json`（`:30-33` 四 external job）、`modlattice/scripts/check.sh`（tauri/remote 无记录分支、`:39-42` p0 中断）、`modlattice/scripts/environment-check.py`（`:85-87` 写死项）。
-  上述四项缺口的实施状态逐条见「实施跟进」三节：记录器已补且有真实消费入口、p0 中断已修并按三态记录、
-  写死项已改为 `tauri_window_probe` 真实判定（仅余 `native_window_smoke.rs` harness 与其图形会话真跑未落地）。
+  上述四项缺口的实施状态逐条见「实施跟进」四节：记录器已补且有真实消费入口、p0 中断已修并按三态记录、
+  写死项已改为 `tauri_window_probe` 真实判定、`native_window_smoke.rs` harness 已入库（仅余真跑：需用户
+  图形会话许可与显式开关）。
 - 机器校验：本 ADR 建档后实跑 `python3 poc/scripts/xref-check.py` 须仍退出 0（PROPOSED 不触发 ACCEPTED 证据报告硬校验）。
 - 关联登记：`docs/adr/RISK-LEDGER.md`（B12-T7b 条目）。
 
