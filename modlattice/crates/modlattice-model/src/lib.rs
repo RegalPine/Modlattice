@@ -25,6 +25,7 @@
 //! | [`mod@reference`] | §13 | [`ModelReference`] + [`ModelAssociations`]（钉定，无「最新」） |
 //! | [`lifecycle`] | §12 | [`ModelStatus`] 六态转换表 |
 //! | [`layer`] | §6 | [`ModelLayer`] 四层级（Project Instance 不入层级） |
+//! | [`language`] | MLT-MODEL-02 / IMPL-05 | [`LanguageId`] / [`MetamodelRegistry`] / 语言 Adapter 契约（MDP3-04、MDP4-*） |
 //! | [`error`] | §14 | [`ModelFailure`]：错误配对复用 kernel 词表，不新增码 |
 //!
 //! ## 三条贯穿全 crate 的纪律
@@ -56,6 +57,7 @@ pub mod element;
 pub mod entity;
 pub mod error;
 pub mod identity;
+pub mod language;
 pub mod layer;
 pub mod lifecycle;
 pub mod model_type;
@@ -69,14 +71,26 @@ pub const CRATE_NAME: &str = "modlattice-model";
 
 // 公共 API 显式收口（MLT-IMPL-02 §15）：模块内部项不默认成为 API。
 pub use baseline::{BaselineMember, ModelBaseline};
-pub use content::{ContentDigest, ModelContent, SchemaReference, SchemaVersion};
+pub use content::{
+    ContentDigest, MediaType, ModelContent, NativeContentReference, SchemaReference, SchemaVersion,
+};
 pub use element::ELEMENT_NAMESPACE;
 pub use element::{
-    ElementId, ElementKind, ModelDocument, ModelElement, ModelRelationship, RelationshipKind,
+    ElementId, ElementKind, IdentityMapping, IdentityOrigin, ModelDocument, ModelElement,
+    ModelRelationship, NativeElementIdentity, RelationshipKind,
 };
 pub use entity::{AuditStamp, Model, ModelMetadata, ModelMetadataBuilder, ModelName, Slug};
 pub use error::ModelFailure;
 pub use identity::ModelIdentity;
+pub use language::roundtrip::{compare_documents, native_preservation_holds};
+pub use language::{
+    AdapterContext, AdapterDescriptor, AdapterDiagnostic, AdapterError, AdapterFailure,
+    AdapterRegistry, AdapterResolver, BpmnAdapter, C4Adapter, DiagnosticCode, DiagnosticSet,
+    DiagnosticSeverity, Fidelity, FidelityReport, FormatTag, LanguageAdapter, LanguageId,
+    MetamodelDefinition, MetamodelId, MetamodelReference, MetamodelRegistry, MetamodelVersion,
+    NativeTypeReference, ParseCompleteness, ParseOutcome, ResolvedAdapter, RoundTripDiff,
+    RoundTripKind, SemanticLoss, SourceLocation, UmlAdapter,
+};
 pub use layer::ModelLayer;
 pub use lifecycle::ModelStatus;
 pub use model_type::{ModelTypeDefinition, ModelTypeKey, ModelTypeRegistry};

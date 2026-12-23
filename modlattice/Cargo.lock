@@ -2583,6 +2583,7 @@ name = "modlattice-model"
 version = "0.1.0"
 dependencies = [
  "modlattice-kernel",
+ "quick-xml",
  "serde",
  "serde_json",
 ]

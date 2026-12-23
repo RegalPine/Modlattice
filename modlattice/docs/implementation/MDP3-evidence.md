@@ -133,3 +133,50 @@ G3_open := P0_closed ∧ P1_closed ∧ P2_closed ∧ Phase8_VERIFIED
 **§5 B1 状态**：由「硬阻塞·本轮未执行」→ **已闭合**。印证 B1 关键论断——「闭合 MDP0-07 单独满足条件(b)，但条件(a) 属主计划轨道，故 **B1 完成 ≠ G3 开闸**」。现余 T7（主计划把阶段 8 推到 VERIFIED，含 4 external job 真 runner / 需 ADR 的门禁重分类）+ T8（G3 复验翻 OPEN 后 MDP3-06 方 VERIFIED、MDP3-01 才可启动）。
 
 **MDP3-06 状态不变**：其正向判据「阶段 8 VERIFIED 证据可 ls」中的 VERIFIED 语义仍未满足（条件(a) FALSE），故 MDP3-06 保持 **IN_PROGRESS**；MDP3-01~05 保持 NOT_STARTED。本轨道仍零代码、零 crate。
+
+## 10. 追加节（后续轮）：MODEL-P3 前置实现取证（MDP3-01~05）
+
+> 本节为 §2~§9 之后**追加**的独立取证，不回写上文——§9 末句「MDP3-01~05 保持 NOT_STARTED，本轨道仍零代码、零 crate」在其取证时点为真；现由本节据实更新为「已实现并按实测翻状态」。**§2~§4 的 G3 谓词求值不因本节改变**：G3 仍 **BLOCKED**（条件(a) `Phase8_VERIFIED` 仍 FALSE，见 §9）。
+
+### 10.0 启动依据与诚实门槛（最高优先）
+
+- **启动依据 = 用户裁决，非门禁状态**。计划 §6 表 `MDP3-01` 依赖列写 `G3`，而 G3 本轮复算仍 FALSE（§9）→ 该依赖在治理上**未闭合**。用户明确裁决「无视硬闸，直接排 P4」，故本前置按裁决推进，属**已登记的治理例外**，不得读成「G3 已开」。
+- 本节只按实测记录：卡内正向判据达成 → 状态列 `NOT_STARTED → VERIFIED`；**MDP3-06 保持 IN_PROGRESS**，其 VERIFIED 语义仍被条件(a) 阻塞。`IMPLEMENTED ≠ TESTED ≠ VERIFIED` 的区分见 §10.6。
+- 基线 commit `8bbbbcb`；execution_id `EXEC-8bbbbcb-37450-035249`（与 `MDP4-evidence.md` 同轮同次，形制沿用 §文首）。**仓库无 remote → 禁以 CI 名义宣称**。
+
+### 10.1 逐卡取证（交付物可 ls / 判据可证伪）
+
+| 卡 | 交付物（实测路径 + 行数） | 判据 | 取证方法 | 判定 |
+|---|---|---|---|---|
+| MDP3-01 | `crates/modlattice-model/tests/a01_identity_stability.rs`（141 行 / 4 tests） | 模型身份不依赖文件名；元素身份不依赖显示名 | `renaming_the_asset_neither_moves_model_id_element_id_nor_the_digest`（改文件名 / `ModelName` / `display_name` 后 `ModelId`+`ElementId`+摘要三者恒等）、`element_identity_is_independent_of_display_name`、`element_identity_is_traceable_across_revisions`（跨修订可追溯） | VERIFIED |
+| MDP3-02 | `src/content/native.rs`（152 行）+ `src/content/mod.rs` 追加 `pub mod native;` | 原生内容与统一表示分离；投影不丢未知；序列化走 kernel canonical + `ContentDigest` | `NativeContentReference { media_type, content_digest, byte_len }` 与 `ModelContent` 并列而非替代；摘要由 `of_bytes`/`from_digest` 经**既有** `content/content_digest.rs::ContentDigest` 产生，未新建第二套 digest——`digest_matches_the_single_kernel_digest_of_the_same_bytes` 直接断言与 kernel 对同一字节的摘要相等；另 `media_type_rejects_whitespace` 守稳定键语法；共 2 单测 | VERIFIED |
+| MDP3-03 | `src/element/identity_mapping.rs`（243 行）+ `src/element/mod.rs` 挂载 | 跨修订身份可追溯；冲突报错而非静默覆盖 | `NativeElementIdentity { element_id, model_id, native_id: Option<String>, origin }` + `IdentityMapping::register` 对同一 `native_id` → 不同 `ElementId` 返回 `Err`（`conflicting_native_mapping_is_rejected_not_overwritten`）；无稳定原生 ID 走 `assigned()` 标 uncertain 而非伪造（`empty_native_id_is_marked_uncertain_not_fabricated`）；两次解析同原生键得同身份（`same_native_key_yields_same_identity_across_parses`）、跨模型串写拒接（`cross_model_registration_is_rejected`）；4 单测 | VERIFIED |
+| MDP3-04 | `src/language/identity.rs`（313 行）+ `src/language/metamodel.rs`（239 行）+ `src/lib.rs` 追加 `pub mod language;` | 元模型引用有效性校验存在；版本可被模型引用；落点为既有 crate 端口扩展（D4） | `LanguageId` / `MetamodelId` / `MetamodelReference { metamodel_id, version }` / `NativeTypeReference { language_id, metamodel, type_id }` 全为**新类型**；`MetamodelRegistry` 组合复用 `model_type/registry.rs::ModelTypeRegistry` 语义（点分稳定键 + 冲突不覆盖 + 未登记报错，沿用其 (L1,L2) 配对，见文件注 L5/L8/L83），未另建注册表；证伪断言 `same_key_reregistration_is_conflict_not_silent_overwrite`、`unregistered_reference_is_incompatible_asset_not_defaulted`（未登记不默认放行）、`different_version_is_a_distinct_entry`、`listing_is_order_independent`（确定性口径）共 4 单测；身份类型侧 `language_id_and_metamodel_id_follow_the_dotted_key_grammar` 等 3 单测 | VERIFIED |
+| MDP3-05 | 零改动：`git diff HEAD -- scripts/deps-check.py crates/modlattice-runtime/tests/architecture.rs` = **0 行** | architecture 测试绿；deps-check 绿；新建 crate 则四处同 commit | 前置条件「新建 crate」未发生 → 四处同 commit 不适用；实跑读数记于 `MDP4-evidence.md §5`（同轮取证）：`--test architecture` **37 passed**、`deps-check.py` 绿 | VERIFIED |
+
+### 10.2 词表红线与全同步复核（MDP3 侧）
+
+- `PrimitiveType::ALL` = 10 / `ExtendedType::ALL` = 8 / `ModelLayer` **均未改**（`git diff` 不含这些文件；`type_registry_extension_is_backward_compatible`、`model_layer_purity_preserved` 随 architecture 37 passed 保持绿）。
+- 语言 / 元模型语义一律由 §10.1 的新类型表达，未并入既有类型枚举（计划「Rejected Alternatives」第 3 条）。
+- 全同步（ADR-016 / MC-16）：`native.rs` / `identity_mapping.rs` / `language/` 零 `async fn`、零 `tokio`/`futures`；新增第三方依赖仅 `quick-xml`（纯同步事件流，`modlattice/Cargo.toml` 的 `[workspace.dependencies]` +4 行、`modlattice-model/Cargo.toml` +2 行）——`members` / `CRATES` / `CURATED_API_CRATES` / deps-check 分组**零改动**（已逐条 diff 核实）。
+
+### 10.3 已知偏差登记（不改判定）
+
+- **xref 文件计数漂移**：文首「39 文件」为 §开工基线现场；本轮前置实现后复跑为 **EXIT=0 / 40 文件**（计划 §Test Plan 亦写 39）。计数由脚本按 glob 实抽、非本文手写常量，故属**基线推进而非门禁退化**；EXIT=0 不变。后续引用以 40 为准。
+
+### 10.4 本节净退
+
+本节仅追加于本文件（`MDP3-evidence.md`）；对应代码前置的净退方式与回滚面记于 `MDP4-evidence.md §7`。§2~§9 原文逐字未动。
+
+### 10.5 与 MDP3-06 / G3 的关系（勿误读）
+
+本节把 MDP3-01~05 翻为 VERIFIED，**只证明卡内判据达成**，不触及 §2 布尔式任何一项：`G3_open = 条件(a) ∧ 条件(b)`，条件(a) 仍 FALSE → **G3 仍关**。MDP3-06 仍 IN_PROGRESS，须待主计划把阶段 8 推到 VERIFIED（§5 T7）后按 T8 复验。
+
+### 10.6 状态语义边界
+
+| 层次 | 本节取值 | 依据 |
+|---|---|---|
+| 代码已落盘 | 是 | `git status` 可见 §10.1 全部新文件 |
+| 已测 | 是 | `cargo test -p modlattice-model` 全绿（含 §10.1 各测试） |
+| 已 VERIFIED | 仅 MDP3-01~05 的**卡内判据** | 上表逐条正向达成且有可复算取证 |
+| 阶段 VERIFIED / G3 开闸 | **否** | MDP3-06 IN_PROGRESS；§2 求值 FALSE |

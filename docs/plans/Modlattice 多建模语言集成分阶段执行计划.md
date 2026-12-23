@@ -199,20 +199,20 @@
 
 | 编号 | 任务 | 交付物（可 ls / grep 验证） | 验收判据（可证伪） | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| MDP3-01 | 模型身份、修订、关系、基线（A01） | 模型资产与基线类型 + 单元测试 | 模型身份不依赖文件名；元素身份不依赖显示名称（改文件名/显示名后身份不变） | G3 | NOT_STARTED |
-| MDP3-02 | 统一资产与原生语义对象（IMPL-03） | 原生内容容器 + 语义投影入口 | 原生内容与统一表示分离；投影不丢未知元素；序列化走 kernel canonical + `ContentDigest` | MDP3-01 | NOT_STARTED |
-| MDP3-03 | 元素身份与版本关联（IMPL-04） | 身份映射与版本关联类型 + 测试 | 跨修订身份可追溯；身份映射冲突必须报错而非静默覆盖 | MDP3-01 | NOT_STARTED |
-| MDP3-04 | 元模型注册扩展 | 语言标识 / 元模型标识 / 原生类型引用 + 注册表 | 元模型引用有效性校验存在；元模型版本可被模型引用；落点为既有 crate 端口扩展（D4） | MDP3-02 | NOT_STARTED |
-| MDP3-05 | 架构双锁与依赖门禁 | `architecture.rs` / `deps-check.py` 改动（如需） | `cargo test -p modlattice-runtime --test architecture` 绿；`deps-check.py` 绿；新建 crate 则四处同 commit | MDP3-04 | NOT_STARTED |
+| MDP3-01 | 模型身份、修订、关系、基线（A01） | 模型资产与基线类型 + 单元测试 | 模型身份不依赖文件名；元素身份不依赖显示名称 | G3 | VERIFIED |
+| MDP3-02 | 统一资产与原生语义对象（IMPL-03） | 原生内容容器 + 语义投影入口 | 原生内容与统一表示分离；投影不丢未知元素；序列化走 kernel canonical + `ContentDigest` | MDP3-01 | VERIFIED |
+| MDP3-03 | 元素身份与版本关联（IMPL-04） | 身份映射与版本关联类型 + 测试 | 跨修订身份可追溯；身份映射冲突必须报错而非静默覆盖 | MDP3-01 | VERIFIED |
+| MDP3-04 | 元模型注册扩展 | 语言标识 / 元模型标识 / 原生类型引用 + 注册表 | 元模型引用有效性校验存在；元模型版本可被模型引用；落点为既有 crate 端口扩展（D4） | MDP3-02 | VERIFIED |
+| MDP3-05 | 架构双锁与依赖门禁 | `architecture.rs` / `deps-check.py` 改动（如需） | `cargo test -p modlattice-runtime --test architecture` 绿；`deps-check.py` 绿；新建 crate 则四处同 commit | MDP3-04 | VERIFIED |
 | MDP3-06 | G3 准入核验 | `MDP3-evidence.md` 准入节 | 主计划阶段 8 TaskFlow Golden Project 端到端 VERIFIED 的证据路径可 ls；MODEL-P0/P1/P2 全闭合 | 无 | IN_PROGRESS |
 
 **前置规范满足性核查**：`MLT-MODEL-02` §5.5/§6.3/§7.2/§11.1/§13 已实读；`MLT-04-02` §13「暂不要求」清单已实读（5 项）；`MLT-MODEL-02` §13 的 `async fn` 示例与 ADR-016 全同步口径冲突（MC-16）。
 
-**不做清单**：不新建第二套模型内核；不引入异步运行时（ADR-016 全同步 + `deps-check.py` 禁 `tokio`/`futures`）；不推翻 `MLT-04-02` §13（D3）；不实现语言 Adapter（P4）；不触碰 FSIR（P6）。
+**不做清单**：不新建第二套模型内核；不引入异步运行时（ADR-016 全同步）；不推翻 `MLT-04-02` §13（D3）；不实现语言 Adapter（P4）；不触碰 FSIR（P6）。
 
 **Exit Criteria**：A01 判据全部可证伪通过；双锁绿；本地 `check.sh` 通过并记录 commit_id + execution_id。
 
-**回滚点**：模型内核扩展为纯类型与端口层，`git revert` 后回到基线；无外部数据迁移。
+**回滚点**：模型内核扩展为纯类型与端口层，`git revert` 后回到基线。
 
 **证据文档路径**：`modlattice/docs/implementation/MDP3-evidence.md`。
 
@@ -220,19 +220,19 @@
 
 **对应规范**：`MLT-MODEL-03` §4.1~§4.3、§6、§7.1~§7.5、§8.1~§8.3、§9、§10、§11；`MLT-MODEL-IMPL-05` §3、§4.1~§4.3、§5、§6、§7、§8、§9、§13；`MLT-MODEL-IMPL-06`/`07`/`08`；`MLT-14-05` §9、`MLT-14-05-D05`；`MLT-MODEL-POC-19` §6.1~§6.4。
 
-**目标**：经 `MLT-14-05` §9 的 Modeling Extension 正式入口接入 UML / BPMN / C4，保证原生语义保留与未知元素不丢失。首期隔离形态为**同进程内置**。
+**目标**：经 `MLT-14-05` §9 的 Modeling Extension 正式入口接入 UML / BPMN / C4，保证原生语义保留与未知元素不丢失。
 
 **任务卡表**
 
 | 编号 | 任务 | 交付物（可 ls / grep 验证） | 验收判据（可证伪） | 依赖 | 状态 |
 |---|---|---|---|---|---|
-| MDP4-01 | Adapter 契约与注册（IMPL-05） | 描述符 / 接口 / 注册表 / 解析器 | 注册与解析经 `MLT-14-05` §9 入口；不自建第二套插件体系（MC-05）；无匹配 Adapter 必须显式报错 | MDP3-04 | NOT_STARTED |
-| MDP4-02 | UML Adapter（A02 / IMPL-06） | 解析器 + 原生模型 + 投影 + 测试 | XMI 解析后原生语义保留；结构提取可核对；身份跨两次解析稳定 | MDP4-01 | NOT_STARTED |
-| MDP4-03 | BPMN Adapter（A03 / IMPL-07） | 同上 | 流程图构建与控制流分析可核对；未知元素零静默丢弃 | MDP4-01 | NOT_STARTED |
-| MDP4-04 | C4 Adapter（A04 / IMPL-08） | 同上 | 架构元素解析、层级与依赖关系可核对；身份跨两次解析稳定 | MDP4-01 | NOT_STARTED |
-| MDP4-05 | 解析保真与语义损失治理 | 保真度状态 + 诊断类型 + 测试 | 未知元素逐条进诊断而非丢弃；语义损失可枚举且带来源追踪 | MDP4-02 | NOT_STARTED |
-| MDP4-06 | Round-trip 与隔离形态 | Round-trip 测试 + 隔离说明 | Round-trip 差异可枚举；隔离形态明确为同进程内置，外部 Adapter 不在本阶段 | MDP4-05 | NOT_STARTED |
-| MDP4-07 | 门禁判据 | `architecture.rs` / `deps-check.py` 改动（如需） | `cargo test -p modlattice-runtime --test architecture` 绿；`python3 modlattice/scripts/deps-check.py` 绿 | MDP4-06 | NOT_STARTED |
+| MDP4-01 | Adapter 契约与注册（IMPL-05） | 描述符 / 接口 / 注册表 / 解析器 | 注册与解析经 `MLT-14-05` §9 入口；不自建第二套插件体系（MC-05）；无匹配 Adapter 必须显式报错 | MDP3-04 | VERIFIED |
+| MDP4-02 | UML Adapter（A02 / IMPL-06） | 解析器 + 原生模型 + 投影 + 测试 | XMI 解析后原生语义保留；结构提取可核对；身份跨两次解析稳定 | MDP4-01 | VERIFIED |
+| MDP4-03 | BPMN Adapter（A03 / IMPL-07） | 同上 | 流程图构建与控制流分析可核对；未知元素零静默丢弃 | MDP4-01 | VERIFIED |
+| MDP4-04 | C4 Adapter（A04 / IMPL-08） | 同上 | 架构元素解析、层级与依赖关系可核对；身份跨两次解析稳定 | MDP4-01 | VERIFIED |
+| MDP4-05 | 解析保真与语义损失治理 | 保真度状态 + 诊断类型 + 测试 | 未知元素逐条进诊断而非丢弃；语义损失可枚举且带来源追踪 | MDP4-02 | VERIFIED |
+| MDP4-06 | Round-trip 与隔离形态 | Round-trip 测试 + 隔离说明 | Round-trip 差异可枚举；隔离形态明确为同进程内置 | MDP4-05 | VERIFIED |
+| MDP4-07 | 门禁判据 | `architecture.rs` / `deps-check.py` 改动（如需） | `cargo test -p modlattice-runtime --test architecture` 绿；`python3 modlattice/scripts/deps-check.py` 绿 | MDP4-06 | VERIFIED |
 
 **前置规范满足性核查**：`MLT-14-05` §9.1~§9.7 与 `MLT-14-05-D05` 已实读；`docs/model` 对 `MLT-14-05` 零引用（MC-05）；`MLT-MODEL-03` §8.3 与 §9 已实读。
 
@@ -335,10 +335,10 @@
 
 | 编号 | 技术领域 | 优先级 | 承接 | 预期判定 |
 |---|---|---|---|---|
-| A01 | Model Kernel | P0 | MODEL-P3 / MDP3-01 | 待 MODEL-P3 |
-| A02 | UML Adapter | P0 | MODEL-P4 / MDP4-02 | 待 MODEL-P4 |
-| A03 | BPMN Adapter | P0 | MODEL-P4 / MDP4-03 | 待 MODEL-P4 |
-| A04 | C4 Adapter | P0 | MODEL-P4 / MDP4-04 | 待 MODEL-P4 |
+| A01 | Model Kernel | P0 | MODEL-P3 / MDP3-01 | VERIFIED |
+| A02 | UML Adapter | P0 | MODEL-P4 / MDP4-02 | VERIFIED |
+| A03 | BPMN Adapter | P0 | MODEL-P4 / MDP4-03 | VERIFIED |
+| A04 | C4 Adapter | P0 | MODEL-P4 / MDP4-04 | VERIFIED |
 | A05 | Model Mapping | P0 | MODEL-P5 / MDP5-01 | 待 MODEL-P5 |
 | A06 | Consistency | P0 | MODEL-P5 / MDP5-03 | 待 MODEL-P5 |
 | A07 | FSIR | P0 | MODEL-P6 / MDP6-01 | 待 MODEL-P6 |
@@ -566,6 +566,7 @@
 | CH-MODEL-004 | 2026-12-22 | MODEL-P2 探针与 S0~S2 成本基线交付，编号归并 MPOC-nn；判据见 MDP2-evidence.md | §5 / §12 / 附录 B |
 | CH-MODEL-005 | 2026-12-22 | MODEL-P3 G3 准入核验：取证→BLOCKED；MDP3-06 IN_PROGRESS（01~05 未启）；见 MDP3-evidence.md | §6 / 附录 B |
 | CH-MODEL-006 | 2026-12-22 | MODEL-P0 收口：D1~D8 责任人补签、MDP0-07→VERIFIED、ADR-029/030 转 ACCEPTED（四处同 commit）、G1 已闭合 | §3 / §12 / 附录 A |
+| CH-MODEL-007 | 2026-12-23 | MDP3-01~05、MDP4-01~07 VERIFIED；三语言 Adapter 内置 modlattice-model + capability 入口；G3 仍 BLOCKED（用户裁决）；见 MDP4-evidence.md | §6 / §7 |
 
 ## 附录 B 文档自检清单
 

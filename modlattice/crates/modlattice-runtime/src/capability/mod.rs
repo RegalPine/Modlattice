@@ -51,7 +51,8 @@ pub use handler_resolver::{
     PersistentCapabilityCatalog, StaticHandlerResolver, persistent_registry,
 };
 pub use model::{
-    MODEL_CAPABILITY_VERSION, ModelCapabilitySpec, ModelMappingHandler, model_catalogue,
+    LanguageAdapterHandler, MODEL_CAPABILITY_VERSION, ModelCapabilitySpec, ModelMappingHandler,
+    model_catalogue, modeling_catalogue,
 };
 pub use prototype::{
     PROTOTYPE_CAPABILITY_VERSION, PrototypeCapabilityHandler, PrototypeCapabilitySpec,

@@ -48,9 +48,10 @@ use modlattice_storage_sqlite::SqliteStore;
 use crate::capability::taskflow_scene::CoreHandlerInvoker;
 use crate::capability::{
     EngineeringCapabilityHandler, ExecutionCoordinator, FormalVerificationHandler,
-    ModelMappingHandler, PrototypeCapabilityHandler, RequirementModelingHandler,
-    SchemaContractValidator, SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver,
-    engineering_catalogue, formal::default_work_root, formal_catalogue, model_catalogue,
+    LanguageAdapterHandler, ModelMappingHandler, PrototypeCapabilityHandler,
+    RequirementModelingHandler, SchemaContractValidator, SqliteEvidenceLedger,
+    SqliteExecutionJournal, StaticHandlerResolver, engineering_catalogue,
+    formal::default_work_root, formal_catalogue, model_catalogue, modeling_catalogue,
     persistent_registry, prototype_catalogue, requirement_catalogue,
 };
 use crate::security_integration::{PrincipalResolver, SecurityAuthorizationPort};
@@ -520,6 +521,18 @@ impl CoreRuntime {
             let handler = Arc::new(ModelMappingHandler::with_baselines(
                 spec,
                 Arc::clone(self.repositories.baselines()),
+            )) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        // MDP4-01：语言 Adapter 三条能力（目录／嗅探／解析）走同一条注册链，
+        // 解析实现住在 `modlattice-model::language`，装配层只做契约转换（MC-05）。
+        // 三语言 Adapter 内置于同一进程（IMPL-05 §12.1），无插件／隔离子系统。
+        let adapter_registry = LanguageAdapterHandler::builtin_registry();
+        for spec in modeling_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(LanguageAdapterHandler::with_registry(
+                spec,
+                Arc::clone(&adapter_registry),
             )) as Arc<dyn CapabilityHandler>;
             self.ensure_active(&definition, handler)?;
         }

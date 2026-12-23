@@ -68,6 +68,10 @@ thiserror = "2"
 sha2 = "0.10"
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 unicode-normalization = "0.1"
+# MDP4 语言 Adapter：XMI / BPMN2.0 XML 的同步 pull（事件流）解析（IMPL-06 §365 避免一次性 DOM）。
+# 纯同步、无 IO/网络/async，不落入 deps-check.py 对 modlattice-model 的 DB/async/协议禁令；
+# 已在 Cargo.lock（经 plist 传递）且离线可得。version 锁定与现缓存 0.42.0 一致。
+quick-xml = "0.42"
 # B05／ADR-024：URI 与 URI-reference 的 RFC 3986 校验（ARCH-004 §5.2 Uri 类型）。
 # 无 IO、无网络解析，属纯校验库，不落入 deps-check.py 的 infrastructure_sdks。
 iri-string = "0.7"

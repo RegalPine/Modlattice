@@ -5,8 +5,10 @@
 
 mod content_digest;
 mod model_content;
+mod native;
 mod schema_reference;
 
 pub use content_digest::ContentDigest;
 pub use model_content::ModelContent;
+pub use native::{MediaType, NativeContentReference};
 pub use schema_reference::{SchemaReference, SchemaVersion};

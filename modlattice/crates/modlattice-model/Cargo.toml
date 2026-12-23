@@ -14,3 +14,5 @@ workspace = true
 modlattice-kernel = { path = "../modlattice-kernel" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# MDP4：XMI / BPMN2.0 XML 的同步事件流解析（IMPL-05 §11.1/§11.2）。
+quick-xml = { workspace = true }

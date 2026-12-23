@@ -31,6 +31,10 @@ use modlattice_capability::{
     RiskLevel, SideEffect,
 };
 use modlattice_kernel::{ContentDigest, ModelId, RevisionId};
+use modlattice_model::{
+    AdapterContext, AdapterDescriptor, AdapterRegistry, AdapterResolver, BpmnAdapter, C4Adapter,
+    FormatTag, LanguageAdapter, LanguageId, MetamodelVersion, UmlAdapter,
+};
 use modlattice_schema::{
     EngineStamp, ExtendedType, TypeDefinition, TypeRef, TypeRegistry, TypeResolver,
 };
@@ -799,6 +803,365 @@ fn invalid_rule(err: String) -> CapabilityError {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// § MDP4-01 语言 Adapter 的 Capability 入口（MLT-14-05 §9 / IMPL-05 §9，MC-05）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 三条 `model.adapter.*` 能力的静态登记表（MODEL-P4 语言接入的唯一 Capability 入口）。
+///
+/// **为什么不并进 [`model_catalogue`]**：那 5 行是 P2 已验收契约（`catalogue_has_two_lines`
+/// 同时锁定其长度与顺序），把 P4 新能力塞进去等于回写既有契约快照。独立登记表 + 同一条
+/// `CoreRuntime::ensure_active` 注册链，既做到「新增语言对扩展开放、对既有解析核心关闭」
+/// （OCP），也不新建第二套插件/注册体系（MC-05）。
+#[must_use]
+pub fn modeling_catalogue() -> &'static [ModelCapabilitySpec] {
+    static CATALOGUE: OnceLock<Vec<ModelCapabilitySpec>> = OnceLock::new();
+    CATALOGUE.get_or_init(|| {
+        vec![
+            ModelCapabilitySpec {
+                id: "model.adapter.catalogue",
+                title: "语言 Adapter 目录",
+                purpose: "列出当前进程内置的语言 Adapter 及其语言/元模型/格式标签/媒体类型（对外声明能力边界，未知语言因此可见而非隐没）。",
+                risk: RiskLevel::R0,
+                permission: "model:adapter-catalogue",
+                side_effect: SideEffect::ReadOnly,
+                idempotency: IdempotencyPolicy::None,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "properties": {}
+                }),
+                output_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["adapterCount", "adapters"],
+                    "properties": {
+                        "adapterCount": { "type": "integer" },
+                        "adapters": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["languageId", "metamodel", "formatTags", "mediaTypes"],
+                                "properties": {
+                                    "languageId": { "type": "string" },
+                                    "metamodel": { "type": "object" },
+                                    "formatTags": { "type": "array", "items": { "type": "string" } },
+                                    "mediaTypes": { "type": "array", "items": { "type": "string" } }
+                                }
+                            }
+                        }
+                    }
+                }),
+            },
+            ModelCapabilitySpec {
+                id: "model.adapter.detect",
+                title: "原生输入语言嗅探",
+                purpose: "按输入字节嗅探应交由哪个语言 Adapter 处理；无匹配显式返回 UNSUPPORTED_*，不回落猜测（IMPL-05 §9.5）。",
+                risk: RiskLevel::R0,
+                permission: "model:adapter-detect",
+                side_effect: SideEffect::ReadOnly,
+                idempotency: IdempotencyPolicy::None,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["content"],
+                    "properties": {
+                        "content": { "type": "string", "description": "原生文本输入（XMI / BPMN XML / Structurizr DSL）" }
+                    }
+                }),
+                output_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["languageId", "metamodel", "formatTags"],
+                    "properties": {
+                        "languageId": { "type": "string" },
+                        "metamodel": { "type": "object" },
+                        "formatTags": { "type": "array", "items": { "type": "string" } },
+                        "mediaTypes": { "type": "array", "items": { "type": "string" } }
+                    }
+                }),
+            },
+            ModelCapabilitySpec {
+                id: "model.adapter.parse",
+                title: "原生模型解析与投影",
+                purpose: "把 UML(XMI) / BPMN / C4(Structurizr DSL) 原生输入解析并投影为统一表示：返回元素/关系计数、文档摘要、身份映射计数、逐条诊断与保真报告（三硬闸的对外证据）。",
+                risk: RiskLevel::R0,
+                permission: "model:adapter-parse",
+                side_effect: SideEffect::ReadOnly,
+                idempotency: IdempotencyPolicy::None,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "required": ["modelId", "content"],
+                    "properties": {
+                        "modelId": { "type": "string", "description": "投影目标模型身份：元素身份以此为作用域派生（§14-1），缺失即拒" },
+                        "content": { "type": "string", "description": "原生文本输入" },
+                        "language": { "type": "string", "description": "可选：显式语言标识，缺省按字节嗅探" },
+                        "format": { "type": "string", "description": "可选：显式格式标签，与 language 同时给出才生效" },
+                        "metamodelVersion": { "type": "string", "description": "可选：要求钉定的元模型版本" }
+                    }
+                }),
+                output_schema: serde_json::json!({
+                    "type": "object",
+                    "required": [
+                        "languageId", "modelId", "documentDigest", "elementCount",
+                        "relationshipCount", "identityCount", "parseCompleteness",
+                        "unknownElementCount", "diagnostics", "fidelity", "native"
+                    ],
+                    "properties": {
+                        "languageId": { "type": "string" },
+                        "format": { "type": "string" },
+                        "modelId": { "type": "string" },
+                        "documentDigest": { "type": "string" },
+                        "elementCount": { "type": "integer" },
+                        "relationshipCount": { "type": "integer" },
+                        "identityCount": { "type": "integer" },
+                        "parseCompleteness": { "type": "string" },
+                        "unknownElementCount": { "type": "integer" },
+                        "diagnostics": { "type": "array", "items": { "type": "object" } },
+                        "fidelity": { "type": "object" },
+                        "native": { "type": "object" }
+                    }
+                }),
+            },
+        ]
+    })
+}
+
+/// `model.adapter.*` 的 Handler：只做契约转换，解析一律借道领域层的
+/// [`AdapterRegistry`]／[`AdapterResolver`]，本类型不承载任何语言解析规则，也不自建
+/// 生命周期框架（IMPL-05 §12.1 首期形态 = 同进程内置）。
+pub struct LanguageAdapterHandler {
+    spec: &'static ModelCapabilitySpec,
+    registry: Arc<AdapterRegistry>,
+}
+
+impl LanguageAdapterHandler {
+    /// 内置三语言 Adapter 的注册表（UML / BPMN / C4）。
+    ///
+    /// 构造失败只可能来自描述符字面量非法（编译期即可保证），因此这里 `expect` 的是
+    /// 常量自检，不是运行时输入（与 `ModelMappingHandler::build` 同纪律）。
+    #[must_use]
+    #[allow(clippy::expect_used)]
+    pub fn builtin_registry() -> Arc<AdapterRegistry> {
+        let mut registry = AdapterRegistry::new();
+        for adapter in [
+            Box::new(UmlAdapter::new()) as Box<dyn LanguageAdapter + Send + Sync>,
+            Box::new(BpmnAdapter::new()),
+            Box::new(C4Adapter::new()),
+        ] {
+            let language = adapter.descriptor().language_id().as_str().to_string();
+            registry
+                .register(adapter)
+                .unwrap_or_else(|err| panic!("内置 {language} Adapter 登记失败：{err}"));
+        }
+        Arc::new(registry)
+    }
+
+    /// 用内置注册表构造 Handler。
+    #[must_use]
+    pub fn new(spec: &'static ModelCapabilitySpec) -> Self {
+        Self::with_registry(spec, Self::builtin_registry())
+    }
+
+    /// 注入既有注册表（测试可用只含子集的注册表）。宿主显式持有注册表，
+    /// 因此新增语言在宿主侧完成，不产生第二套目录。
+    #[must_use]
+    pub fn with_registry(
+        spec: &'static ModelCapabilitySpec,
+        registry: Arc<AdapterRegistry>,
+    ) -> Self {
+        Self { spec, registry }
+    }
+
+    /// 装配阶段一键构造全部语言 Adapter Handler（共享同一张注册表）。
+    #[must_use]
+    #[allow(clippy::expect_used)]
+    pub fn all() -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
+        Self::all_with_registry(Self::builtin_registry())
+    }
+
+    /// 装配阶段一键构造，复用宿主已有的 Adapter 注册表。
+    #[must_use]
+    #[allow(clippy::expect_used)]
+    pub fn all_with_registry(
+        registry: Arc<AdapterRegistry>,
+    ) -> Vec<(CapabilityId, CapabilityVersion, Arc<dyn CapabilityHandler>)> {
+        modeling_catalogue()
+            .iter()
+            .map(|spec| {
+                let id = spec.capability_id().expect("capability ID 字面量必须合法");
+                let version = spec.version().expect("契约版本字面量必须合法");
+                let handler: Arc<dyn CapabilityHandler> =
+                    Arc::new(Self::with_registry(spec, Arc::clone(&registry)));
+                (id, version, handler)
+            })
+            .collect()
+    }
+
+    fn dispatch(&self, body: &Value) -> Result<Value, CapabilityError> {
+        match self.spec.id {
+            "model.adapter.catalogue" => Ok(serde_json::json!({
+                "adapterCount": self.registry.len(),
+                "adapters": self
+                    .registry
+                    .descriptors()
+                    .iter()
+                    .map(|descriptor| adapter_descriptor_value(descriptor))
+                    .collect::<Vec<Value>>(),
+            })),
+            "model.adapter.detect" => {
+                let content = native_content(body)?;
+                let resolver = AdapterResolver::new(&self.registry);
+                let resolved = resolver.resolve_for_input(&content).map_err(|failure| {
+                    lift_domain(
+                        failure.to_domain_error("model.adapter.detect：无 Adapter 能处理该输入"),
+                    )
+                })?;
+                Ok(adapter_descriptor_value(resolved.descriptor()))
+            }
+            "model.adapter.parse" => self.parse(body),
+            other => Err(CapabilityError::new(
+                CapabilityErrorKind::InternalError,
+                format!("未知语言 Adapter 能力 ID：{other}"),
+            )),
+        }
+    }
+
+    /// 解析并投影：显式 `(language, format)` 优先，否则按字节嗅探；两者无匹配都
+    /// 落到 `UNSUPPORTED_*` 稳定码（Test Plan「无匹配显式报错」）。
+    fn parse(&self, body: &Value) -> Result<Value, CapabilityError> {
+        let model_id =
+            ModelId::parse(body.get("modelId").and_then(Value::as_str).ok_or_else(|| {
+                CapabilityError::invalid_field(
+                    "/input/modelId",
+                    "modelId 必填：元素身份以其为作用域派生（§14-1），不猜默认身份",
+                )
+            })?)
+            .map_err(lift_domain)?;
+        let content = native_content(body)?;
+        let resolver = AdapterResolver::new(&self.registry);
+        let language = body.get("language").and_then(Value::as_str);
+        let format = body.get("format").and_then(Value::as_str);
+        let resolved = match (language, format) {
+            (Some(language_text), Some(format_text)) => {
+                let language_id = LanguageId::new(language_text).map_err(lift_domain)?;
+                let format_tag = FormatTag::new(format_text).map_err(lift_domain)?;
+                match body.get("metamodelVersion").and_then(Value::as_str) {
+                    Some(version_text) => {
+                        let version = MetamodelVersion::new(version_text).map_err(lift_domain)?;
+                        resolver
+                            .resolve_versioned(&language_id, &format_tag, &version)
+                            .map_err(|failure| {
+                                lift_domain(failure.to_domain_error(format!(
+                                    "model.adapter.parse：{language_text}/{format_text} 无可用 Adapter"
+                                )))
+                            })?
+                    }
+                    None => resolver
+                        .resolve(&language_id, &format_tag)
+                        .map_err(|failure| {
+                            lift_domain(failure.to_domain_error(format!(
+                                "model.adapter.parse：{language_text}/{format_text} 无可用 Adapter"
+                            )))
+                        })?,
+                }
+            }
+            _ => resolver.resolve_for_input(&content).map_err(|failure| {
+                lift_domain(
+                    failure.to_domain_error("model.adapter.parse：按输入嗅探不到可用 Adapter"),
+                )
+            })?,
+        };
+        let descriptor = resolved.descriptor();
+        let media_type = descriptor
+            .media_types()
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        let context = AdapterContext::new(model_id, media_type);
+        let outcome = resolved
+            .adapter()
+            .parse(&context, &content)
+            .map_err(|error| lift_domain(error.into_domain_error()))?;
+        Ok(serde_json::json!({
+            "languageId": descriptor.language_id().as_str(),
+            "metamodel": descriptor.metamodel().to_value(),
+            "modelId": model_id.to_text(),
+            "documentDigest": outcome.document().digest().map_err(lift_domain)?.to_hex(),
+            "elementCount": outcome.document().element_count(),
+            "relationshipCount": outcome.document().relationship_count(),
+            "identityCount": outcome.identity().len(),
+            "parseCompleteness": adapter_diagnostic_value(outcome.diagnostics().completeness()),
+            "unknownElementCount": outcome.diagnostics().unknown_count(),
+            "diagnostics": outcome
+                .diagnostics()
+                .items()
+                .iter()
+                .map(adapter_diagnostic_value)
+                .collect::<Vec<Value>>(),
+            "fidelity": outcome.fidelity().to_value(),
+            "native": outcome.native().to_value(),
+        }))
+    }
+}
+
+impl CapabilityHandler for LanguageAdapterHandler {
+    fn capability_id(&self) -> &str {
+        self.spec.id
+    }
+
+    fn handler_id(&self) -> &str {
+        static IDS: OnceLock<Vec<(&str, String)>> = OnceLock::new();
+        let table = IDS.get_or_init(|| {
+            modeling_catalogue()
+                .iter()
+                .map(|s| (s.id, s.handler_id()))
+                .collect()
+        });
+        table
+            .iter()
+            .find(|(id, _)| *id == self.spec.id)
+            .map(|(_, h)| h.as_str())
+            .unwrap_or(self.spec.id)
+    }
+
+    fn execute(
+        &self,
+        _context: &modlattice_kernel::ExecutionContext,
+        input: CapabilityInput,
+    ) -> CapabilityResult<CapabilityOutput> {
+        let body = input.as_value();
+        let output = self.dispatch(body)?;
+        CapabilityOutput::object(output)
+    }
+}
+
+/// 描述符的对外形状（目录与嗅探共用，避免两处手写漂移）。
+fn adapter_descriptor_value(descriptor: &AdapterDescriptor) -> Value {
+    serde_json::json!({
+        "languageId": descriptor.language_id().as_str(),
+        "metamodel": descriptor.metamodel().to_value(),
+        "formatTags": descriptor.format_tags(),
+        "mediaTypes": descriptor.media_types(),
+    })
+}
+
+/// 诊断条目与完整度的对外形状：`AdapterDiagnostic` 与 `ParseCompleteness` 均 serde 可序列化。
+fn adapter_diagnostic_value<T>(value: T) -> Value
+where
+    T: serde::Serialize,
+{
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+/// 取原生输入文本：首期只接文本形态（XMI / BPMN XML / Structurizr DSL 均为文本），
+/// 二进制形态属 Asset 导入链，不在 P0（IMPL-05 §15）。
+fn native_content(body: &Value) -> Result<Vec<u8>, CapabilityError> {
+    let text = body.get("content").and_then(Value::as_str).ok_or_else(|| {
+        CapabilityError::invalid_field(
+            "/input/content",
+            "content 必填（首期只接文本形态的原生输入）",
+        )
+    })?;
+    Ok(text.as_bytes().to_vec())
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // § 单元测试（Handler 契约转换）
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -941,5 +1304,157 @@ mod tests {
     fn derive_unknown_kind_is_rejected() {
         let src = serde_json::json!({});
         assert!(derive_element(&src, "NOPE", &serde_json::json!({})).is_err());
+    }
+
+    // ── MDP4-01：语言 Adapter 的 Capability 入口 ──────────────────────────────
+
+    fn adapter_spec(id: &str) -> &'static ModelCapabilitySpec {
+        modeling_catalogue()
+            .iter()
+            .find(|spec| spec.id == id)
+            .unwrap_or_else(|| panic!("{id} 必须已登记"))
+    }
+
+    #[test]
+    fn modeling_catalogue_has_three_read_only_lines() {
+        let cat = modeling_catalogue();
+        assert_eq!(cat.len(), 3);
+        let ids: Vec<&str> = cat.iter().map(|s| s.id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "model.adapter.catalogue",
+                "model.adapter.detect",
+                "model.adapter.parse",
+            ]
+        );
+        for spec in cat {
+            // 解析不写仓：语言 Adapter 三条均为只读、无副作用、无幂等键。
+            assert!(matches!(spec.risk, RiskLevel::R0), "{}", spec.id);
+            assert!(
+                matches!(spec.side_effect, SideEffect::ReadOnly),
+                "{}",
+                spec.id
+            );
+            assert!(
+                matches!(spec.idempotency, IdempotencyPolicy::None),
+                "{}",
+                spec.id
+            );
+            spec.definition()
+                .unwrap_or_else(|err| panic!("{} 定义失败：{err}", spec.id));
+        }
+    }
+
+    #[test]
+    fn adapter_catalogue_lists_the_three_builtin_languages() {
+        let handler = LanguageAdapterHandler::new(adapter_spec("model.adapter.catalogue"));
+        let out = handler.dispatch(&serde_json::json!({})).unwrap();
+        assert_eq!(out["adapterCount"], 3);
+        let languages: Vec<&str> = out["adapters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["languageId"].as_str().unwrap())
+            .collect();
+        // 描述符按 (语言, 格式) 键升序输出，结果确定。
+        assert_eq!(languages, vec!["bpmn", "c4", "uml"]);
+    }
+
+    #[test]
+    fn adapter_entry_keeps_identity_scoped_by_model_id() {
+        // 同一 modelId + 同一输入两次走 Capability 入口，逐元素身份与文档摘要必相等（§14-1）。
+        let handler = LanguageAdapterHandler::new(adapter_spec("model.adapter.parse"));
+        let model_id = ModelId::generate().to_text();
+        let body = serde_json::json!({
+            "modelId": model_id,
+            "language": "c4",
+            "format": "structurizr-dsl",
+            "content": "workspace \"口径\" { model { system a \"A\"; system b \"B\"; a -> b \"调用\" } }",
+        });
+        let first = handler.dispatch(&body).unwrap();
+        let second = handler.dispatch(&body).unwrap();
+        assert_eq!(first["documentDigest"], second["documentDigest"]);
+        assert_eq!(first["identityCount"], second["identityCount"]);
+        assert_eq!(first["modelId"].as_str().unwrap(), model_id);
+    }
+
+    #[test]
+    fn adapter_entry_carries_the_three_gates_in_its_output() {
+        // 零静默丢弃闸（§14-2）+ 保真上报：未知元素逐条带来源，原生字节摘要可核对。
+        let handler = LanguageAdapterHandler::new(adapter_spec("model.adapter.parse"));
+        let body = serde_json::json!({
+            "modelId": ModelId::generate().to_text(),
+            "language": "bpmn",
+            "format": "bpmn-2.0",
+            "content": r#"<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/Model">
+  <bpmn:process id="p1">
+    <bpmn:startEvent id="start"/>
+    <bpmn:mysteryThing id="weird"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" id="d1"/>
+</bpmn:definitions>"#,
+        });
+        let out = handler.dispatch(&body).unwrap();
+        assert!(
+            out["unknownElementCount"].as_u64().unwrap() >= 1,
+            "未知元素必须逐条计数：{out}"
+        );
+        assert_eq!(out["parseCompleteness"], "Partial");
+        let located = out["diagnostics"].as_array().unwrap().iter().any(|row| {
+            row["code"] == "UnknownElement"
+                && row["location"]["native_tag"] == "mysteryThing"
+                && row["location"]["native_id"] == "weird"
+        });
+        assert!(located, "诊断必须可定位到原生标识：{out}");
+        assert_eq!(out["fidelity"]["fidelity"], "PARTIAL");
+        assert!(out["native"]["contentDigest"].as_str().unwrap().len() > 8);
+    }
+
+    #[test]
+    fn adapter_entry_refuses_unmatched_language_and_format_explicitly() {
+        // 无匹配显式报错（IMPL-05 §9.5）：不得回落成「用别的 Adapter 凑合解析」。
+        let parse = LanguageAdapterHandler::new(adapter_spec("model.adapter.parse"));
+        let err = parse
+            .dispatch(&serde_json::json!({
+                "modelId": ModelId::generate().to_text(),
+                "language": "sysml",
+                "format": "xmi-2.4.2",
+                "content": "<xmi:XMI/>",
+            }))
+            .unwrap_err();
+        assert_eq!(err.code(), modlattice_kernel::code::INCOMPATIBLE_ASSET);
+
+        // 语言已登记但格式不认识 → 同样是显式 UNSUPPORTED_FORMAT。
+        let err = parse
+            .dispatch(&serde_json::json!({
+                "modelId": ModelId::generate().to_text(),
+                "language": "uml",
+                "format": "plantuml",
+                "content": "@startuml",
+            }))
+            .unwrap_err();
+        assert_eq!(err.code(), modlattice_kernel::code::INCOMPATIBLE_ASSET);
+
+        // 嗅探入口对二进制垃圾也绝不猜测。
+        let detect = LanguageAdapterHandler::new(adapter_spec("model.adapter.detect"));
+        let err = detect
+            .dispatch(&serde_json::json!({ "content": "\u{0}\u{1}binary" }))
+            .unwrap_err();
+        assert_eq!(err.code(), modlattice_kernel::code::INCOMPATIBLE_ASSET);
+    }
+
+    #[test]
+    fn adapter_entry_requires_model_id_and_content() {
+        let parse = LanguageAdapterHandler::new(adapter_spec("model.adapter.parse"));
+        let err = parse
+            .dispatch(&serde_json::json!({ "content": "<xmi:XMI/>" }))
+            .unwrap_err();
+        assert_eq!(err.kind(), CapabilityErrorKind::InvalidInput);
+        let err = parse
+            .dispatch(&serde_json::json!({ "modelId": ModelId::generate().to_text() }))
+            .unwrap_err();
+        assert_eq!(err.kind(), CapabilityErrorKind::InvalidInput);
     }
 }
