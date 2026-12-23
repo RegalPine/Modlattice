@@ -9,6 +9,9 @@
 - 清单在 `scripts/acceptance-manifest.json` 里显式列出必需 job 与必需资产；
 - job 结论只来自 `target/gate/steps.tsv` 的**真实记录**：没有记录就是 `NOT_RECORDED`，
   绝不因「没跑」而算通过，也不因「环境不具备」而算通过（记 `BLOCKED` 并给出原因）；
+- steps 来源分两种：默认路径读不到是「门禁还没跑」（job 全 `NOT_RECORDED`）；而**显式** `--steps`
+  指向读不到的文件是用法错误，直接退出 1 且不输出计数——否则打错一个快照名就能得出一份
+  jobs 全空、assets 仍大片 `PASSED` 的误导性结果；
 - 资产结论只来自文件真实内容：缺文件 `MISSING`，内容不含声明的绑定/清单 ⇒ `FAILED`；
 - 早期批次未绑定 Git 身份的文档显式标注 `legacy-unbound`，判定为 `OPEN_LEGACY`——
   它不让总验收变绿，只让它保持 BLOCKED（承认缺口而不是掩盖）；
@@ -271,6 +274,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         steps_text = steps_path.read_text(encoding="utf-8")
     except OSError:
+        if args.steps:
+            # 显式传 `--steps` 却读不到文件是用法错误，不是「本轮没有记录」：静默按空记录跑下去，
+            # 会把 jobs 全判成 NOT_RECORDED 而 assets 仍大片 PASSED，打印出一份看着成立的假绿计数。
+            print(f"✗ --steps 指定的记录文件读不到：{steps_path}", file=sys.stderr)
+            print("  多 runner 合并终判请传已存在的绝对路径；打错路径不得退化成「无记录」。", file=sys.stderr)
+            return 1
         # 门禁还没跑过（或门禁版本尚不记录步骤）：全部必需 job 都是 NOT_RECORDED。
         steps_text = ""
 

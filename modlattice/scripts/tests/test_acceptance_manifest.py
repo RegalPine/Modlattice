@@ -3,8 +3,11 @@
 这里的关键不是「脚本能跑」，而是**它不会因为没跑就返回通过**。因此每个用例都注入一份
 不完整的现场（缺记录、缺文件、内容缺字段），断言判定与退出码随之变红。
 """
+import contextlib
 import importlib.util
+import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -296,6 +299,56 @@ class RealManifestTests(unittest.TestCase):
         # FVP3-09 起 fv-contract、FVP5-06 起 fv-gate 相继成为必需步；包含式断言，禁集合相等脆弱耦合。
         for step in ("fmt", "clippy-core", "test-workspace", "check", "doc", "deps", "fv-contract", "fv-gate"):
             self.assertIn(step, recorded, f"核心门禁第 {step} 步不在必需 job 清单里")
+
+
+class StepsInputTests(unittest.TestCase):
+    """`--steps` 是把门禁记录接进总验收的唯一入口：路径读不到必须报错，不能静默当「本轮无记录」。
+
+    实测踩到的陷阱：多 runner 合并终判要把 `--steps` 指到快照文件，一旦名字写错（快照名含 UTC
+    时间戳，靠记忆极易错），旧行为是当空记录继续跑——jobs 全变 NOT_RECORDED、assets 仍大片
+    PASSED，打印出一份看着成立的计数，而只有最终 verdict 行能看出不对。
+    """
+
+    def manifest(self, tmp: Path) -> Path:
+        payload = {
+            "jobs": [{"id": "fmt", "step": "fmt", "required": True}],
+            "assets": [{"id": "ci-evidence", "path": "docs/implementation/CI-evidence.md",
+                        "min_bytes": 10, "required": True}],
+            "steps_file": "target/gate/definitely-absent-steps.tsv",
+        }
+        path = tmp / "manifest.json"
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def run_main(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = MODULE.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_explicit_missing_steps_is_a_usage_error_with_no_tally(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self.run_main(
+                ["--manifest", str(self.manifest(Path(tmp))), "--steps", str(Path(tmp) / "nope.tsv")])
+        self.assertEqual(code, 1)
+        self.assertIn("--steps 指定的记录文件读不到", err)
+        self.assertNotIn("合计", out, "读不到记录时不得再输出一份可被误读的计数")
+
+    def test_default_steps_absent_is_blocked_not_a_usage_error(self):
+        """门禁一步都没跑过（默认路径无文件）仍走「无记录 ⇒ BLOCKED」，本项修复不得改成硬报错。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = self.run_main(["--manifest", str(self.manifest(Path(tmp)))])
+        self.assertEqual(code, 2)
+        self.assertNotIn("--steps", err)
+
+    def test_explicit_existing_but_empty_steps_is_no_records_not_usage_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "steps.tsv"
+            empty.write_text("", encoding="utf-8")
+            code, _, err = self.run_main(
+                ["--manifest", str(self.manifest(Path(tmp))), "--steps", str(empty)])
+        self.assertEqual(code, 2)
+        self.assertNotIn("读不到", err)
 
 
 if __name__ == "__main__":
