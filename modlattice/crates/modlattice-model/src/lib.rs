@@ -26,6 +26,8 @@
 //! | [`lifecycle`] | §12 | [`ModelStatus`] 六态转换表 |
 //! | [`layer`] | §6 | [`ModelLayer`] 四层级（Project Instance 不入层级） |
 //! | [`language`] | MLT-MODEL-02 / IMPL-05 | [`LanguageId`] / [`MetamodelRegistry`] / 语言 Adapter 契约（MDP3-04、MDP4-*） |
+//! | [`mapping`] | MLT-MODEL-04 | [`MappingDefinition`] / [`MappingKind`] / [`MappingRule`] / [`DecisionRecord`]（MDP5-*） |
+//! | [`consistency`] | MLT-MODEL-07 | [`ConsistencyLayer`] / [`ConsistencyRuleKind`] / [`ConsistencyReport`]（MDP5-*） |
 //! | [`error`] | §14 | [`ModelFailure`]：错误配对复用 kernel 词表，不新增码 |
 //!
 //! ## 三条贯穿全 crate 的纪律
@@ -52,6 +54,7 @@
 //! Evidence）。两者不互换：摘要输入只认 `to_value()` 的形状。
 
 pub mod baseline;
+pub mod consistency;
 pub mod content;
 pub mod element;
 pub mod entity;
@@ -60,6 +63,7 @@ pub mod identity;
 pub mod language;
 pub mod layer;
 pub mod lifecycle;
+pub mod mapping;
 pub mod model_type;
 mod naming;
 pub mod reference;
@@ -71,6 +75,10 @@ pub const CRATE_NAME: &str = "modlattice-model";
 
 // 公共 API 显式收口（MLT-IMPL-02 §15）：模块内部项不默认成为 API。
 pub use baseline::{BaselineMember, ModelBaseline};
+pub use consistency::{
+    ConsistencyFinding, ConsistencyLayer, ConsistencyReport, ConsistencyRuleKind, ConsistencyScope,
+    ConsistencySeverity, ConsistencyStatus,
+};
 pub use content::{
     ContentDigest, MediaType, ModelContent, NativeContentReference, SchemaReference, SchemaVersion,
 };
@@ -93,6 +101,10 @@ pub use language::{
 };
 pub use layer::ModelLayer;
 pub use lifecycle::ModelStatus;
+pub use mapping::{
+    AdjudicationOption, DecisionRecord, MappingConflictKind, MappingDefinition, MappingDirection,
+    MappingKind, MappingRule, RuleStatus,
+};
 pub use model_type::{ModelTypeDefinition, ModelTypeKey, ModelTypeRegistry};
 pub use reference::{
     AssociationKind, ModelAssociation, ModelAssociations, ModelReference, PinnedTarget,

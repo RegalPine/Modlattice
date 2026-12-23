@@ -24,6 +24,7 @@
 //! （仓储错误经 `to_domain_error()` 单点上浮）。任何需要写 `if status == ...`
 //! 的冲动都应下沉到 capability 或 repository。
 
+pub mod consistency;
 pub mod contract_validator;
 pub mod engineering;
 pub mod execution_coordinator;
@@ -34,6 +35,7 @@ pub mod prototype;
 pub mod requirement;
 pub mod taskflow_scene;
 
+pub use consistency::{CONSISTENCY_CAPABILITY_VERSION, ConsistencyHandler, consistency_catalogue};
 pub use contract_validator::SchemaContractValidator;
 pub use engineering::{
     ENGINEERING_CAPABILITY_VERSION, EngineeringCapabilityHandler, EngineeringCapabilitySpec,

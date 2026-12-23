@@ -47,12 +47,12 @@ use modlattice_storage_sqlite::SqliteStore;
 
 use crate::capability::taskflow_scene::CoreHandlerInvoker;
 use crate::capability::{
-    EngineeringCapabilityHandler, ExecutionCoordinator, FormalVerificationHandler,
-    LanguageAdapterHandler, ModelMappingHandler, PrototypeCapabilityHandler,
-    RequirementModelingHandler, SchemaContractValidator, SqliteEvidenceLedger,
-    SqliteExecutionJournal, StaticHandlerResolver, engineering_catalogue,
-    formal::default_work_root, formal_catalogue, model_catalogue, modeling_catalogue,
-    persistent_registry, prototype_catalogue, requirement_catalogue,
+    ConsistencyHandler, EngineeringCapabilityHandler, ExecutionCoordinator,
+    FormalVerificationHandler, LanguageAdapterHandler, ModelMappingHandler,
+    PrototypeCapabilityHandler, RequirementModelingHandler, SchemaContractValidator,
+    SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver, consistency_catalogue,
+    engineering_catalogue, formal::default_work_root, formal_catalogue, model_catalogue,
+    modeling_catalogue, persistent_registry, prototype_catalogue, requirement_catalogue,
 };
 use crate::security_integration::{PrincipalResolver, SecurityAuthorizationPort};
 use modlattice_application::verification::VerificationService;
@@ -518,9 +518,10 @@ impl CoreRuntime {
         }
         for spec in model_catalogue() {
             let definition = spec.definition()?;
-            let handler = Arc::new(ModelMappingHandler::with_baselines(
+            let handler = Arc::new(ModelMappingHandler::with_baselines_and_traces(
                 spec,
                 Arc::clone(self.repositories.baselines()),
+                self.repositories.traces(),
             )) as Arc<dyn CapabilityHandler>;
             self.ensure_active(&definition, handler)?;
         }
@@ -533,6 +534,16 @@ impl CoreRuntime {
             let handler = Arc::new(LanguageAdapterHandler::with_registry(
                 spec,
                 Arc::clone(&adapter_registry),
+            )) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        // MDP5-03：跨模型一致性能力走独立登记表（不回填 P2/P4 契约快照）。
+        // MDP5-04：一致性检查完成后写 ValidatedBy 追溯边，故注入追溯端口。
+        for spec in consistency_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(ConsistencyHandler::with_traces(
+                spec,
+                self.repositories.traces(),
             )) as Arc<dyn CapabilityHandler>;
             self.ensure_active(&definition, handler)?;
         }

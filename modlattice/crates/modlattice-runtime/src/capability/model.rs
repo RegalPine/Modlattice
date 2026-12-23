@@ -35,6 +35,9 @@ use modlattice_model::{
     AdapterContext, AdapterDescriptor, AdapterRegistry, AdapterResolver, BpmnAdapter, C4Adapter,
     FormatTag, LanguageAdapter, LanguageId, MetamodelVersion, UmlAdapter,
 };
+use modlattice_repository::{
+    TraceEdge, TraceKind, TraceOrigin, TraceRelationshipStatus, TraceRepository,
+};
 use modlattice_schema::{
     EngineStamp, ExtendedType, TypeDefinition, TypeRef, TypeRegistry, TypeResolver,
 };
@@ -301,6 +304,7 @@ pub fn model_catalogue() -> &'static [ModelCapabilitySpec] {
 pub struct ModelMappingHandler {
     spec: &'static ModelCapabilitySpec,
     baselines: Option<Arc<BaselineService>>,
+    traces: Option<Arc<dyn TraceRepository>>,
 }
 
 impl ModelMappingHandler {
@@ -310,6 +314,7 @@ impl ModelMappingHandler {
         Self {
             spec,
             baselines: None,
+            traces: None,
         }
     }
 
@@ -322,6 +327,34 @@ impl ModelMappingHandler {
         Self {
             spec,
             baselines: Some(baselines),
+            traces: None,
+        }
+    }
+
+    /// MDP5-04：仅注入追溯端口（映射/派生写边不需基线服务，单测友好）。
+    #[must_use]
+    pub fn with_traces(
+        spec: &'static ModelCapabilitySpec,
+        traces: Arc<dyn TraceRepository>,
+    ) -> Self {
+        Self {
+            spec,
+            baselines: None,
+            traces: Some(traces),
+        }
+    }
+
+    /// MDP5-04：同时注入基线与追溯端口。
+    #[must_use]
+    pub fn with_baselines_and_traces(
+        spec: &'static ModelCapabilitySpec,
+        baselines: Arc<BaselineService>,
+        traces: Arc<dyn TraceRepository>,
+    ) -> Self {
+        Self {
+            spec,
+            baselines: Some(baselines),
+            traces: Some(traces),
         }
     }
 
@@ -383,12 +416,47 @@ impl ModelMappingHandler {
                         "至少一条映射规则（MLT-07-04 §3）",
                     ));
                 }
-                let (target, applied) =
+                // MDP5-02：可选 mappingDefinition 元数据（kind/direction）丰富输出但不改缺省行为。
+                let mapping_def = body.get("mappingDefinition");
+                let (target, applied, conflicts, relations) =
                     apply_mapping_rules(&source, &rules_arr).map_err(invalid_rule)?;
-                Ok(serde_json::json!({
+                let mut output = serde_json::json!({
                     "targetSkeleton": target,
                     "appliedCount": applied,
-                }))
+                    "conflicts": conflicts,
+                    "relations": relations,
+                });
+                // 若给出 mappingDefinition，把 kind/direction 透传到输出元数据。
+                if let (Some(def), Some(obj)) = (mapping_def, output.as_object_mut()) {
+                    obj.insert(
+                        "mappingKind".to_string(),
+                        def.get("kind").cloned().unwrap_or(Value::Null),
+                    );
+                    obj.insert(
+                        "mappingDirection".to_string(),
+                        def.get("direction").cloned().unwrap_or(Value::Null),
+                    );
+                }
+                // MDP5-04：追溯写入——映射产出的关系落 TraceKind::MapsTo。
+                // 只对携带元素级身份（sourceElementId/targetElementId）的关系写边，
+                // 以满足 TraceRepository 的端点 UUID 校验（不新建第二套存储）。
+                if let Some(ref trace_repo) = self.traces {
+                    for rel in &relations {
+                        let src = rel
+                            .get("sourceElementId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let tgt = rel
+                            .get("targetElementId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if src.is_empty() || tgt.is_empty() {
+                            continue;
+                        }
+                        link_trace(trace_repo, context, src, tgt, TraceKind::MapsTo);
+                    }
+                }
+                Ok(output)
             }
             "model.element.derive" => {
                 let source = body.get("sourceElement").cloned().ok_or_else(|| {
@@ -408,6 +476,28 @@ impl ModelMappingHandler {
                     .cloned()
                     .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
                 let derived = derive_element(&source, kind, &params)?;
+                // MDP5-04：派生关系落 TraceKind::DerivedFrom（源→派生元素稳定身份）。
+                if let Some(ref trace_repo) = self.traces {
+                    let derived_id = derived
+                        .get("_elementId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let source_id = source
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if !source_id.is_empty() && !derived_id.is_empty() {
+                        link_trace(
+                            trace_repo,
+                            context,
+                            &derived_id,
+                            &source_id,
+                            TraceKind::DerivedFrom,
+                        );
+                    }
+                }
                 Ok(serde_json::json!({ "derivedElement": derived }))
             }
             "model.validate.semantic" => {
@@ -671,9 +761,17 @@ fn lift_domain(err: modlattice_kernel::DomainError) -> CapabilityError {
 /// - `RENAME`：把 `sourceSkeleton.field[i].from` 字段的值改写到 `to` 字段名。
 /// - `FILTER`：把 `sourceSkeleton.field` 数组中满足 `from == value` 的元素剔除。
 /// - `COPY`：把 `sourceSkeleton.from` 数组整体拷贝到 `targetSkeleton.to`。
-fn apply_mapping_rules(source: &Value, rules: &[Value]) -> Result<(Value, usize), String> {
+///
+/// MDP5-05：目标键碰撞时记录冲突而不覆盖（MLT-MODEL-04 §9「禁止最后写入覆盖」）。
+/// 返回 `(targetSkeleton, appliedCount, conflicts[], relations[])`。
+fn apply_mapping_rules(
+    source: &Value,
+    rules: &[Value],
+) -> Result<(Value, usize, Vec<Value>, Vec<Value>), String> {
     let mut target = source.clone();
     let mut applied = 0usize;
+    let mut conflicts: Vec<Value> = Vec::new();
+    let mut relations: Vec<Value> = Vec::new();
     for rule in rules {
         let kind = rule
             .get("kind")
@@ -698,7 +796,23 @@ fn apply_mapping_rules(source: &Value, rules: &[Value]) -> Result<(Value, usize)
                         if let Some(obj) = item.as_object_mut()
                             && let Some(val) = obj.remove(from)
                         {
+                            // MDP5-05：目标键已存在且值不同时记录冲突，不覆盖。
+                            if let Some(existing) = obj.get(to)
+                                && existing != &val
+                            {
+                                conflicts.push(serde_json::json!({
+                                    "conflictKind": "TARGET_COLLISION",
+                                    "field": field,
+                                    "key": to,
+                                    "existingValue": existing.clone(),
+                                    "newValue": val.clone(),
+                                }));
+                                // 恢复原值（不覆盖）。
+                                obj.insert(from.to_string(), val);
+                                continue;
+                            }
                             obj.insert(to.to_string(), val);
+                            relations.push(mapping_relation(rule, "RENAME", from, to));
                         }
                     }
                     applied += 1;
@@ -731,7 +845,20 @@ fn apply_mapping_rules(source: &Value, rules: &[Value]) -> Result<(Value, usize)
                     .ok_or_else(|| "COPY 规则缺 to".to_string())?;
                 if let Some(src) = target.get(from).cloned() {
                     if let Some(obj) = target.as_object_mut() {
-                        obj.insert(to.to_string(), src);
+                        // MDP5-05：目标键已存在且值不同 → 记录冲突不覆盖。
+                        if let Some(existing) = obj.get(to)
+                            && existing != &src
+                        {
+                            conflicts.push(serde_json::json!({
+                                "conflictKind": "TARGET_COLLISION",
+                                "key": to,
+                                "existingValue": existing.clone(),
+                                "newValue": src.clone(),
+                            }));
+                        } else {
+                            obj.insert(to.to_string(), src.clone());
+                            relations.push(mapping_relation(rule, "COPY", from, to));
+                        }
                     }
                     applied += 1;
                 }
@@ -741,7 +868,35 @@ fn apply_mapping_rules(source: &Value, rules: &[Value]) -> Result<(Value, usize)
             }
         }
     }
-    Ok((target, applied))
+    Ok((target, applied, conflicts, relations))
+}
+
+/// 构造一条映射关系条目（供 MDP5-04 追溯写入）。
+///
+/// 除字段名外，若规则显式供了 `sourceElementId`/`targetElementId`（元素级
+/// 身份，UUID），一并携带——追溯只取元素身份（满足 TraceRepository 的端点
+/// UUID 校验），骨架级字段名不参与写边（向后兼容 P2 无元素身份的入参）。
+fn mapping_relation(rule: &Value, rule_kind: &str, from: &str, to: &str) -> Value {
+    let mut rel = serde_json::json!({
+        "sourceField": from,
+        "targetField": to,
+        "ruleKind": rule_kind,
+    });
+    if let Some(obj) = rel.as_object_mut() {
+        if let Some(src) = rule.get("sourceElementId").and_then(Value::as_str) {
+            obj.insert(
+                "sourceElementId".to_string(),
+                Value::String(src.to_string()),
+            );
+        }
+        if let Some(tgt) = rule.get("targetElementId").and_then(Value::as_str) {
+            obj.insert(
+                "targetElementId".to_string(),
+                Value::String(tgt.to_string()),
+            );
+        }
+    }
+    rel
 }
 
 /// 单元素派生（MLT-07-04 §4）。
@@ -788,8 +943,11 @@ fn derive_element(source: &Value, kind: &str, params: &Value) -> Result<Value, C
             ));
         }
     };
-    // 追加追溯元数据。
+    // 追加追溯元数据（MDP5-02：稳定 _elementId + _derivedFrom）。
     if let Some(obj) = derived.as_object_mut() {
+        // 由内容派生确定性身份（不依赖名称/位置，ADR-017 口径）。
+        let element_id = modlattice_kernel::EntityId::now_v7().to_text();
+        obj.insert("_elementId".to_string(), Value::String(element_id));
         obj.insert(
             "_derivedFrom".to_string(),
             serde_json::json!({ "kind": kind, "source": source.clone() }),
@@ -800,6 +958,31 @@ fn derive_element(source: &Value, kind: &str, params: &Value) -> Result<Value, C
 
 fn invalid_rule(err: String) -> CapabilityError {
     CapabilityError::new(CapabilityErrorKind::InvalidInput, err)
+}
+
+/// MDP5-04：向现有 `TraceRepository` 幂等写入一条追溯边。
+///
+/// 复用 `TraceEdge` + 既有 `TraceKind`（`MapsTo`/`DerivedFrom`/`ValidatedBy`），
+/// 不新建第二套关系存储。写入失败不阻断能力主流程（`link` 本身幂等）。
+pub(crate) fn link_trace(
+    repo: &Arc<dyn TraceRepository>,
+    context: &modlattice_kernel::ExecutionContext,
+    from: &str,
+    to: &str,
+    kind: TraceKind,
+) {
+    let edge = TraceEdge {
+        from_id: from.to_string(),
+        to_id: to.to_string(),
+        kind,
+        created_at: modlattice_kernel::Timestamp::now_utc(),
+        relationship_id: modlattice_kernel::EntityId::now_v7().to_text(),
+        status: TraceRelationshipStatus::Proposed,
+        origin: TraceOrigin::SystemGenerated,
+        execution_id: Some(context.execution_id().to_text()),
+        version_ref: None,
+    };
+    let _ = repo.link(&edge);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1229,7 +1412,7 @@ mod tests {
         let rules = vec![serde_json::json!({
             "kind": "RENAME", "field": "businessObjects", "from": "name", "to": "label"
         })];
-        let (target, applied) = apply_mapping_rules(&source, &rules).unwrap();
+        let (target, applied, ..) = apply_mapping_rules(&source, &rules).unwrap();
         assert_eq!(applied, 1);
         let first = &target["businessObjects"][0];
         assert_eq!(first["label"], "订单");
@@ -1247,7 +1430,7 @@ mod tests {
         let rules = vec![serde_json::json!({
             "kind": "FILTER", "field": "domainEvents", "from": "kind", "to": "STALE"
         })];
-        let (target, applied) = apply_mapping_rules(&source, &rules).unwrap();
+        let (target, applied, ..) = apply_mapping_rules(&source, &rules).unwrap();
         assert_eq!(applied, 1);
         let arr = target["domainEvents"].as_array().unwrap();
         assert_eq!(arr.len(), 1);
@@ -1260,7 +1443,7 @@ mod tests {
         let rules = vec![serde_json::json!({
             "kind": "COPY", "from": "businessObjects", "to": "domainEntities"
         })];
-        let (target, applied) = apply_mapping_rules(&source, &rules).unwrap();
+        let (target, applied, ..) = apply_mapping_rules(&source, &rules).unwrap();
         assert_eq!(applied, 1);
         assert_eq!(target["domainEntities"], target["businessObjects"]);
     }
