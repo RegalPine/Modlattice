@@ -52,6 +52,15 @@ ACCEPTED 只覆盖既有错误／状态／契约方向及 B01 明确失败行为
 8. **错误码稳定性**：17 码基线（`modlattice-kernel::error::code`）一经冻结不得删除或改义；新增码须经 ADR 登记；适配层可增加协议专用码但同一语义不得采用不同码。
 9. **契约一致性测试**：同一 Capability 经 REST/CLI/MCP 三入口必须产生相同业务语义（ARCH-014 §7.2），由 `tests/tri_contract_consistency.rs` 断言。
 
+   > **实测注（2026-12-23，主计划阶段 1 附带修正）**：本条冻结的是「三入口一致性必须由测试强制」这一决策本身，
+   > 但仓内**从未存在**名为 `tests/tri_contract_consistency.rs` 的文件（`git log --all --name-only` 无该路径）。
+   > 实际强制由 B08 交付的五个 tracked 用例分担：`modlattice/crates/modlattice-local/tests/cli_rest_parity.rs`、
+   > `modlattice/crates/modlattice-local/tests/rest_genuine_flow.rs`、`modlattice/crates/modlattice-rest/tests/api_contract_flow.rs`、
+   > `modlattice/crates/modlattice-mcp/tests/stdio_process_flow.rs`、`modlattice/crates/modlattice-mcp/tests/remote_mcp_flow.rs`
+   > （按真实用例名登记于 `docs/adr/RISK-LEDGER.md` R-3，已 CLOSED）。原句按 §16「历史不回写」保留，
+   > 该文件名已由 `modlattice/scripts/evidence-paths-check.py` 的 `stale-assertion` 豁免登记，
+   > 且判定器强制该豁免逐条落到上面仍存在的 tracked 文件上。
+
 ### 原 DEFERRED 子项处置
 
 | 子项 | 处置 |
@@ -73,7 +82,7 @@ POC-05 的 4 项 `tests/error_mapping.rs` 与 4 项 `tests/roundtrip.rs` 只覆�
 - 阶段 7 开始建设三契约适配层，以本记录的九条冻结决策为契约依据。
 - REST/CLI/MCP 适配器必须引用 `modlattice-kernel::error::code` 的稳定码，不得自带字面量。
 - 适配层只负责协议解析与结果序列化，领域业务规则统一经 `CapabilityExecutor` 执行。
-- 三契约一致性由架构测试强制（`tests/tri_contract_consistency.rs`）。
+- 三契约一致性由架构测试强制（`tests/tri_contract_consistency.rs`；实测落点见上文决策第 9 条的 2026-12-23 注）。
 - **可逆性**：**可逆**。本 ADR 冻结的是契约方向与映射规则，具体框架选型（HTTP 框架、CLI 解析库）由独立 ADR 管理，不影响领域语义。
 
 ## Risks
