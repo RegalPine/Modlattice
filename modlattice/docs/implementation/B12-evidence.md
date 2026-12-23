@@ -1684,14 +1684,20 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
    悬空路径（临时构造，不入库也不当证据）→ 退出码 **1** 且报告行逐字列出该路径原文；把 ADR-013
    豁免的 `verified_by` 换成不存在的路径 → **2**（“verified_by 自身解析不到”）；凭空追一条无关豁免 →
    **2**（“失效豁免”）；复位后再跑 → **0**。即本核查不是装饰性断言，判定器也不靠自觉。
-5. **定稿门禁复跑**（本批最终树，`MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1
-   bash scripts/check.sh`）→ **`CHECK_SH_EXIT=0`**，`target/gate/steps.tsv` **18 行 = 16 PASSED + 2
+5. **门禁复跑（核查器入库后的首轮，HEAD `5d30d7e`）**：`MODLATTICE_REQUIRE_P0_ENV=1
+   MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` → **`CHECK_SH_EXIT=0`**，
+   `target/gate/steps.tsv` **18 行 = 16 PASSED + 2
    BLOCKED、无 FAILED**；门禁日志第 28 行为 **`Ran 205 tests in 5.526s`**，即上面那 20 例是跑在门禁的
    `fixtures-scripts` 步内（不是旁路日志）。快照由 `scripts/steps-snapshot.py` 自己产出（dogfood）→
    `docs/implementation/acceptance/steps-macos-arm64-20261223T011123Z-5d30d7e.tsv`，与现场 steps **逐字节
    相同**、`INDEX.md` 自动追加该行执行身份 `EXEC-5d30d7e-38602-010635`；再以该快照独立复算
    `python3 scripts/acceptance-manifest.py --steps <绝对路径>` → **`{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／
    `ACC_EXIT=2` 不变**。
+6. **本批定稿轮复跑**（含 `--steps` fail-closed 修正与上面那 3 例新守卫，HEAD `f11d613`）：同命令
+   → **`CHECK_SH_EXIT=0`**、steps 仍 **18 行 = 16 PASSED + 2 BLOCKED**（仅 `p0-environment`／`fv-bench`
+   仍 BLOCKED）；`target/gate/gate.log:28` → **`Ran 208 tests in 6.095s`**。快照
+   `steps-macos-arm64-20261223T012431Z-f11d613.tsv`（执行身份 `EXEC-f11d613-59069-012048`）与现场逐
+   字节相同，独立复算仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／退出 **2**。
 
 ### 三个实测拓出的真问题
 
