@@ -1626,6 +1626,11 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
    「环境/外部阻塞：…」换成预检真实回读的 `status`。
 3. **不弹窗口**：本轮全程未创建 `native_window_smoke.rs`，真跑预检时 `tauri_native_window` 因缺 harness 直接
    NOT_EXECUTED（不执行任何命令），用户桌面未被弹窗口。
+4. **记录器块在真宿主无桩直开**（补上“只有桩证据”那一块）：把 `check.sh:211-221` 原样取出交给真实 bash，
+   只把 `record` 定义成本地写 steps 文件的实现、`run_step` 定义成只打印不执行（全程不调 cargo/tauri 命令），`export
+   MODLATTICE_GATE_TAURI_WINDOW=1` 后执行 → `BLOCK_EXIT=0`，记录为
+   `tauri-native-window\tBLOCKED\t缺真窗口 smoke 用例（native_window_smoke.rs）／tauri CLI／图形会话：不以 feature 编译冒充真实窗口`，
+   且 `run_step` 包装器未被调用——即本机开了开关也不会去拉真窗口。
 
 ### 边界（本批不翻任何一项）
 
