@@ -1,0 +1,207 @@
+[
+  {
+    "doc": "docs/adr/MLT-ADR-013-rest-cli-mcp-contract.md",
+    "path": "tests/tri_contract_consistency.rs",
+    "category": "stale-assertion",
+    "reason": "ADR-013 决策第 9 条把三契约一致性断言系于一个从未入库的文件名；实际由 B08 交付的五个 tracked 用例分别覆盖（RISK-LEDGER R-3 已按真实用例名 CLOSED）。已于该 ADR 内加 2026-12-23 实测注，原句按 §16 历史不回写保留。",
+    "verified_by": [
+      "modlattice/crates/modlattice-local/tests/cli_rest_parity.rs",
+      "modlattice/crates/modlattice-local/tests/rest_genuine_flow.rs",
+      "modlattice/crates/modlattice-rest/tests/api_contract_flow.rs",
+      "modlattice/crates/modlattice-mcp/tests/stdio_process_flow.rs",
+      "modlattice/crates/modlattice-mcp/tests/remote_mcp_flow.rs",
+      "docs/adr/RISK-LEDGER.md"
+    ]
+  },
+  {
+    "doc": "docs/adr/MLT-ADR-031-acceptance-external-job-closure.md",
+    "path": "crates/modlattice-desktop/tests/native_window_smoke.rs",
+    "category": "planned-or-normative",
+    "reason": "该句在说明真窗口 smoke harness 尚缺、故 tauri-native-window 只能记 BLOCKED；写的是待建落点，不是已存在的证据。",
+    "verified_by": ["modlattice/scripts/check.sh", "modlattice/scripts/environment-check.py"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B02-evidence.md",
+    "path": "modlattice/target/gate",
+    "category": "gitignored-artifact",
+    "reason": "门禁运行期产物目录，被 gitignore；该句把它当现场输出位置而非可核对入库证据。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/B03-evidence.md",
+    "path": "src/tenant_id.rs",
+    "category": "quoted-source-text",
+    "reason": "同句已写明「计划原文写的是 src/tenant_id.rs，实际落在 identity/ 子模块」，被引述的旧路径按原样保留。",
+    "verified_by": ["modlattice/crates/modlattice-kernel/src/identity/tenant_id.rs"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B10-evidence.md",
+    "path": "src/scoped.rs",
+    "category": "superseded-batch",
+    "reason": "B10 整篇按 MLT-ADR-014 的存储收敛判为已作废（SUPERSEDED），头部横幅明示 PostgreSQL 侧文件已随 crate 一并移除。",
+    "verified_by": ["docs/adr/MLT-ADR-014-storage-tech.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B10-evidence.md",
+    "path": "src/business.rs",
+    "category": "superseded-batch",
+    "reason": "同上：`modlattice-storage-postgres` 已从代码、workspace 成员与依赖矩阵移除，本行是当时批次的事实登记，不回写。",
+    "verified_by": ["docs/adr/MLT-ADR-014-storage-tech.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B10-evidence.md",
+    "path": "tests/server_two_tenant_flow.rs",
+    "category": "superseded-batch",
+    "reason": "PG 双池 + RLS 跨租户用例随该方案作废；现行同口径隔离回读由 SQLite 侧用例承接。",
+    "verified_by": ["docs/adr/MLT-ADR-014-storage-tech.md", "modlattice/crates/modlattice-storage-sqlite/tests/tenant_scope_gate.rs"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B10-evidence.md",
+    "path": "tests/pool_limits.rs",
+    "category": "superseded-batch",
+    "reason": "admin＋mlt_app 双池预算用例属已作废的 PostgreSQL 方案，随 crate 移除；本行保留为历史现场。",
+    "verified_by": ["docs/adr/MLT-ADR-014-storage-tech.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B10-evidence.md",
+    "path": "tests/migration_recovery.rs",
+    "category": "superseded-batch",
+    "reason": "内嵌 0001..0016 迁移恢复用例属已作废的 PostgreSQL 方案；现行迁移恢复事实由 SQLite 侧用例承载。",
+    "verified_by": ["docs/adr/MLT-ADR-014-storage-tech.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B11-evidence.md",
+    "path": "modlattice/target",
+    "category": "gitignored-artifact",
+    "reason": "该句在说明产物落在 gitignored 的 target 目录、不入库，不作为可核对证据路径使用。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/B11-evidence.md",
+    "path": "tests/functional.rs",
+    "category": "generated-project-output",
+    "reason": "生成工程内的 GT 套件产物，由模板渲染出来、随工程落盘不入库；模板本体 tracked。",
+    "verified_by": ["modlattice/examples/taskflow/prototype/templates/tests/functional_test.rs.j2"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B11-evidence.md",
+    "path": "apps/workbench/dist",
+    "category": "gitignored-artifact",
+    "reason": "前端构建产物目录，被 gitignore；句中用于说明产物形态而非入库证据。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/B11-evidence.md",
+    "path": "crates/modlattice-desktop/gen",
+    "category": "gitignored-artifact",
+    "reason": "Tauri 生成的 icons/schemas 目录被 gitignore，该句写明其不入库、改由 gen 产物现场核对。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "tests/functional.rs",
+    "category": "generated-project-output",
+    "reason": "生成工程 GT 套件产物，不入库；渲染来源 tracked，逐条 GT 判定另有 tracked 用例。",
+    "verified_by": [
+      "modlattice/examples/taskflow/prototype/templates/tests/functional_test.rs.j2",
+      "modlattice/examples/taskflow/tests/functional_tests_gt.rs"
+    ]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "modlattice/.verify-taskflow",
+    "category": "historical-mention",
+    "reason": "记录本批曾把取证目录误建在 workspace 之内（导致生成工程被判定属于 cargo workspace），同句已写明整体移到仓库根 `.verify-taskflow/` 后复跑取到全绿。",
+    "verified_by": ["modlattice/docs/implementation/B12-evidence.md", ".gitignore"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "apps/workbench/node_modules/.bin",
+    "category": "gitignored-artifact",
+    "reason": "依赖安装产物目录被 gitignore，该句用它说明本地宿主可用性。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "tests/tag_incremental.rs",
+    "category": "generated-project-output",
+    "reason": "C7 模型化渲染新增的产物文件，落生成工程内不入库；生成规则与用例本体 tracked。",
+    "verified_by": [
+      "modlattice/examples/taskflow/src/e2e/phase4_generation.rs",
+      "modlattice/examples/taskflow/tests/functional_tests_gt.rs"
+    ]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "modlattice/target",
+    "category": "gitignored-artifact",
+    "reason": "该句明写「原始失败现场只留在 gitignored 目录，刻意不作为文档里的可核对证据路径」。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "crates/modlattice-desktop/tests",
+    "category": "planned-or-normative",
+    "reason": "该句描述真窗口 smoke harness 应当放置的目录，尚未创建（需图形会话真跑许可），故是待建落点。",
+    "verified_by": ["modlattice/scripts/check.sh"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "tests/native_window_smoke.rs",
+    "category": "planned-or-normative",
+    "reason": "预检与记录器引用的 harness 文件名，缺它正是 tauri-native-window 记 BLOCKED 的原因；两侧均有 tracked 判定逻辑。",
+    "verified_by": ["modlattice/scripts/environment-check.py", "modlattice/scripts/check.sh"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/F7-evidence.md",
+    "path": "docs/implementation/_raw",
+    "category": "gitignored-artifact",
+    "reason": "原始日志目录被 `modlattice/.gitignore:7` 排除，该句是声明不入库、摘录承载。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/FVP2-evidence.md",
+    "path": "src/contract",
+    "category": "planned-or-normative",
+    "reason": "该句是 FVP3-01 的应然规划（把 tests/ 内加载逻辑提升为 src/contract/ 生产级 Registry），非既有落点。",
+    "verified_by": ["modlattice/crates/modlattice-formal/src/contracts.rs"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/FVP5-evidence.md",
+    "path": "docs/fv/FREEZE-CANDIDATES.md",
+    "category": "quoted-source-text",
+    "reason": "该句为 F-7 偏离说明，引述的是计划卡面字面路径；同句已写明实际落点与不放宽门禁的理由。",
+    "verified_by": ["modlattice/docs/implementation/FVP5-FREEZE-CANDIDATES.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/MDP0-evidence.md",
+    "path": "modlattice/docs/implementation/_raw/mdp0-xref-before.log",
+    "category": "gitignored-artifact",
+    "reason": "§8 标题即写明「原始日志（本地，gitignored）」，原件不入库、以摘录承载。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/MDP0-evidence.md",
+    "path": "modlattice/docs/implementation/_raw/mdp0-xref-after.log",
+    "category": "gitignored-artifact",
+    "reason": "同上：`_raw/` 被 `modlattice/.gitignore:7` 排除，§4 D4 已登记该偏离口径。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/MDP0-evidence.md",
+    "path": "modlattice/docs/implementation/_raw/mdp0-xref-mutation.log",
+    "category": "gitignored-artifact",
+    "reason": "变异注入全过程日志同属 `_raw/` 本地现场，不入库。"
+  },
+  {
+    "doc": "modlattice/docs/implementation/MDP0-evidence.md",
+    "path": "modlattice/target/gate/bench.json",
+    "category": "gitignored-artifact",
+    "reason": "§10/§11 正在讨论「把 gitignored 运行期产物当证据路径」这一缺陷本身，非引用其作为证据。",
+    "verified_by": ["modlattice/docs/implementation/FVP3-evidence.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/MDP0-evidence.md",
+    "path": "modlattice/target/gate/fv-z3.json",
+    "category": "gitignored-artifact",
+    "reason": "同上：该路径是 §11 改前状态（已改指 FVP4-evidence.md），保留原文以呈现确因与闭合过程。",
+    "verified_by": ["modlattice/docs/implementation/FVP4-evidence.md"]
+  },
+  {
+    "doc": "modlattice/docs/implementation/MDP0-evidence.md",
+    "path": "modlattice/target",
+    "category": "gitignored-artifact",
+    "reason": "该句说明干净 worktree 里 `modlattice/target` 整体不存在，是缺陷描述而非证据声称。"
+  }
+]
