@@ -45,12 +45,14 @@ G3_open := P0_closed ∧ P1_closed ∧ P2_closed ∧ Phase8_VERIFIED
 | (a2) P1_closed | 读计划 §4 六列状态 + `MDP1-evidence.md` 逐卡 | MDP1-01~07 全 VERIFIED | **TRUE** | G2 解除 ≠ G3 解除（计划 §4 Exit 明示 P3 仍受 G3） |
 | (a3) P2_closed | 读计划 §5 六列状态 + `MDP2-evidence.md §3/§0` | MDP2-01~07 全 VERIFIED | **TRUE** | `xref EXIT=0` 不构成 P2 验收（MDP2 §0）；本处仅取「卡已 VERIFIED」这一事实 |
 | (b1) B11_done | 读主计划 `Modlattice 分阶段实现计划.md` B11 行 + `B11-evidence.md` 顶部 | 「B11 整批仍未完成」；三切片已交付、主流程浏览器端到端回读与 Tauri 窗口缺 | **FALSE** | 「§A 三项已交付」≠「B11 整批 VERIFIED」 |
-| (b2) B12_VERIFIED | 读 `B12-evidence.md` 顶部状态横幅 **+ 命令级实测**：只读跑 `python3 scripts/acceptance-manifest.py`（无 `--write`，不落 `steps.tsv`）；`external:true` 必需 job 取自 `scripts/acceptance-manifest.json` | 横幅「B12 整批**未开始**，M8 未达成」（仅 B12-0 治理对齐）；**命令实测** `总验收判定：BLOCKED / 退出码 2`，4 个 `external:true` job（linux-sandbox / tauri-native-window / node22-browser-baseline / remote-ci）**全部 `[BLOCKED]`**、核心 16 job `NOT_RECORDED`［原始输出:`_raw/mdp3-acceptance-verdict.txt`（gitignored，可复算）］ | **FALSE** | 本机核心六步全绿 ≠ 总验收 PASSED；B12-0 完成 ≠ B12 VERIFIED；`verdict=PASSED` 是 B12_VERIFIED 的硬前置，实测 BLOCKED 直接证伪 |
+| (b2) B12_VERIFIED | 读 `B12-evidence.md` 顶部状态横幅 **+ 命令级实测**：只读跑 `python3 scripts/acceptance-manifest.py`（无 `--write`，不落 `steps.tsv`）；`external:true` 必需 job 取自 `scripts/acceptance-manifest.json` | 横幅「B12 整批**未开始**，M8 未达成」（仅 B12-0 治理对齐）；**命令实测** `总验收判定：BLOCKED / 退出码 2`，4 个 `external:true` job（linux-sandbox / tauri-native-window / node22-browser-baseline / remote-ci）**全部 `[BLOCKED]`**、核心 16 job `NOT_RECORDED`［原始输出:`_raw/mdp3-acceptance-verdict.txt`（gitignored，可复算）］ | **FALSE** | 本机核心六步全绿 ≠ 总验收 PASSED；B12-0 完成 ≠ B12 VERIFIED；`verdict=PASSED` 是 B12_VERIFIED 的硬前置，实测 BLOCKED 直接证伪［**2026-12-23 加注**：本行引的横幅原文与「核心 16 job `NOT_RECORDED`」均为当时现场；横幅措词已订正为「未达 VERIFIED」（`B12-evidence.md:1-6` 及其末节「横幅措词订正的现场」），现值复算为 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／`ACC_EXIT=2`，无记录的 step 只剩 4 个外部项——**两句都不改本行 FALSE**］ |
 | (b3) M8_done | 读 `M8-evidence.md` 顶部状态横幅 + 残余五项 | 「A6 已闭合 ≠ M8 已达成 ≠ B12 可判 VERIFIED」——仅 A6 出口判据闭合 | **FALSE** | 单出口项闭合不得聚合为里程碑达成 |
 
 **证据路径可 ls 性**（判据字面要求）：`ls modlattice/docs/implementation/{B11,B12,M8,F7}-evidence.md` 全命中——即「阶段 8 相关证据路径」存在，但其内容**证明的是「未达 VERIFIED」**，非「已 VERIFIED」。故 MDP3-06 正向判据（「阶段 8 VERIFIED 的证据路径可 ls」中的 VERIFIED 语义）**不成立**。
 
 **一处文档漂移登记**：主计划 B12 行措辞为「未达 VERIFIED，但已不再是未开始」，而 `B12-evidence.md` 横幅为「B12 整批未开始」——两者在「是否已开始」上口径不一，但**一致判定 B12 未达 VERIFIED**。准入结论以证据文件横幅为准（更保守），漂移本身不改判定。
+
+> **该漂移已于 2026-12-23 消解（不回写本段原文）**：证据侧核实后确认主计划那句才是符合事实的——`B12-evidence.md` 已有 33 个 `## ` 节（含 A4～A7、B12-T1／T2／T3／T3b 与阶段 2 的 C1／C2／C4／C5／C6／C7／C8／C9，12 个提交号逐个以 `git cat-file -e` 核实存在），而「整批未开始」是 B12-0 当日的陈旧措词。现把该横幅与标题据实订正为「未达 VERIFIED」并附现场，两侧口径趋于一致；**准入结论不变**：`B12_VERIFIED` 仍 FALSE，且现在更直接地由 `verdict=BLOCKED`／`ACC_EXIT=2` 支撑，不再依赖一句误述。
 
 ## 4. 可证伪总结论
 

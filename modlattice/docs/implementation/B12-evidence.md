@@ -1,9 +1,19 @@
-# B12 证据（当前仅覆盖 B12-0 治理对齐）
+# B12 证据（逐批追加，含实施项 1～9 对表节）
 
-> **状态横幅（必读）**：B12 整批**未开始**，M8 **未达成**。本文件目前只登记计划 §五 B12 第 0 项
-> 「治理文档与门禁预检对齐」（= 计划 §十一 **A1**）的完成情况与取证。
-> B12 主体（全 GT／GP-E01～18 逐项内容验证／真实前后端构建／浏览器／增量／跨重启／跨平台 CI／
-> `M8-evidence.md`）**均无证据**，不得由本文件推断。
+> **状态横幅（必读）**：B12 **未达 VERIFIED**，M8 **未达成**。判定依据是命令级实测而非措词：
+> `python3 scripts/acceptance-manifest.py` → `总验收判定：BLOCKED`（退出码 2，`{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`），
+> 其中 4 个 `external:true` 必需 job（`linux-sandbox`／`tauri-native-window`／`node22-browser-baseline`／`remote-ci`）
+> 无任何真实 runner 记录。本文件已覆盖计划 §五 B12 第 0 项（治理对齐）与其后的 A4～A7、B12-T1／T2／T3／T3b、
+> 阶段 2 的 C1／C2／C4／C5／C6／C7／C8／C9 与阶段 1 门禁变更单，共 33 个 `## ` 节（含本文件末节）；「九项对表」现仅
+> **实施项 7（CI 按真实环境划分并真跑）** 判「未闭合（环境阻塞）」，其余已闭合或后半句已承接。
+> **不得由本文件推断 B12 已验收，也不得据「批次已开始」推断外部维度已验。**
+
+> **横幅措词订正（2026-12-23，就地加注，不回写判定）**：本横幅与标题在 HEAD `d905637`（2026-12-21，B12-0 当日）
+> 原写「B12 证据（当前仅覆盖 B12-0 治理对齐）」与「B12 整批**未开始**……B12 主体……**均无证据**」。该措词已被后续
+> 批次证伪：上述 `model-p3/C*` 与门禁变更单的取证节都在本文件里（12 个提交号逐个以 `git cat-file -e` 核实存在），
+> 且 `docs/plans/Modlattice 分阶段实现计划.md:18` 早已写为「未达 VERIFIED，但已不再是『未开始』」——两处口径本就不一致。
+> 此订正只拆**已不成立的旧说法**，**不构成任何翻绿**：`verdict=BLOCKED`、6 项 BLOCKED、撤横幅的前置（主计划阶段 4 合取支）
+> 一字未改。现场与可复核命令见本文件末节「横幅措词订正的现场」。
 
 ## B12-0 范围与结论
 
@@ -1969,6 +1979,38 @@ AGGREGATE_EXIT=2
 | 独立复算 | `python3 scripts/acceptance-manifest.py` → `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`ACC_EXIT=2`（与基线逐项一致） |
 | 聚合链 dogfood | 对上述新一轮快照重跑 `steps-aggregate.py --require-passed`（聚合器按文件名与时间戳选择，不依赖 git tracked）→ 选中 `commit=8e7c043`、keys=18、`verdict=BLOCKED`、**`AGGREGATE_EXIT=2`**（12 份陈旧快照逐条点名弃用，新轮不被历史掩盖） |
 | 守卫全量 | `Ran 235 tests / OK`；`evidence-paths-check.py` → `EVP_EXIT=0`（本批未新增豁免） |
+
+## 追加（2026-12-23）：横幅措词订正的现场
+
+动机：回答「P3 收口了吗」时逐条复核本文件，发现顶部横幅的「整批未开始／B12 主体均无证据」与同文件正文早已不符。
+这类漂移是**双向**的——虚报进度会让验收失真，低估进度同样会让后续判定失去可核对的落点（读者会以为下面 33 个节不存在）。
+本批**只改措词，不改任何判定**，因此不走「阶段 4 撤横幅」那条需要 VERIFIED 的路径。
+
+### 订正前后对照
+
+| 位置 | 原文（HEAD `d905637` 起） | 现文 | 依据 |
+| --- | --- | --- | --- |
+| 标题 | 「B12 证据（当前仅覆盖 B12-0 治理对齐）」 | 「B12 证据（逐批追加，含实施项 1～9 对表节）」 | `grep -c "^## "` 现 **33**（订正前 32，差 1 即本末节）；`grep -c "已闭合"` 现 13（订正前 11） |
+| 横幅第 1 句 | 「B12 整批**未开始**」 | 「B12 **未达 VERIFIED**」 | `verdict=BLOCKED` 才是判据；「未开始」是状态误述 |
+| 横幅第 2 句 | 「只登记……第 0 项……的完成情况与取证」 | 列出第 0 项之后的 A4～A7、B12-T1／T2／T3／T3b、C1／C2／C4／C5／C6／C7／C8／C9、阶段 1 变更单 | 逐节在本文件可见 |
+| 横幅第 3 句 | 「B12 主体（全 GT／GP-E01～18……）**均无证据**」 | 改为「九项对表现仅实施项 7 判未闭合（环境阻塞）」 | 本文件「九项对表」节实测原值 |
+
+### 现场取证（全部本轮真实执行）
+
+| 项 | 结果 |
+| --- | --- |
+| 引用面反查 | `git grep -n "整批未开始\|整批\*\*未开始"` → 恰 3 处：本文件 `:3`（横幅本体）＋ `MDP3-evidence.md:48`／`:53`（引它作 §3(b2) 证据与漂移登记）；两处已同步就地加注 |
+| 标题文本引用 | `git grep -n "当前仅覆盖 B12-0"` → 仅本文件 `:1` 一处，改名无外部依赖 |
+| 提交存在性 | `git cat-file -e <sha>^{commit}` 对 `2a441e5`（C1）／`abacd60`、`0a1ff38`（C2）／`28ea7f5`（C5）／`daa386d`（C6）／`f7e98b4`（C7）／`5faa8e2`、`c41fee0`、`743bdae`、`aba1b83`、`e93d1dd`（C8）／`fad4e86`（C9）**逐个 OK，零 MISSING** |
+| 只读复算 | `python3 scripts/acceptance-manifest.py` → `总验收判定：BLOCKED`、`合计：{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、**`ACC_EXIT=2`**（6 项 BLOCKED：`fv-bench`、`p0-environment`、`linux-sandbox`、`tauri-native-window`、`node22-browser-baseline`、`remote-ci`） |
+| 清单↔记录器双向对表 | `acceptance-manifest.json` 22 个必需 step：`check.sh` 写入集 ⊇ step 集（无孤儿记录）、最新快照 key 集 ⊆ step 集（无进不了总验收的记录）、只有 4 个 step 本轮无记录且正是上述外部四项 |
+| 守卫 | `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` → `Ran 235 tests / OK`、`FIXTURES_EXIT=0`（工作树未被本批之外的动作改动） |
+
+### 边界
+
+- 本批**没有**改动 `acceptance-manifest.py`／`check.sh`／`ci.yml`／任何脚本与代码，**没有**新增或删除必需项、**没有**降级阈值。
+- 撤除「未达 VERIFIED」声明仍按主计划阶段 4 的前置执行（`acceptance.verdict=PASSED` ∧ 九项对表未闭合列全空 ∧ 4 external job 真 runner PASSED），本批不预判。
+- `MDP3-evidence.md` 的 G3 谓词求值不受影响：其 §3(b2) 的 FALSE 由 `verdict=BLOCKED` 独立支撑，横幅措词只是当时的旁证。
 
 
 
