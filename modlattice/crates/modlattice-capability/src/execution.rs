@@ -33,6 +33,7 @@ use crate::error::{CapabilityError, CapabilityErrorKind};
 use crate::handler::CapabilityInput;
 use crate::idempotency::PriorExecution;
 use crate::identity::{CapabilityId, CapabilityVersion};
+use crate::permission::Delegation;
 use crate::status::ExecutionStatus;
 
 /// 执行类型（MLT-ARCH-011 §7.2 十种执行活动分类）。
@@ -155,6 +156,11 @@ pub struct CapabilityExecutionRequest {
     pub input: CapabilityInput,
     /// 幂等键（策略要求去重时必填，见 `idempotency.rs`）。
     pub idempotency_key: Option<String>,
+    /// 宿主可信侧解析出的 Agent 委托（§8.2）。
+    ///
+    /// 只能由装配/服务层从可信存储注入，**永不**取自客户端输入体（`new` 恒置 `None`）；
+    /// 缺省 `None` 使 REST/CLI 及既有测试形状零回归。委托不参与输入摘要（`input_digest` 只取 `input`）。
+    pub delegation: Option<Delegation>,
 }
 
 impl CapabilityExecutionRequest {
@@ -172,7 +178,17 @@ impl CapabilityExecutionRequest {
                 .map_err(|err| CapabilityError::from_domain_error(&err))?,
             input: CapabilityInput::new(input),
             idempotency_key: normalize_key(idempotency_key),
+            delegation: None,
         })
+    }
+
+    /// 贴入一份宿主可信侧解析的委托（§8.2 通道）。
+    ///
+    /// 唯一合法调用点是装配/应用层从可信委托存储解析之后；协议适配器/客户端不得据此伪造。
+    #[must_use]
+    pub fn with_delegation(mut self, delegation: Delegation) -> Self {
+        self.delegation = Some(delegation);
+        self
     }
 
     /// 键归一：全空白等同缺键（避免「键存在但没意义」绕过 §9.1 的必填判定）。

@@ -37,10 +37,10 @@ use modlattice_capability::{
 use modlattice_kernel::TenantId;
 use modlattice_repository::{
     ApprovalRepository, BaselineRepository, CapabilityRegistryRepository, ContentStore,
-    DispatchRepository, EvidenceRepository, ExecutionRepository, GenerationRepository,
-    MappingRepository, ModelRepository, ProjectBaselineRepository, ProjectRepository,
-    PrototypeRegistryRepository, RepositoryResult, SchemaRepository, TraceRepository,
-    ValidationResultRepository, WorkspaceRepository,
+    DelegationRepository, DispatchRepository, EvidenceRepository, ExecutionRepository,
+    GenerationRepository, MappingRepository, ModelRepository, ProjectBaselineRepository,
+    ProjectRepository, PrototypeRegistryRepository, RepositoryResult, SchemaRepository,
+    TraceRepository, ValidationResultRepository, WorkspaceRepository,
 };
 use modlattice_security::AuthorizationService;
 use modlattice_storage_sqlite::SqliteStore;
@@ -221,6 +221,13 @@ impl RepositorySet {
         Arc::clone(&self.store) as Arc<dyn WorkspaceRepository>
     }
 
+    /// 委托端口（§8.2 委托签发通道：`delegate`/`revoke` CLI 与宿主装配层唯一写入口，
+    /// MCP 执行经 [`crate::delegation_bridge::StoreDelegationResolver`] 读回可信委托）。
+    #[must_use]
+    pub fn delegations(&self) -> Arc<dyn DelegationRepository> {
+        Arc::clone(&self.store) as Arc<dyn DelegationRepository>
+    }
+
     /// 验证结果端口（B11 剩余 §1：模型详情的 `validation_status` 唯一真实来源，
     /// 不以固定 PASSED 冒充）。
     #[must_use]
@@ -370,6 +377,22 @@ impl CoreRuntime {
     #[must_use]
     pub fn store(&self) -> &Arc<SqliteStore> {
         self.repositories.store()
+    }
+
+    /// 委托解析端口（§8.2 委托签发通道）：把可信 `delegations` 表适配为
+    /// [`modlattice_capability::DelegationResolver`]，供宿主注入 MCP 专用的
+    /// [`CapabilityExecutionService`]（`with_delegation_resolver`）。REST/CLI 不注入即为 `None` 行为。
+    #[must_use]
+    pub fn delegation_resolver(&self) -> Arc<dyn modlattice_capability::DelegationResolver> {
+        Arc::new(crate::delegation_bridge::StoreDelegationResolver::new(
+            self.repositories.delegations(),
+        ))
+    }
+
+    /// 委托仓储端口（§8.2：`delegate`/`revoke` 签发与撤销的唯一可信写入入口）。
+    #[must_use]
+    pub fn delegations(&self) -> Arc<dyn DelegationRepository> {
+        self.repositories.delegations()
     }
 
     /// Prototype Registry 端口（宿主据此发布 `prototype.*` 能力，B06 §1）。

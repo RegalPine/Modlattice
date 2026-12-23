@@ -14,6 +14,8 @@
 
 use std::path::{Path, PathBuf};
 
+use modlattice_kernel::ActorId;
+
 /// 本地数据目录管理器。
 #[derive(Debug, Clone)]
 pub struct DataDirectory {
@@ -27,6 +29,41 @@ pub const PROTOTYPES_DIR: &str = "prototypes";
 pub const EXECUTIONS_DIR: &str = "executions";
 pub const LOGS_DIR: &str = "logs";
 pub const DB_FILE: &str = "repo.db";
+
+/// 本地稳定 MCP agent 身份文件名（落在数据目录根下）。
+///
+/// §8.2 委托通道需要跨进程稳定的 Agent 身份：`delegate` CLI 按此 id 签发委托，
+/// stdio 会话用同一 id 作为执行主体，两者才能匹配。写入失败时回退到临时生成
+/// （仅影响本次进程，不阻断启动）。
+pub const AGENT_ID_FILE: &str = "mcp_agent_id";
+
+/// 环境变量：显式指定本地数据目录（绝对或相对路径均可）。
+pub const DATA_DIR_ENV: &str = "MODLATTICE_DATA_DIR";
+
+/// 解析本地数据目录的默认根路径。
+///
+/// 优先级：
+/// 1. 环境变量 [`DATA_DIR_ENV`]（`MODLATTICE_DATA_DIR`）；
+/// 2. `$HOME/.modlattice`（绝对路径，不依赖进程工作目录）；
+/// 3. 回退到相对路径 `.modlattice`。
+///
+/// 之所以不再直接用相对路径 `.modlattice`：stdio／MCP 场景下进程的当前工作目录
+/// 可能是只读位置（如 macOS 上受 SIP 保护的 `/`），`create_dir_all` 会报
+/// `Read-only file system (os error 30)`。落到可写的用户目录才能稳定启动。
+#[must_use]
+pub fn default_data_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var(DATA_DIR_ENV)
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir);
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.trim().is_empty()
+    {
+        return PathBuf::from(home).join(".modlattice");
+    }
+    PathBuf::from(".modlattice")
+}
 
 impl DataDirectory {
     /// 从根路径创建数据目录管理器。
@@ -71,6 +108,30 @@ impl DataDirectory {
     #[must_use]
     pub fn logs_dir(&self) -> PathBuf {
         self.root.join(LOGS_DIR)
+    }
+
+    /// 获取稳定 MCP agent 身份文件路径。
+    #[must_use]
+    pub fn agent_id_path(&self) -> PathBuf {
+        self.root.join(AGENT_ID_FILE)
+    }
+
+    /// 读取或首次生成并落盘本地稳定的 MCP agent 身份（§8.2 委托通道）。
+    ///
+    /// 幂等：文件存在且内容可解析为合法 [`ActorId`] 则直接返回；否则生成新 id 并写入。
+    /// 写入失败不阻断（返回新生成的 id，仅影响跨进程稳定性）。
+    pub fn mcp_agent_id(&self) -> ActorId {
+        let path = self.agent_id_path();
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(actor) = ActorId::parse(text.trim())
+        {
+            return actor;
+        }
+        let actor = ActorId::generate();
+        // 先保证目录存在，再落盘；任何 I/O 失败都降级为“仅本次进程使用”。
+        let _ = std::fs::create_dir_all(&self.root);
+        let _ = std::fs::write(&path, actor.to_text());
+        actor
     }
 
     /// 确保数据目录结构存在（创建缺失的子目录）。

@@ -23,9 +23,11 @@ use modlattice_adapter_common::execution_bridge::{
     Receipt,
 };
 use modlattice_capability::{
-    CapabilityExecutionRequest, CapabilityExecutionResult, CapabilityExecutor, CapabilityResult,
+    Availability, CapabilityDescriptor, CapabilityExecutionRequest, CapabilityExecutionResult,
+    CapabilityExecutor, CapabilityId, CapabilityResult, CapabilityStatus, CapabilityVersion,
+    ExecutionMode, HandlerId, RiskLevel, SideEffect,
 };
-use modlattice_kernel::ExecutionContext;
+use modlattice_kernel::{EntityId, ExecutionContext, ExecutionId, Timestamp};
 use modlattice_mcp::protocol::transport::run_stdio;
 use modlattice_mcp::{McpGateway, McpIdentityResolver, ToolRegistry};
 
@@ -103,24 +105,65 @@ impl ExecutionAdmission for StubAdmission {
     }
 }
 
-/// 未启动传输不应被调用的执行器占位。
-struct NoopExecutor;
+/// 同步回显执行器：把网关透传的幂等键写进输出，让父进程跨进程断言 §9.1 修复。
+///
+/// 只验“网关把键透传到执行器”这一接线事实；§9.1 本体（无键拒绝/同键复用）
+/// 属 [`modlattice_capability`] 侧职责，已由该 crate 用例覆盖。
+struct SyncEchoExecutor;
 
-impl CapabilityExecutor for NoopExecutor {
+impl CapabilityExecutor for SyncEchoExecutor {
     fn execute(
         &self,
         _context: &ExecutionContext,
-        _request: &CapabilityExecutionRequest,
+        request: &CapabilityExecutionRequest,
     ) -> CapabilityResult<CapabilityExecutionResult> {
-        panic!("stdio 传输测试不应触发同步业务执行")
+        let output = serde_json::json!({
+            "observed_key": request.idempotency_key.clone(),
+        });
+        Ok(CapabilityExecutionResult::succeeded(
+            ExecutionId::new(EntityId::now_v7()),
+            request.capability_id.clone(),
+            request.capability_version,
+            output,
+        ))
+    }
+}
+
+/// 构造一条同步能力描述符（工具名 = capability_id），供同步 call_tool 路径解析。
+fn sync_descriptor(id: &str) -> CapabilityDescriptor {
+    let capability_id = CapabilityId::parse(id).unwrap();
+    CapabilityDescriptor {
+        capability_id: capability_id.clone(),
+        name: format!("Sync {id}"),
+        description: "同步幂等键透传回归专用".to_string(),
+        domain: capability_id.namespace().to_string(),
+        version: CapabilityVersion::new(1, 0, 0),
+        input_schema: serde_json::json!({ "type": "object" }),
+        output_schema: serde_json::json!({ "type": "object" }),
+        required_permissions: vec![],
+        side_effects: vec![SideEffect::ReadOnly.as_str().to_string()],
+        execution_mode: ExecutionMode::Synchronous,
+        risk_level: RiskLevel::R0,
+        status: CapabilityStatus::Active,
+        availability: Availability {
+            discoverable: true,
+            executable: true,
+            recommended: true,
+            requires_explicit_grant: false,
+            blocked_reason: None,
+        },
+        handler_id: HandlerId::parse("sync.echo.v1").unwrap(),
+        registered_at: Some(Timestamp::now_utc()),
     }
 }
 
 fn build_gateway() -> McpGateway {
     McpGateway::new(
-        Arc::new(ToolRegistry::from_descriptors(vec![])),
+        Arc::new(ToolRegistry::from_descriptors(vec![sync_descriptor(
+            "sync.echo",
+        )])),
         Arc::new(modlattice_application::CapabilityExecutionService::new(
-            Arc::new(NoopExecutor),
+            Arc::new(SyncEchoExecutor),
         )),
         McpIdentityResolver::new(),
     )
@@ -246,6 +289,92 @@ fn stdio_subprocess_initialize_tools_and_call_share_admission() {
     );
 
     // 关闭 stdin → 子进程 EOF 正常退出。
+    drop(writer);
+    let _ = child.wait();
+}
+
+/// §9.1 回归：同步 `call_tool` 必须透传幂等键（而非恒 `None`）。
+///
+/// 覆盖三条取键通道，断言网关把非空键递到执行器：
+/// 1. `params._meta.idempotency_key` → 原样透传；
+/// 2. 顶层保留参数 `idempotency_key` → 读取并透传；
+/// 3. 二者皆无 → 一次性 `mcp-` 兜底键（不再被 §9.1 拒）。
+#[test]
+fn stdio_subprocess_sync_call_propagates_idempotency_key() {
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new(&exe)
+        .arg("--exact")
+        .arg(CHILD_TEST)
+        .env(CHILD_ENV, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("应能 spawn MCP stdio 子进程");
+
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut writer = stdin;
+    let mut reader = BufReader::new(stdout);
+
+    let mut send = |payload: &str| {
+        writer.write_all(payload.as_bytes()).unwrap();
+        writer.write_all(b"\n").unwrap();
+        writer.flush().unwrap();
+    };
+
+    // initialize 握手 + initialized 通知。
+    send(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}"#,
+    );
+    let init = read_json_line(&mut reader);
+    assert_eq!(init["id"], 1);
+    send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+
+    // 1. `_meta.idempotency_key` 原样透传。
+    send(
+        r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"sync.echo","_meta":{"idempotency_key":"K-meta"},"arguments":{"x":1}}}"#,
+    );
+    let with_meta = read_json_line(&mut reader);
+    assert_eq!(with_meta["id"], 5);
+    assert!(
+        with_meta["result"]["isError"].as_bool() != Some(true),
+        "带键调用不应报错: {with_meta}"
+    );
+    assert_eq!(
+        with_meta["result"]["structuredContent"]["observed_key"], "K-meta",
+        "_meta 键应原样透传到执行器: {with_meta}"
+    );
+
+    // 2. 顶层保留参数 `idempotency_key` 读取并透传。
+    send(
+        r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sync.echo","arguments":{"x":1,"idempotency_key":"K-arg"}}}"#,
+    );
+    let with_arg = read_json_line(&mut reader);
+    assert_eq!(with_arg["id"], 6);
+    assert_eq!(
+        with_arg["result"]["structuredContent"]["observed_key"], "K-arg",
+        "保留参数键应被读取并透传: {with_arg}"
+    );
+
+    // 3. 无键 → 一次性 `mcp-` 兜底键，不再触发 §9.1 INVALID_ARGUMENT。
+    send(
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sync.echo","arguments":{"x":1}}}"#,
+    );
+    let fallback = read_json_line(&mut reader);
+    assert_eq!(fallback["id"], 7);
+    assert!(
+        fallback["result"]["isError"].as_bool() != Some(true),
+        "缺省键调用不应被 §9.1 拒: {fallback}"
+    );
+    let observed = fallback["result"]["structuredContent"]["observed_key"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        observed.starts_with("mcp-"),
+        "无键应落一次性兜底键: {observed}"
+    );
+
     drop(writer);
     let _ = child.wait();
 }

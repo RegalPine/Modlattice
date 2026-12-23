@@ -101,6 +101,19 @@ impl McpIdentityResolver {
         }
     }
 
+    /// 以**持久化稳定**主体构造解析器（§8.2 委托通道）。
+    ///
+    /// 默认 [`new`](Self::new) 每次进程随机生成匿名主体，跨重启无法匹配已签发的委托；
+    /// 本地宿主改用数据目录里落盘的稳定 agent id，令 stdio 会话身份在不同进程间一致，
+    /// 从而 `delegate` CLI 签发的委托能被后续会话解析命中。actor_type 仍固定为
+    /// `McpClient`（不改判，保留 ADR-006 安全语义）。
+    #[must_use]
+    pub fn with_actor(actor: ActorId) -> Self {
+        Self {
+            anonymous_actor_id: actor,
+        }
+    }
+
     /// 将原始 MCP 来源信息转换为可信执行上下文。
     ///
     /// 安全默认策略：
@@ -224,6 +237,19 @@ mod tests {
 
         // 不同解析器的匿名主体不同（隔离）
         assert_ne!(ctx1.actor_id(), ctx2.actor_id());
+    }
+
+    #[test]
+    fn with_actor_yields_stable_identity_across_resolvers() {
+        // §8.2：本地宿主用持久化稳定 agent id，跨构造/跨进程身份一致。
+        let actor = ActorId::generate();
+        let raw = McpIdentityContext::empty();
+        let ctx1 = McpIdentityResolver::with_actor(actor).resolve(&raw);
+        let ctx2 = McpIdentityResolver::with_actor(actor).resolve(&raw);
+        assert_eq!(ctx1.actor_id(), actor);
+        assert_eq!(ctx2.actor_id(), actor);
+        // 但 actor_type 仍钉死为 McpClient（不改判）。
+        assert_eq!(ctx1.actor_type(), ActorType::McpClient);
     }
 
     #[test]

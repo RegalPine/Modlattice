@@ -25,7 +25,7 @@ use std::sync::Arc;
 use crate::error::ApplicationError;
 use modlattice_capability::{
     CapabilityError, CapabilityExecutionRequest, CapabilityExecutionResult, CapabilityExecutor,
-    forged_identity_field,
+    DelegationResolver, forged_identity_field, is_delegated_subject,
 };
 use modlattice_kernel::ExecutionContext;
 
@@ -35,12 +35,24 @@ const USE_EXECUTE: &str = "execute_capability";
 /// 能力执行服务：协议边界与执行器之间的唯一通道。
 pub struct CapabilityExecutionService {
     executor: Arc<dyn CapabilityExecutor>,
+    /// 宿主可信侧的委托解析器（§8.2）。`None` 表示未装配委托链（如 REST/CLI）。
+    delegation_resolver: Option<Arc<dyn DelegationResolver>>,
 }
 
 impl CapabilityExecutionService {
-    /// 以执行器端口构造。
+    /// 以执行器端口构造（不装配委托解析器）。
     pub fn new(executor: Arc<dyn CapabilityExecutor>) -> Self {
-        Self { executor }
+        Self {
+            executor,
+            delegation_resolver: None,
+        }
+    }
+
+    /// 注入宿主可信侧的委托解析器，启用 §8.2 委托通道（仅受委托主体路径生效）。
+    #[must_use]
+    pub fn with_delegation_resolver(mut self, resolver: Arc<dyn DelegationResolver>) -> Self {
+        self.delegation_resolver = Some(resolver);
+        self
     }
 
     /// 递交一次能力调用。
@@ -67,13 +79,21 @@ impl CapabilityExecutionService {
                 USE_EXECUTE,
             ));
         }
-        let request = CapabilityExecutionRequest::new(
+        let mut request = CapabilityExecutionRequest::new(
             capability_id,
             capability_version,
             input,
             idempotency_key,
         )
         .map_err(|error| ApplicationError::new(error.to_domain_error(), USE_EXECUTE))?;
+        // §8.2：仅对受委托主体（Agent / MCP 客户端）从宿主可信存储解析委托并贴入请求。
+        // 委托不来自客户端参数（入参无此路径），故不可被伪造；REST/CLI 等非委托主体不受影响。
+        if let Some(resolver) = self.delegation_resolver.as_ref()
+            && is_delegated_subject(context.actor_type())
+            && let Some(delegation) = resolver.resolve(&context.actor_id(), &request.capability_id)
+        {
+            request = request.with_delegation(delegation);
+        }
         self.executor
             .execute(context, &request)
             .map_err(|error| ApplicationError::new(error.to_domain_error(), USE_EXECUTE))

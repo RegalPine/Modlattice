@@ -158,7 +158,7 @@ impl CapabilityExecutorService {
         };
 
         // ── 5. 授权检查（§8.1：判定依据取自定义，不取自发现结果）───────────────
-        if let Err(reason) = self.authorize(context, definition, input_digest) {
+        if let Err(reason) = self.authorize(context, definition, input_digest, request) {
             return self.reject(context, &draft, ExecutionStatus::Pending, reason);
         }
 
@@ -230,7 +230,7 @@ impl CapabilityExecutorService {
                 // B03 §5：复用会把**既有执行的详情**（状态/输出摘要/身份）回带给调用方，
                 // 因此必须先过授权——未授权者不得用幂等探针读取他人/他次的执行结果。
                 // 授权是纯判定（不写执行记录）；拒绝即返回，不泄漏任何前次细节。
-                self.authorize(context, definition, input_digest)?;
+                self.authorize(context, definition, input_digest, request)?;
                 let reused = CapabilityExecutionResult::reused(&prior, request);
                 // 复用结论也必须自洽：§6.3「执行结果必须能关联 Execution Record」。
                 reused.ensure_coherent()?;
@@ -238,7 +238,7 @@ impl CapabilityExecutorService {
             }
             IdempotencyDecision::Conflict { prior, reason } => {
                 // B03 §5：冲突结论携既有执行身份，同样先授权再在可信范围内返回。
-                self.authorize(context, definition, input_digest)?;
+                self.authorize(context, definition, input_digest, request)?;
                 Err(CapabilityError::conflict(false, reason)
                     .with_execution(prior.execution_id)
                     .with_correlation(context.correlation_id()))
@@ -358,13 +358,14 @@ impl CapabilityExecutorService {
         elapsed > budget
     }
 
-    /// 授权判定（§8.1）。阶段 1 不接真实权限体系，故委托恒为 `None`：
-    /// 受委托主体（Agent / MCP 客户端）缺 Delegation 即拒（§16 安全测试项）。
+    /// 授权判定（§8.1）。委托取自请求上由宿主可信侧解析并贴入的 `delegation`（§8.2 通道）：
+    /// 服务层未注入解析器时该字段为 `None`，受委托主体（Agent / MCP 客户端）缺委托即拒（§16 安全项）。
     fn authorize(
         &self,
         context: &ExecutionContext,
         definition: &CapabilityDefinition,
         input_digest: modlattice_kernel::ContentDigest,
+        execution_request: &CapabilityExecutionRequest,
     ) -> Result<(), CapabilityError> {
         let version_text = definition.version().to_text();
         let request = AuthorizationRequest {
@@ -377,7 +378,7 @@ impl CapabilityExecutorService {
             actor_type: context.actor_type(),
             workspace_id: context.workspace_id(),
             project_id: context.project_id(),
-            delegation: None,
+            delegation: execution_request.delegation.as_ref(),
             now: context.timestamp(),
             correlation_id: Some(context.correlation_id()),
             execution_id: Some(context.execution_id()),
@@ -1156,7 +1157,8 @@ mod tests {
 
     #[test]
     fn delegated_subject_without_delegation_is_rejected() {
-        // §16 安全项：Agent 缺 Delegation 即拒；阶段 1 执行器没有委托来源。
+        // §16 安全项：Agent 缺 Delegation 即拒。§8.2 通道已存在，但 `new()` 缺省 `None`，
+        // 未由宿主可信侧贴入委托时受委托主体仍一律被拒（不静默放行）。
         let harness = Harness::active();
         let result = harness.execute_with(
             &context_as(ActorType::Agent),
@@ -1167,6 +1169,36 @@ mod tests {
         let err = result.error.clone().unwrap();
         assert_eq!(err.kind(), CapabilityErrorKind::AuthorizationDenied);
         assert!(err.message().contains("Delegation"), "{}", err.message());
+    }
+
+    #[test]
+    fn agent_with_valid_delegation_reaches_the_handler() {
+        // §8.2 通道正例：宿主可信侧解析并贴入一份覆盖范围/风险/期限均合法的委托后，
+        // 受委托 Agent 越过 delegated_verdict，落入 R0/R1 默认放行分支并抵达 Handler。
+        let harness = Harness::active();
+        let agent = ActorId::new(EntityId::now_v7());
+        let context = ExecutionContext::start(
+            agent,
+            ActorType::Agent,
+            WorkspaceId::new(EntityId::now_v7()),
+            CorrelationId::new(EntityId::now_v7()),
+        );
+        let delegation = crate::permission::Delegation {
+            delegation_id: "dlg-exec-test".to_string(),
+            delegator: ActorId::new(EntityId::now_v7()),
+            agent,
+            capability_scope: vec!["*".to_string()],
+            resource_scope: vec!["*".to_string()],
+            // 远未来时间戳（2100-01-01），确保未过期。
+            expires_at: Timestamp::from_unix_nanos(4_102_444_800_000_000_000).unwrap(),
+            risk_ceiling: RiskLevel::R1,
+            approval: None,
+        };
+        let req = request(json!({ "name": "m" }), Some("k")).with_delegation(delegation);
+
+        let result = harness.execute_with(&context, &req);
+        assert_eq!(harness.calls(), 1, "有效委托应放行进入 Handler");
+        assert_eq!(result.status, ExecutionStatus::Succeeded);
     }
 
     #[test]

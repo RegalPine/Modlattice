@@ -376,6 +376,17 @@ pub trait PermissionCheckPort: Send + Sync {
     fn name(&self) -> &str;
 }
 
+/// 委托解析端口（§8.2：为受委托主体取回宿主可信侧签发/校验的 [`Delegation`]）。
+///
+/// 这是「执行器没有委托传递通道」这一阶段 1 缺口的 Phase-2 补位：由应用服务在
+/// 受理期按 `context.actor_id` 从可信存储（如 `delegations` 表）解析，命中后经
+/// [`crate::execution::CapabilityExecutionRequest::with_delegation`] 贴入请求。
+/// 协议适配器/客户端无路径向本端口注入，故委托不可被普通执行参数伪造。
+pub trait DelegationResolver: Send + Sync {
+    /// 解析给定 Agent 主体对某能力调用的有效委托；无有效委托返回 `None`。
+    fn resolve(&self, agent: &ActorId, capability: &CapabilityId) -> Option<Delegation>;
+}
+
 /// 阶段 1 内置最小策略。
 ///
 /// 规则按顺序命中，先拒后放：

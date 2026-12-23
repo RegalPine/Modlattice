@@ -32,7 +32,7 @@ impl LocalAssemblyConfig {
     #[must_use]
     pub fn default_local() -> Self {
         Self {
-            data_dir: std::path::PathBuf::from(".modlattice"),
+            data_dir: crate::data_dir::default_data_dir(),
             rest_listen_addr: Some("127.0.0.1".to_string()),
             rest_port: Some(3847),
         }
@@ -224,13 +224,44 @@ impl LocalInstance {
     pub fn mcp_gateway(&self) -> Result<McpGateway, AssemblyError> {
         let registry = McpGateway::build_tool_registry(self.runtime.discovery())
             .map_err(|e| AssemblyError::Discovery(e.to_string()))?;
-        let execution = Arc::new(modlattice_application::CapabilityExecutionService::new(
-            Arc::clone(self.runtime.executor()),
-        ));
+        // 稳定 agent 身份：与 `delegate` CLI 签发的委托 id 对齐（否则跨进程无法命中）。
+        let identity = McpIdentityResolver::with_actor(self.mcp_agent_id());
         Ok(
-            McpGateway::new(Arc::new(registry), execution, McpIdentityResolver::new())
+            McpGateway::new(Arc::new(registry), self.mcp_execution_service(), identity)
                 .with_admission(self.admission()),
         )
+    }
+
+    /// 本地稳定的 MCP agent 身份（与数据目录同文件，跨进程幂等）。
+    #[must_use]
+    pub fn mcp_agent_id(&self) -> modlattice_kernel::ActorId {
+        self.data_dir.mcp_agent_id()
+    }
+
+    /// §8.2：MCP 专用执行服务——注入委托解析器，仅对受委托主体（McpClient）从
+    /// 可信 `delegations` 表解析委托并贴入请求；REST/CLI 路径不注入，行为逐字不变。
+    ///
+    /// [`mcp_gateway`](Self::mcp_gateway) 与端到端用例共用此入口，保证测试驱动的就是线上链路。
+    #[must_use]
+    pub fn mcp_execution_service(&self) -> Arc<modlattice_application::CapabilityExecutionService> {
+        Arc::new(
+            modlattice_application::CapabilityExecutionService::new(Arc::clone(
+                self.runtime.executor(),
+            ))
+            .with_delegation_resolver(self.runtime.delegation_resolver()),
+        )
+    }
+
+    /// 委托仓储端口（供 `delegate`/`revoke`/`delegations` CLI 与用例签发/撤销）。
+    #[must_use]
+    pub fn delegations(&self) -> Arc<dyn modlattice_repository::DelegationRepository> {
+        self.runtime.delegations()
+    }
+
+    /// 共享执行器端口（供用例构造未注入 resolver 的对照执行服务）。
+    #[must_use]
+    pub fn runtime_executor(&self) -> &Arc<dyn modlattice_capability::CapabilityExecutor> {
+        self.runtime.executor()
     }
 
     /// 构建挂载在 `/mcp` 的 Remote Streamable HTTP 路由（B08 §8／§9）。

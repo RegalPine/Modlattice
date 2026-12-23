@@ -22,6 +22,8 @@
 pub mod assembly;
 pub mod capability;
 pub mod config;
+// §8.2 委托签发通道：把 DelegationRepository 适配为 capability 的 DelegationResolver 端口。
+pub mod delegation_bridge;
 pub mod dispatch;
 // B11 剩余 §1：读侧中立端口（执行列表／日志 + 资产列表详情 + 审批）的 SQLite 实现。
 pub mod queries;
@@ -37,6 +39,7 @@ pub const CRATE_NAME: &str = "modlattice-runtime";
 pub use config::{CONTENT_DIR_NAME, DB_FILE_NAME, RuntimeConfig};
 // 共享装配入口（计划 B03 §1）：宿主统一经 `CoreRuntime` 驱动 Local／Server 装配。
 pub use assembly::{CoreRuntime, RepositorySet, security_authorizer};
+pub use delegation_bridge::StoreDelegationResolver;
 // B08 §1／§4：有界受理与持久派发入口（Dispatcher 复用 execution_id 走异步生命周期）。
 pub use dispatch::{
     AcceptCommand, CANCEL_BEFORE_EXECUTION_CODE, DispatchError, DispatchedTask, Dispatcher,

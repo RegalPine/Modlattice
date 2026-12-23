@@ -64,7 +64,8 @@ pub use identity::{
 };
 pub use permission::{
     ApprovalOutcome, ApprovalRecord, AuthorizationDecision, AuthorizationRequest, Delegation,
-    DenyAll, GrantRecord, PermissionCheckPort, PolicyGate, is_delegated_subject,
+    DelegationResolver, DenyAll, GrantRecord, PermissionCheckPort, PolicyGate,
+    is_delegated_subject,
 };
 pub use registry::{
     CapabilityCatalog, CapabilityRegistry, CatalogRegistry, HandlerLinkage, InMemoryRegistry,

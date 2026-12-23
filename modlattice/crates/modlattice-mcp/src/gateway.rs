@@ -31,7 +31,7 @@ use modlattice_adapter_common::execution_bridge::{
 };
 use modlattice_application::CapabilityExecutionService;
 use modlattice_capability::CapabilityQuery;
-use modlattice_kernel::ExecutionContext;
+use modlattice_kernel::{EntityId, ExecutionContext};
 
 use crate::bridge;
 use crate::error::to_json_rpc_error;
@@ -291,8 +291,27 @@ impl ServerHandler for McpGateway {
         // Step 6: Capability Executor (sync -> async bridge)
         let capability_id = descriptor.capability_id.as_str().to_string();
         let capability_version = descriptor.version.to_text();
-        let input = request.arguments.unwrap_or_default();
-        let input_value = serde_json::Value::Object(input);
+        // §9.1：同步能力申报 REQUEST_KEY/NATURAL_KEY 时必须携带幂等键，否则执行器受理前拒绝。
+        // 取键优先级：`_meta`（协议位点，不进输入体、不改输入摘要）→ 顶层保留参数（剥离后
+        // 不污染 ADR-017 摘要）→ 一次性兜底键（与 REST `rest-<uuidv7>` 同构，保证链路不被误拒）。
+        // rmcp 会把 `params._meta` 提取到 `RequestContext.meta`（handler 侧 `request.meta` 已为 None），
+        // 故幂等键优先从 `context.meta` 读，`request.meta` 仅作个别传输路径的兼容次选。
+        let meta_key = context
+            .meta
+            .get("idempotency_key")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| {
+                request
+                    .meta
+                    .as_ref()
+                    .and_then(|m| m.get("idempotency_key"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            });
+        let mut arguments = request.arguments.unwrap_or_default();
+        let idempotency_key = resolve_sync_idempotency_key(meta_key.as_deref(), &mut arguments);
+        let input_value = serde_json::Value::Object(arguments);
 
         let execution_service = Arc::clone(&self.execution_service);
         let exec_ctx = execution_context.clone();
@@ -303,7 +322,7 @@ impl ServerHandler for McpGateway {
                 &capability_id,
                 &capability_version,
                 input_value,
-                None,
+                Some(idempotency_key),
             )
         })
         .await;
@@ -396,6 +415,30 @@ fn is_admission_tool(name: &str) -> bool {
         name,
         TOOL_EXECUTION_ACCEPT | TOOL_EXECUTION_STATUS | TOOL_EXECUTION_CANCEL
     )
+}
+
+/// §9.1：为同步能力解析幂等键。优先级 `_meta` → 顶层保留参数（剥离）→ 一次性兜底。
+///
+/// 返回保证非空白：客户端给的空白键视作缺键落兜底，避免下游键归一
+/// （`CapabilityExecutionRequest::normalized_key`）把空白归为 `None` 后再触发 §9.1 拒绝。
+/// 保留参数命中时用 `remove` 剥离，避免污染 ADR-017 输入摘要与能力输入契约
+/// （`additionalProperties:false` 收紧后不致报错）。
+fn resolve_sync_idempotency_key(
+    meta_value: Option<&str>,
+    arguments: &mut serde_json::Map<String, serde_json::Value>,
+) -> String {
+    if let Some(key) = meta_value.map(str::trim).filter(|s| !s.is_empty()) {
+        return key.to_string();
+    }
+    if let Some(key) = arguments
+        .remove("idempotency_key")
+        .and_then(|value| value.as_str().map(str::to_string))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        return key;
+    }
+    format!("mcp-{}", EntityId::now_v7().to_text())
 }
 
 /// 异步受理元工具的 MCP 描述（仅当宿主注入了共享入口时暴露）。
@@ -513,5 +556,56 @@ mod tests {
     fn server_config_has_instructions() {
         let config = McpGateway::server_config();
         assert!(config.instructions.is_some());
+    }
+
+    #[test]
+    fn sync_idempotency_key_prefers_meta() {
+        let mut args = serde_json::Map::new();
+        args.insert("payload".into(), serde_json::json!(1));
+        let key = resolve_sync_idempotency_key(Some("K"), &mut args);
+        assert_eq!(key, "K");
+        assert!(args.contains_key("payload"), "_meta 不应触碰输入体");
+    }
+
+    #[test]
+    fn sync_idempotency_key_reads_and_strips_reserved_arg() {
+        let mut args = serde_json::Map::new();
+        args.insert("idempotency_key".into(), serde_json::json!("K"));
+        args.insert("payload".into(), serde_json::json!(1));
+        let key = resolve_sync_idempotency_key(None, &mut args);
+        assert_eq!(key, "K");
+        assert!(!args.contains_key("idempotency_key"), "保留参数须被剥离");
+    }
+
+    #[test]
+    fn sync_idempotency_key_meta_wins_over_arg() {
+        let mut args = serde_json::Map::new();
+        args.insert("idempotency_key".into(), serde_json::json!("FROM_ARG"));
+        let key = resolve_sync_idempotency_key(Some("FROM_META"), &mut args);
+        assert_eq!(key, "FROM_META");
+    }
+
+    #[test]
+    fn sync_idempotency_key_falls_back_to_one_time() {
+        let mut args = serde_json::Map::new();
+        let first = resolve_sync_idempotency_key(None, &mut args);
+        let second = resolve_sync_idempotency_key(None, &mut args);
+        assert!(first.starts_with("mcp-"));
+        assert_ne!(first, second, "兜底键须一次性");
+    }
+
+    #[test]
+    fn sync_idempotency_key_blank_treated_as_absent() {
+        let mut args = serde_json::Map::new();
+        args.insert("idempotency_key".into(), serde_json::json!("   "));
+        let key = resolve_sync_idempotency_key(Some("  "), &mut args);
+        assert!(key.starts_with("mcp-"), "空白键须落兜底");
+    }
+
+    #[test]
+    fn sync_idempotency_key_trims_client_key() {
+        let mut args = serde_json::Map::new();
+        let key = resolve_sync_idempotency_key(Some("  K  "), &mut args);
+        assert_eq!(key, "K");
     }
 }
