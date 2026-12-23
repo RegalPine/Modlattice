@@ -1946,3 +1946,301 @@ fn fv_platform_isolation_catches_injected_leak() {
         "FV↔平台并集失控：TIMEOUT 泄入平台集应被隔离判据捕获"
     );
 }
+
+/// MDP6（Step D/H）架构门禁：FSIR 能力入口 = 单一登记表快照 + 零第二套引擎路径。
+///
+/// - `fsir_catalogue()` 必须恰为两行 `model.fsir.build` / `model.formalization.map`（行数快照锁，
+///   仿 `model_catalogue` 的 `catalogue_has_two_lines` 先例）；
+/// - handler_id 与能力 id 不同形（复用 `ModelCapabilitySpec::handler_id` 派生 `model.handler.*`，避 §5.1 同形锁）；
+/// - `formal_fsir.rs` 生产源码不得引用任何真实求解执行结构
+///   （`modlattice_formal` / `build_engine_for` / `EngineProcess::` / `WorkerEngineProcess` /
+///   `VerificationService::new` / `crate::verification`）——证明 FSIR 只产出义务喂既有 `model.verify.formal`，
+///   绝不自建第二套引擎调用路径（MLT-ADR-029 G4 单向衔接）。
+#[test]
+fn fsir_capability_entry_snapshot_and_no_second_engine_path() {
+    use modlattice_runtime::capability::formal_fsir::fsir_catalogue;
+
+    let ids: Vec<&str> = fsir_catalogue().iter().map(|s| s.id).collect();
+    assert_eq!(
+        ids,
+        vec!["model.fsir.build", "model.formalization.map"],
+        "FSIR 能力登记表必须恰为计划 Step D 的两行快照"
+    );
+    for spec in fsir_catalogue() {
+        let handler = spec.handler_id();
+        assert!(
+            handler.starts_with("model.handler.") && handler != spec.id,
+            "FSIR handler_id 须与能力 id 不同形（避免 §5.1 同形锁）：{handler}"
+        );
+    }
+
+    // 零第二套引擎路径：入口生产源码不得引用真实求解执行结构（只产义务，不在 FSIR 内跑证明）。
+    let entry = workspace_root()
+        .join("crates")
+        .join("modlattice-runtime")
+        .join("src")
+        .join("capability")
+        .join("formal_fsir.rs");
+    let text = fs::read_to_string(&entry).expect("formal_fsir.rs 必须存在");
+    for needle in [
+        "modlattice_formal",
+        "build_engine_for",
+        "EngineProcess::",
+        "WorkerEngineProcess",
+        "VerificationService::new",
+        "crate::verification",
+    ] {
+        assert!(
+            !text.contains(needle),
+            "FSIR 入口出现第二套引擎路径标识 {needle}（应只产出义务喂 model.verify.formal）"
+        );
+    }
+}
+
+/// MDP6（Step F/H）架构门禁：FSIR 五套新枚举词面与三套外部词表逐词 disjoint。
+///
+/// 对照的三套外部词表 = 执行 11 态（ARCH-014 §8.1）+ 模型生命周期 6 态（§12）+ FV 六结论词
+/// （`PROVED`/`DISPROVED`/`DISCHARGED`/`REFUTED`/`INVALIDATED`/`IN_VERIFICATION`，`architecture.rs:1896`
+/// 已锁 capability/src 禁现）。FSIR 侧的映射状态（§5.4 九态）/覆盖（§5.5 六值）/保真（§5.6 F0~F5）/
+/// 信任（FV-009 §5.1 T0~T4）/假设态（§10.1 四值）一律加前缀或独立词面避让——本断言从类型层坐实「不新增
+/// 第四套状态命名空间」（§1.3/D6），且各枚举基数快照锁死防漂移。
+///
+/// 注：不要求 FSIR 五套枚举彼此互斥（如 `PARTIAL` 在映射态与覆盖度合法共存，见计划 Step C）。
+#[test]
+fn fsir_vocabularies_stay_disjoint_from_execution_lifecycle_and_fv() {
+    use modlattice_capability::status::ExecutionStatus;
+    use modlattice_model::{
+        AssumptionStatus, FormalizationFidelity, MappingStatus, ModelStatus, SemanticCoverage,
+        TrustLevel,
+    };
+
+    // 基数快照（MLT-MODEL-POC-13 §5.4/§5.5/§5.6 + FV-009 §5.1 + §10.1）。
+    assert_eq!(MappingStatus::ALL.len(), 9, "映射态须九态");
+    assert_eq!(SemanticCoverage::ALL.len(), 6, "覆盖须六值");
+    assert_eq!(FormalizationFidelity::ALL.len(), 6, "保真须 F0~F5");
+    assert_eq!(TrustLevel::ALL.len(), 5, "信任须 T0~T4");
+    assert_eq!(AssumptionStatus::ALL.len(), 4, "假设态须四值");
+
+    // 三套外部词表并集（执行 11 态 / 模型生命周期 6 态 / FV 六结论词）。
+    let mut forbidden: BTreeSet<&str> = BTreeSet::new();
+    forbidden.extend(
+        ExecutionStatus::ALL
+            .iter()
+            .copied()
+            .map(ExecutionStatus::as_str),
+    );
+    forbidden.extend(ModelStatus::ALL.iter().copied().map(ModelStatus::as_str));
+    let fv_conclusions: [&str; 6] = [
+        "PROVED",
+        "DISPROVED",
+        "DISCHARGED",
+        "REFUTED",
+        "INVALIDATED",
+        "IN_VERIFICATION",
+    ];
+    forbidden.extend(fv_conclusions);
+
+    // 五套 FSIR 词面逐条对照外部三词表必须零交集。
+    let fsir_labels: Vec<&str> = MappingStatus::ALL
+        .iter()
+        .copied()
+        .map(MappingStatus::as_str)
+        .chain(
+            SemanticCoverage::ALL
+                .iter()
+                .copied()
+                .map(SemanticCoverage::as_str),
+        )
+        .chain(
+            FormalizationFidelity::ALL
+                .iter()
+                .copied()
+                .map(FormalizationFidelity::as_str),
+        )
+        .chain(TrustLevel::ALL.iter().copied().map(TrustLevel::as_str))
+        .chain(
+            AssumptionStatus::ALL
+                .iter()
+                .copied()
+                .map(AssumptionStatus::as_str),
+        )
+        .collect();
+    let leaked: Vec<&&str> = fsir_labels
+        .iter()
+        .filter(|l| forbidden.contains(**l))
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "FSIR 词面泄入执行/生命周期/FV 结论命名空间：{leaked:?}（须避让，不新增第四套）"
+    );
+}
+
+/// MDP7（A13/A14）架构门禁：证据/增量三套新枚举词面与三套外部词表逐词 disjoint。
+///
+/// [`ReproductionGrade`]（R0~R4，带 `REPRO_` 前缀）/ [`ChangeClass`]（`*_CHANGED`）/
+/// [`InvalidationDecision`]（不含 FV `INVALIDATED`，`Indeterminate` 带 `IMP_` 前缀）一律避让执行
+/// 11 态 + 模型生命周期 6 态 + FV 六结论词（同 P6 FSIR 断言法，从类型层取词非字面量对照）。
+/// 基数快照锁死防漂移（5 / 6 / 5）。注：不强求三套彼此互斥，只需各自避让外部三词表。
+#[test]
+fn evidence_incremental_and_consistency_vocabularies_stay_disjoint() {
+    use modlattice_capability::status::ExecutionStatus;
+    use modlattice_model::{ChangeClass, InvalidationDecision, ModelStatus, ReproductionGrade};
+
+    // 基数快照（POC-16 §8.3 / POC-17 §8.3）。
+    assert_eq!(ReproductionGrade::ALL.len(), 5, "复现等级须 R0~R4");
+    assert_eq!(ChangeClass::ALL.len(), 6, "变更类别须六值");
+    assert_eq!(
+        InvalidationDecision::ALL.len(),
+        5,
+        "失效处置须五值（不含 INVALIDATED）"
+    );
+
+    // 三套外部词表并集。
+    let mut forbidden: BTreeSet<&str> = BTreeSet::new();
+    forbidden.extend(
+        ExecutionStatus::ALL
+            .iter()
+            .copied()
+            .map(ExecutionStatus::as_str),
+    );
+    forbidden.extend(ModelStatus::ALL.iter().copied().map(ModelStatus::as_str));
+    forbidden.extend([
+        "PROVED",
+        "DISPROVED",
+        "DISCHARGED",
+        "REFUTED",
+        "INVALIDATED",
+        "IN_VERIFICATION",
+    ]);
+
+    // P7 三套词面并集逐条对照外部三词表必须零交集。
+    let p7_labels: Vec<&str> = ReproductionGrade::ALL
+        .iter()
+        .copied()
+        .map(ReproductionGrade::as_str)
+        .chain(ChangeClass::ALL.iter().copied().map(ChangeClass::as_str))
+        .chain(
+            InvalidationDecision::ALL
+                .iter()
+                .copied()
+                .map(InvalidationDecision::as_str),
+        )
+        .collect();
+    let leaked: Vec<&&str> = p7_labels
+        .iter()
+        .filter(|l| forbidden.contains(**l))
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "P7 证据/增量词面泄入执行/生命周期/FV 结论命名空间：{leaked:?}（须避让，不新增第四/五套）"
+    );
+
+    // 失效处置绝不含 FV 终局结论词（过程性处置 vs 结论分离的显式护栏）。
+    assert!(
+        !p7_labels.contains(&"INVALIDATED"),
+        "InvalidationDecision 不得复述 FV 终局结论 INVALIDATED"
+    );
+}
+
+/// MDP7（A14）架构门禁：增量能力入口 = 单一登记表快照（恰 1 行）+ 零第二套引擎路径 +
+/// 零第二套图算法（model 侧绝不 import traceability）。
+#[test]
+fn incremental_capability_entry_snapshot_and_no_second_engine_path() {
+    use modlattice_runtime::capability::incremental::incremental_catalogue;
+
+    let ids: Vec<&str> = incremental_catalogue().iter().map(|s| s.id).collect();
+    assert_eq!(
+        ids,
+        vec!["model.incremental.analyze"],
+        "增量能力登记表必须恰为一行快照（计划 §10 MDP7-02）"
+    );
+    for spec in incremental_catalogue() {
+        let handler = spec.handler_id();
+        assert!(
+            handler.starts_with("model.handler.") && handler != spec.id,
+            "增量 handler_id 须与能力 id 不同形（避免 §5.1 同形锁）：{handler}"
+        );
+    }
+
+    // 零第二套引擎路径：runtime 入口生产源码不得引用真实求解执行结构（复用 traceability 合法，
+    // 求解执行仍汇入既有 model.verify.formal）。
+    let entry = workspace_root()
+        .join("crates")
+        .join("modlattice-runtime")
+        .join("src")
+        .join("capability")
+        .join("incremental.rs");
+    let text = fs::read_to_string(&entry).expect("capability/incremental.rs 必须存在");
+    for needle in [
+        "modlattice_formal",
+        "build_engine_for",
+        "EngineProcess::",
+        "WorkerEngineProcess",
+        "VerificationService::new",
+        "crate::verification",
+    ] {
+        assert!(
+            !text.contains(needle),
+            "增量入口出现第二套引擎路径标识 {needle}（应只编排影响分析/失效，不内联求解）"
+        );
+    }
+
+    // 零第二套图算法：model 侧源码绝不 import traceability / 调 ImpactAnalyzer（影响遍历必复用
+    // traceability 且只在 runtime 入口发生）。只认下划线导入写法，避开文档里的连字符散文。
+    let model_dir = workspace_root().join("crates").join("modlattice-model");
+    for (path, text) in sources(&model_dir) {
+        assert!(
+            !text.contains("modlattice_traceability"),
+            "模型层出现 traceability 依赖（应零第二套图算法，影响分析复用归 runtime）：{}",
+            path.display()
+        );
+        assert!(
+            !text.contains("ImpactAnalyzer::new"),
+            "模型层直接构造 ImpactAnalyzer（图遍历须归 runtime 入口）：{}",
+            path.display()
+        );
+    }
+}
+
+/// MDP7（MC-14）架构门禁：MODEL 一致性缓存键单独命名，不与证明缓存键 `formal::cache::CacheKey` 混用。
+///
+/// 从依赖边坐实「单独命名」：模型层不得引用 formal crate（无 `modlattice_formal` 下划线导入），
+/// 故 `ConsistencyCacheKey`（model）与 `CacheKey`（formal）天然分处两 crate、类型不互转。改一侧键
+/// 维度绝不击穿另一侧（防 FVP5-F-2 击穿假绿）。
+#[test]
+fn consistency_cache_key_separately_named_from_proof_cache_key() {
+    // 模型层源码零 formal 依赖（下划线导入写法，避开文档连字符散文）。
+    let model_dir = workspace_root().join("crates").join("modlattice-model");
+    for (path, text) in sources(&model_dir) {
+        assert!(
+            !text.contains("modlattice_formal"),
+            "模型层出现 formal 依赖，一致性键可能与证明键混用（MC-14 违令）：{}",
+            path.display()
+        );
+    }
+
+    // 一致性键类型独立存在于 model 层，且名字区别于证明键 `CacheKey`。
+    let consistency_file = workspace_root()
+        .join("crates")
+        .join("modlattice-model")
+        .join("src")
+        .join("formal_semantic")
+        .join("consistency_cache.rs");
+    let text = fs::read_to_string(&consistency_file).expect("consistency_cache.rs 必须存在");
+    assert!(
+        text.contains("pub struct ConsistencyCacheKey"),
+        "一致性缓存键须以独立类型 ConsistencyCacheKey 命名"
+    );
+
+    // 证明缓存键仍归 formal crate（两键各处其位，非同一类型别名）。
+    let formal_cache = workspace_root()
+        .join("crates")
+        .join("modlattice-formal")
+        .join("src")
+        .join("cache.rs");
+    let formal_text = fs::read_to_string(&formal_cache).expect("formal/src/cache.rs 必须存在");
+    assert!(
+        formal_text.contains("pub struct CacheKey"),
+        "证明缓存键 CacheKey 应住 formal crate（与 ConsistencyCacheKey 分处两 crate，不混用）"
+    );
+}

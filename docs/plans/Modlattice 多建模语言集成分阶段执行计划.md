@@ -567,6 +567,8 @@
 | CH-MODEL-005 | 2026-12-22 | MODEL-P3 G3 准入核验：取证→BLOCKED；MDP3-06 IN_PROGRESS（01~05 未启）；见 MDP3-evidence.md | §6 / 附录 B |
 | CH-MODEL-006 | 2026-12-22 | MODEL-P0 收口：D1~D8 责任人补签、MDP0-07→VERIFIED、ADR-029/030 转 ACCEPTED（四处同 commit）、G1 已闭合 | §3 / §12 / 附录 A |
 | CH-MODEL-007 | 2026-12-23 | MDP3-01~05、MDP4-01~07 VERIFIED；三语言 Adapter 内置 modlattice-model + capability 入口；G3 仍 BLOCKED（用户裁决）；见 MDP4-evidence.md | §6 / §7 |
+| CH-MODEL-008 | 2026-12-23 | MODEL-P6 准入与交付：G4/`MC-09` 终局落点裁决记录落 `MDP6-evidence.md` §1（可 ls：`modlattice-model/src/formal_semantic/` + `modlattice-runtime/src/capability/formal_fsir.rs`）；FSIR 类型落 model、映射入口落 runtime capability 产 obligations[] 喂既有 `model.verify.formal`（零新建内核/后端/证据链、零改 formal/formal-engine/Cargo.toml/deps-check.py、零扩 FV Schema 19 份不变）；A07~A12 逐卡判据见 `MDP6-evidence.md`；A10 TLA+ 维持 `BLOCKED`（`MC-10`，POC-09 结论不变）；本机 `check.sh` 退出 0 | §9 / §12.1（MC-09/MC-10）/ 附录 A |
+| CH-MODEL-009 | 2026-12-23 | MODEL-P7 证据链、增量失效与综合验收冻结交付（MDP7-01~07）：model 侧新增纯类型/纯函数 `formal_semantic/{evidence,incremental,consistency_cache}.rs`（复现等级 R0~R4 两完整性分离、失效规则 uncertain→显式标注、`ConsistencyCacheKey` 单独命名 MC-14）；runtime 新增唯一入口 `capability/incremental.rs`（`incremental_catalogue()` 恰 1 行 `model.incremental.analyze`，复用 `traceability::ImpactAnalyzer` 有界 BFS + `TraceRepository::invalidate_relationship`，零第二套图算法/引擎路径，assembly 注册）；MDP7-04/05/06/07 纯验收/文档复用既有 VERIFIED 资产（SqliteEvidenceLedger/EngineGate/MCP 审计链），零新建 crate/零改 formal/formal-engine/Cargo.toml/deps-check.py；A13~A17 逐卡判据 + A01~A17 定态表 + 两级冻结清单见 `MDP7-evidence.md`；A08/A09/A15/A16/A17 环境门控诚实 `NOT_EXECUTED`、A10 维持 `BLOCKED`（`MC-10`）；architecture 追加三断言（词表 disjoint + 增量入口快照零二路径 + 一致性键单独命名，计数 39→42）；本机 `check.sh` 退出 0 | §10 / §12.1 / 附录 A |
 
 ## 附录 B 文档自检清单
 

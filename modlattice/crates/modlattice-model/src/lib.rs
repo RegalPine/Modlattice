@@ -28,6 +28,8 @@
 //! | [`language`] | MLT-MODEL-02 / IMPL-05 | [`LanguageId`] / [`MetamodelRegistry`] / 语言 Adapter 契约（MDP3-04、MDP4-*） |
 //! | [`mapping`] | MLT-MODEL-04 | [`MappingDefinition`] / [`MappingKind`] / [`MappingRule`] / [`DecisionRecord`]（MDP5-*） |
 //! | [`consistency`] | MLT-MODEL-07 | [`ConsistencyLayer`] / [`ConsistencyRuleKind`] / [`ConsistencyReport`]（MDP5-*） |
+//! | [`formal_semantic`] | MLT-MODEL-POC-13 | [`FormalSemanticModel`] / [`FormalizationMapping`] / [`SemanticCoverage`] / [`TrustLevel`]（MDP6-*） |
+//! | [`formal_semantic`] | MLT-MODEL-POC-16/17 | [`ReproductionGrade`] / [`ChangeClass`] / [`InvalidationDecision`] / [`ConsistencyCacheKey`]（MDP7-*） |
 //! | [`error`] | §14 | [`ModelFailure`]：错误配对复用 kernel 词表，不新增码 |
 //!
 //! ## 三条贯穿全 crate 的纪律
@@ -59,6 +61,7 @@ pub mod content;
 pub mod element;
 pub mod entity;
 pub mod error;
+pub mod formal_semantic;
 pub mod identity;
 pub mod language;
 pub mod layer;
@@ -89,6 +92,21 @@ pub use element::{
 };
 pub use entity::{AuditStamp, Model, ModelMetadata, ModelMetadataBuilder, ModelName, Slug};
 pub use error::ModelFailure;
+pub use formal_semantic::{
+    Abstraction, Assumption, AssumptionStatus, BackendCapabilityMatrix, BackendSupport,
+    CategoryCoverage, ChangeClass, ConsistencyCacheKey, ConsistencyCacheKeyError,
+    ConsistencyCacheKeyInput, CoverageAssessment, CoveragePolicy, DiagnosticVerdict, EngineVerdict,
+    EvidenceAssessment, FailureFacts, FormalSemanticModel, FormalizationDiagnosis,
+    FormalizationFailureClass, FormalizationFidelity, FormalizationMapping, FsirBackend,
+    FsirBuildStatus, GapCause, InvalidationDecision, LogicalConstraint, MappingStatus, ProofStatus,
+    ReproductionGrade, SemanticContext, SemanticCoverage, SemanticEntity, SemanticGap,
+    SemanticRelation, SemanticRelationKind, SemanticType, SemanticTypeKind, SourceModelReference,
+    TrustAssessment, TrustEvidence, TrustLevel,
+};
+pub use formal_semantic::{
+    MAX_IMPACT_REFS, MAX_RELATIONS_CHECK, assess, assess_reproduction, classify,
+    impact_refs_truncated, invalidation_rule, locate_source_element,
+};
 pub use identity::ModelIdentity;
 pub use language::roundtrip::{compare_documents, native_preservation_holds};
 pub use language::{

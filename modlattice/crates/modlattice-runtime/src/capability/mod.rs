@@ -29,7 +29,9 @@ pub mod contract_validator;
 pub mod engineering;
 pub mod execution_coordinator;
 pub mod formal;
+pub mod formal_fsir;
 pub mod handler_resolver;
+pub mod incremental;
 pub mod model;
 pub mod prototype;
 pub mod requirement;
@@ -45,6 +47,8 @@ pub use formal::{
     FORMAL_CAPABILITY_VERSION, FormalCapabilitySpec, FormalVerificationHandler,
     build_formal_handlers, formal_catalogue,
 };
+pub use formal_fsir::{FSIR_CAPABILITY_VERSION, FsirHandler, fsir_catalogue};
+pub use incremental::{INCREMENTAL_CAPABILITY_VERSION, IncrementalHandler, incremental_catalogue};
 
 pub use execution_coordinator::{
     ExecutionCoordinator, ExecutionCoordinatorBuilder, SqliteEvidenceLedger, SqliteExecutionJournal,

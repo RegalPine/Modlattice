@@ -48,11 +48,12 @@ use modlattice_storage_sqlite::SqliteStore;
 use crate::capability::taskflow_scene::CoreHandlerInvoker;
 use crate::capability::{
     ConsistencyHandler, EngineeringCapabilityHandler, ExecutionCoordinator,
-    FormalVerificationHandler, LanguageAdapterHandler, ModelMappingHandler,
-    PrototypeCapabilityHandler, RequirementModelingHandler, SchemaContractValidator,
-    SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver, consistency_catalogue,
-    engineering_catalogue, formal::default_work_root, formal_catalogue, model_catalogue,
-    modeling_catalogue, persistent_registry, prototype_catalogue, requirement_catalogue,
+    FormalVerificationHandler, FsirHandler, IncrementalHandler, LanguageAdapterHandler,
+    ModelMappingHandler, PrototypeCapabilityHandler, RequirementModelingHandler,
+    SchemaContractValidator, SqliteEvidenceLedger, SqliteExecutionJournal, StaticHandlerResolver,
+    consistency_catalogue, engineering_catalogue, formal::default_work_root, formal_catalogue,
+    fsir_catalogue, incremental_catalogue, model_catalogue, modeling_catalogue,
+    persistent_registry, prototype_catalogue, requirement_catalogue,
 };
 use crate::security_integration::{PrincipalResolver, SecurityAuthorizationPort};
 use modlattice_application::verification::VerificationService;
@@ -575,6 +576,26 @@ impl CoreRuntime {
                 spec,
                 Arc::clone(&fv_service),
                 fv_work_root.clone(),
+            )) as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        // MODEL-P6（MDP6-01/02/03）：FSIR 能力走独立登记表（OCP，不回填 P2/P5 契约快照）。
+        // 只产 FSIR 语义对象与 obligations[]；求解执行汇入既有 model.verify.formal（上方已注册），
+        // 零第二套引擎路径。VALIDATED/ACTIVE 映射需落 ValidatedBy 追溯边，故注入追溯端口。
+        for spec in fsir_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(FsirHandler::with_traces(spec, self.repositories.traces()))
+                as Arc<dyn CapabilityHandler>;
+            self.ensure_active(&definition, handler)?;
+        }
+        // MODEL-P7（MDP7-02）：增量失效能力走独立登记表（OCP）。复用 traceability::ImpactAnalyzer
+        // 取受影响集，model 侧纯规则映射处置，触发项落 invalidate_relationship——零第二套图算法、
+        // 零第二套引擎路径（求解仍汇入既有 model.verify.formal，上方已注册）。需追溯端口。
+        for spec in incremental_catalogue() {
+            let definition = spec.definition()?;
+            let handler = Arc::new(IncrementalHandler::with_traces(
+                spec,
+                self.repositories.traces(),
             )) as Arc<dyn CapabilityHandler>;
             self.ensure_active(&definition, handler)?;
         }
