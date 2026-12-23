@@ -28,3 +28,4 @@
 | steps-macos-arm64-20261222T204207Z-f210c04.tsv | macos-arm64 | `f210c04` | `EXEC-f210c04-08600-203802` | BLOCKED=1, PASSED=16 | B12 对表项 6/8 消列轮（含 rustdoc 入门禁后的首轮干净门禁） |
 | steps-macos-arm64-20261222T212241Z-446218f.tsv | macos-arm64 | `446218f` | `EXEC-446218f-19546-204658` | BLOCKED=1, PASSED=16 | 阶段 1「同步改自测」：记录器 fail-closed 用例入库轮 |
 | steps-macos-arm64-20261222T230927Z-a83dbc6.tsv | macos-arm64 | `a83dbc6` | `EXEC-a83dbc6-49849-230632` | BLOCKED=1, PASSED=16 | 开 MODLATTICE_GATE_TASKFLOW_REAL_RUN（不开 FV_BENCH）；本轮加 ci.yml 开关消费矩阵 + steps 快照/合并工具 + 38 例守卫 |
+| steps-macos-arm64-20261223T004112Z-1c39a18.tsv | macos-arm64 | `1c39a18` | `EXEC-1c39a18-85244-003852` | BLOCKED=2, PASSED=16 | 开 MODLATTICE_REQUIRE_P0_ENV=1＋TASKFLOW_REAL_RUN=1；本轮把 p0 记录器与写死探针改真实判定（steps 18 行，总验收计数不变） |

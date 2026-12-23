@@ -1,0 +1,18 @@
+fixtures-scripts	PASSED	scripts/tests 自测
+fixtures-poc	PASSED	poc/scripts/tests 自测
+xref	PASSED	四向交叉引用校验
+p0-environment	BLOCKED	完整 P0 环境预检存在未执行／阻塞项（status=BLOCKED）
+fmt	PASSED	cargo fmt --all -- --check
+clippy-core	PASSED	workspace clippy -D warnings
+clippy-desktop	PASSED	desktop 默认 features clippy -D warnings
+desktop-feature	PASSED	Tauri feature clippy -D warnings、cargo test 与 rustdoc 均退出码 0
+test-workspace	PASSED	cargo test --workspace 退出码 0
+evidence	PASSED	CI-evidence.md 生成且自洽校验通过
+run-ledger	PASSED	本轮运行身份已追加进 docs/implementation/RUN-LEDGER.md
+check	PASSED	cargo check --workspace --all-targets
+doc	PASSED	cargo doc --workspace --no-deps（RUSTDOCFLAGS=-D warnings）
+deps	PASSED	依赖双锁与边界
+fv-contract	PASSED	契约门禁（fv-contract-check.py）
+fv-gate	PASSED	门禁审计（fv-gate-check.py）
+fv-bench	BLOCKED	默认不跑：需 MODLATTICE_GATE_FV_BENCH=1（基准 diff 属环境门控证据，缺位不伤核心绿）
+taskflow-real-run	PASSED	golden-project E2E 入口 bin 带真实构建跑通
