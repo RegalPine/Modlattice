@@ -1182,8 +1182,12 @@ ACC_EXIT=2
 - **阶段 3/4/5 — 外部资源阻塞**：node22（需 Node 22 安装授权）、linux-sandbox（需 Linux 宿主）、
   tauri-native-window（需图形会话）、remote-ci（需 git remote + push 授权）均无本机可达途径；
   `p0-environment` 亦属外部——`environment-check.py` 的三项子探针在本宿主只能出 BLOCKED／NOT_EXECUTED
-  （node22 版本不符、非 Linux 故 bwrap 探针 BLOCKED、`tauri_native_window` 写死 NOT_EXECUTED），
+  （node22 版本不符、非 Linux 故 bwrap 探针 BLOCKED、`tauri_native_window` 当时为无条件写死的 NOT_EXECUTED），
   整体 status 永不为 PASSED，且 `tauri_cli_detected` 子进程若非零会把总判由 BLOCKED 拖成 **FAILED**，故不开该开关。
+  **据实跟进（2026-12-23）**：上面两个推断已分别实测——① 写死项已改为真实判定（见下面「`p0-environment` 的
+  两面」节），「永不为 PASSED」的探针那半边已消除，今天仍 BLOCKED 的原因是真缺 harness／图形会话；
+  ② 非零拖成 FAILED 的机制已真跑验证：子探针跑的是 `cargo tauri --version`，实测缺子命令时退出码 **101**（非 0），
+  而 `environment-check.py:27` 的「工具不可用→BLOCKED」只在 `cargo` 本体缺失时命中，故原句成立。
   **据实修正（2026-12-23）**：本节原写「6 项 BLOCKED 均无本机可达途径」不准确——`fv-bench` 有本机开关
   且确实能真跑，只是量测不可复现（见下面「`fv-bench` 本机开关实测」节），应归「本机可跑但证据不稳定」
   而非「无途径」。`acceptance-manifest.py` 现仍 6 项 BLOCKED、verdict=BLOCKED（EXIT=2）。
@@ -1551,6 +1555,87 @@ ACC_EXIT=2
   跑起来（会在用户桌面弹出真实窗口）——**需用户许可，本批未擅自实施**，因此开关入口先接上而记录仍诚实 BLOCKED。
 - 未动 `acceptance-manifest.json` 的 job 集合、未降级任何 `required`、未删 job、未手改 steps；计数不变即本批
   未改判定语义的旁证。
+
+## 追加（2026-12-23，主计划阶段 1 line 32 收尾）：`p0-environment` 的两面——记录器从未真跑过，探针则写死了永不可翻绿
+
+计划 line 32 原文是两个子句：「`environment-check.py:85-87` 写死项改真实探测」＋「`check.sh:4,40` 的 pipefail 中断
+使 `MODLATTICE_REQUIRE_P0_ENV=1` 探测非零不整体中断门禁、按真实状态记录」。上一批只做了后者的代码改动，
+**两者都没被执行验证过**（本文件当时只写「`p0-environment` 在本机必 BLOCKED」的推断）。本轮把两面都补到可证伪。
+
+### 缺口一：开了开关会怎样，此前零证据
+
+真跑预检（无桩，本宿主 macOS arm64 / Node 24）：`python3 scripts/environment-check.py` → **退出码 1**，
+`status=BLOCKED`，9 项子探针为：`rust`/`cargo`/`npm`/`rmcp_features_compile`/`remote_mcp_lifecycle`/
+`tauri_cli_detected` **PASSED** ＋ `node22` **BLOCKED**（当前版本不满足验收基线）＋
+`linux_bwrap_namespace_mount` **BLOCKED**（当前不是 Linux）＋ `tauri_native_window` **NOT_EXECUTED**。
+
+记录器行为由 `scripts/tests/test_gate_recorders.py::P0EnvironmentRecorderTests`（7 例）固定：把 `check.sh` 里
+`MODLATTICE_REQUIRE_P0_ENV` 那一小节**抽出来交给真实 bash 执行**，只 PATH 桩 `environment-check.py`（桩内把
+`python3 -c` 转给真解释器，否则连 status 回读这一步都是假的）。逐态断言：
+
+- 开关不开 ⇒ 零记录（不冒充通过也不冒充阻塞）；
+- 预检非零退出 ⇒ 门禁**不被点断**，且留 `p0-environment BLOCKED`＋来源 `status=BLOCKED`；哨兵行（块后的
+  `record after-probe PASSED`）证实后续仍在跑——旧写法在 `set -euo pipefail` 下正好死在这里；
+- `status=FAILED` ⇒ 记 FAILED，不得静默降为 BLOCKED；全绿 ⇒ 才允许 PASSED；
+- 输出读不到（空行／非 JSON）⇒ BLOCKED 且写 `status=UNKNOWN`，不得当通过；
+- **自相矛盾**（自称 `PASSED` 却退出码非 0）⇒ 不得记 PASSED。这是本轮跑出的真空子：旧写法只看 JSON，
+  该用例首轮即红，据此在 `check.sh` 补了 `env_exit=${PIPESTATUS[0]}` 与交叉印证分支。
+
+### 缺口二：`tauri_native_window` 被无条件写死，导致 `p0-environment` 永无 PASSED 路径
+
+旧代码是一个不分青红皂白的 `results.append({"name": "tauri_native_window", "status": "NOT_EXECUTED", ...})`：
+即使 harness 已建、图形会话齐备，预检也只会永报 NOT_EXECUTED → `p0-environment` 在**任何**机器上都不可能
+PASSED。这与上一批查出的「记录器有实现但无触发入口」同族，只是位置在预检里。现改为 `tauri_window_probe()`：
+
+- 三层前提逐项实查（harness 文件存在、`tauri_cli_detected` 本轮真为 PASSED、Darwin 或有 DISPLAY／WAYLAND），
+  缺哪项就在 `reason` 里点名哪项；本轮真跑输出的 reason 已从旧「需图形会话环境，本机未执行」变成
+  「缺真窗口 smoke 用例 native_window_smoke.rs」——**这就是写死与探测的区别，前者连缺什么都不肯说**；
+- 前提齐备但未开 `MODLATTICE_GATE_TAURI_WINDOW` 时仍记 NOT_EXECUTED，**不调任何命令**（由用例断言
+  `self.calls == []` 守住）：预检无权擅自弹出用户桌面的真窗口，要跑必须显式授权；
+- 开关开了才真跑 `cargo test -p modlattice-desktop --features desktop --test native_window_smoke`，按退出码
+  报告（FAILED 不降级为 BLOCKED）；该命令与 `check.sh` 的记录器逐字对齐，由
+  `test_environment_check.py::test_probe_command_is_the_same_one_the_gate_recorder_runs` 防漂移；
+- 顺手把总状态聚合抽成 `overall_status()`，并把此前**从未被使用**的 `environ` 参数真正接上（旧签名
+  `check_environment(runner, environ, system)` 收了 env 却不用，本轮才有消费点）。
+
+配套 9 例守卫（`TauriWindowProbeTests`），含一条 16 组合全扇扫：任何 `PASSED` 必须伴随一次真实的
+`WINDOW_SMOKE` 调用。变异负控：把 `tauri_window_probe` 强制改回写死 NOT_EXECUTED →
+`test_overall_status_can_turn_passed_once_every_probe_is_green` 报红（`mutant: ran 16 failures 1`），
+即该用例能拦住退化而不是只自证当前实现。
+
+### 一条被实测推翻的推测（写进台账防再造）
+
+上一轮曾在 `ci.yml` 矩阵与 ADR-031 里写「缺 tauri CLI 时该探针记 BLOCKED『工具不可用』而非 FAILED」——
+**错了**，本轮实测推翻：子命令缺失时 `cargo tauri --version` 退码 **101**（拿不存在的子命令复跑同样 101），
+命中 `environment-check.py:31` 的「非 0 即 FAILED」；`:27` 的 FileNotFoundError→BLOCKED 只在 `cargo` 本体
+缺失时命中。所以原句（缺 CLI 会把 p0 拖成 FAILED 并压红核心门禁）成立，已按实测数字回改两处文本。
+
+### 真跑证据（定稿轮，只认退出码与落盘记录）
+
+1. **定稿门禁**：`MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
+   **`CHECK_SH_EXIT=0`**；steps **18 行 = 16 PASSED + 2 BLOCKED（`p0-environment`、`fv-bench`），无 FAILED**；
+   `p0-environment` 行原文 `完整 P0 环境预检存在未执行／阻塞项（status=BLOCKED）`，且其后 13 步（fmt →
+   taskflow-real-run）全部照常记录——这是「非零预检不再点断门禁」的端到端证据，不只有哨兵用例；
+   同轮 `scripts/tests 自测` 步骤日志为 **`Ran 185 tests / OK`**（基线 169 → ＋7 记录器 ＋9 探针），
+   `cargo test --workspace` 仍 **2400 passed**。
+2. **独立复算**：本轮快照 `docs/implementation/acceptance/steps-macos-arm64-20261223T004112Z-1c39a18.tsv`
+   （由 `steps-snapshot.py` 自己产出，身份 `EXEC-1c39a18-85244-003852`）喂 `acceptance-manifest.py --steps <绝对路径>`
+   → **`ACC_EXIT=2`、合计仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`OPEN_LEGACY` 0 次**。
+   关键旁证：**开不开 `MODLATTICE_REQUIRE_P0_ENV` 都不改总验收计数**（该 job 是 conditional，无记录与记录
+   BLOCKED 同样落 BLOCKED）→ 本批既没把门禁压红，也没伪造成绿；变的只是 `p0-environment` 的明细从
+   「环境/外部阻塞：…」换成预检真实回读的 `status`。
+3. **不弹窗口**：本轮全程未创建 `native_window_smoke.rs`，真跑预检时 `tauri_native_window` 因缺 harness 直接
+   NOT_EXECUTED（不执行任何命令），用户桌面未被弹窗口。
+
+### 边界（本批不翻任何一项）
+
+- `p0-environment` 仍 **BLOCKED**：node22／bwrap 两项真缺（需 Node 22 安装授权与 Linux 宿主），真窗口需
+  harness ＋图形会话授权；本批只把「永不可翻绿」的写死消除，使这些外部条件一旦满足就能自然进 PASSED。
+- 4 项 external job（`linux-sandbox`／`node22-browser-baseline`／`tauri-native-window`／`remote-ci`）判定不变，
+  仍全 BLOCKED；总验收仍 `ACC_EXIT=2`，`B12_VERIFIED` 与 G3 未开启。
+- 开头对表九项里那行历史取证（完整引了旧原因文本「…需图形会话环境，本机未执行」）保留原样不改，
+  不重写历史；本轮真跑输出的 reason 已是「缺哪一前提」，以本节为准。上面「阶段 3/4/5」那条里的
+  「写死 NOT_EXECUTED」已就地标成「当时写死」并补了跟进。
 
 
 

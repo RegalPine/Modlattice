@@ -117,8 +117,11 @@
 - **修法（入口 + 可审计的触发面）**：`ci.yml` 增设**开关消费矩阵**注释块，把 9 个 `MODLATTICE_(GATE|REQUIRE)_*`
   开关逐条登记为 `job: <名>`／`no-runner:`／`internal:`（6/2/1），并给 `check` job 设 `MODLATTICE_GATE_REMOTE_CI: "1"`、
   给 `desktop-native` job 增设 `MODLATTICE_GATE_TAURI_WINDOW: "1"`。两个 `no-runner` 项是**故意不设入口**：
-  `MODLATTICE_REQUIRE_P0_ENV` 在本机必然 BLOCKED（缺 node22／bwrap／真窗口，且缺 tauri CLI 还会记 FAILED
-  把核心门禁压红），`MODLATTICE_GATE_FV_BENCH` 因基准三轮实测不可复现（见 `B12-evidence.md`）——理由写在矩阵里，
+  `MODLATTICE_REQUIRE_P0_ENV` 在本机真跑预检实测 `status=BLOCKED`／退出码 1（`node22` BLOCKED、`linux_bwrap_namespace_mount`
+  BLOCKED、`tauri_native_window` NOT_EXECUTED）；且在 `cargo` 存在但未装 `cargo-tauri` 的 runner 上，子探针跑的是
+  `cargo tauri --version`——实测缺子命令时退出码 101，`environment-check.py:31` 据此记 **FAILED**（而非 `:27` 的
+  「工具不可用 → BLOCKED」，那条只在 `cargo` 本体缺失时命中），于是开它会先把核心门禁压红而不是翻绿；
+  `MODLATTICE_GATE_FV_BENCH` 因基准三轮实测不可复现（见 `B12-evidence.md`）——理由写在矩阵里，
   由测试断言「非 job 类开关不得出现在任何 job env 且理由文本 ≥20 字符」。
 - **防复发守卫**：`modlattice/scripts/tests/test_ci_workflow_switches.py`（10 例）解析 `ci.yml` 原文与 YAML 结构，
   断言脚本消费集与矩阵登记集**双向相等**（漏登记与拼写漂移都报红）、`job:` 声明的 job 等于实际设该 env 的 job、
@@ -145,11 +148,43 @@
 - **可逆性**：两个新 env 均可逐行删除，删后对应记录回到 `NOT_RECORDED`（守卫用例会因消费矩阵仍登记该开关而报红，
   提醒同步改矩阵）；两个新脚本不在 `check.sh` 主链上，仅由 CI 步骤与自测调用，撤除不影响现有门禁退出码。
 
+### 追加（同日第三轮）：第 3 条只做了代码，而预检里还藏着一个「写死到永不可翻绿」
+
+本轮把本 ADR 第 3 条（p0-environment 缺陷修正）从「已改代码」推到「已执行验证」，并发现同一行计划要求的
+另一半（`environment-check.py:85-87` 写死项改真实探测）**实际未做**：
+
+- **实施状态更正**：第 3 条的 pipefail 修正确有其文，但行为从未被跑过；现补
+  `modlattice/scripts/tests/test_gate_recorders.py::P0EnvironmentRecorderTests`（7 例）——把该小节抽出来交给
+  真实 bash 执行，只桩 `environment-check.py`，逐态断言「不开零记录／非零退出不点断门禁（＋哨兵行）／
+  FAILED 不降级／全绿才 PASSED／读不到 JSON 记 UNKNOWN 不冒充通过」。其中「自称 PASSED 却退出码非 0」
+  一例首轮即红：旧写法只看 JSON，不看退出码 → 已在 `check.sh` 补上两者交叉印证（矛盾时记 FAILED）。
+- **新发现的设计缺口**：`tauri_native_window` 曾被**无条件 append NOT_EXECUTED**，与图形会话是否存在无关 →
+  预检自身没有 PASSED 分支，`p0-environment` 即使在具备 harness ＋真窗口的机器上也不可能翻绿。这与上一节
+  「记录器有实现但无触发入口」同族（只是位置在预检）。现改为 `tauri_window_probe()`：harness／CLI／图形会话
+  三层前提逐项实查并在 `reason` 里点名缺哪一项；前提齐备但未开 `MODLATTICE_GATE_TAURI_WINDOW` 仍记
+  NOT_EXECUTED 且**不调任何命令**（预检无权擅自弹用户桌面窗口）；开了才真跑与 `check.sh` 记录器逐字对齐的
+  smoke 命令并按退出码报告。配套 `test_environment_check.py::TauriWindowProbeTests`（9 例，含 16 组合全扇扫
+  「PASSED 必伴随真实调用」）；变异负控：把探针改回写死 NOT_EXECUTED → `overall_status` 那条用例报红。
+- **一条推测被实测推翻**：上一节曾写「缺 tauri CLI 记 BLOCKED 而非 FAILED」。错：子探针跑的是
+  `cargo tauri --version`，子命令缺失时实测退出码 **101** → 按 `environment-check.py:31` 记 **FAILED**；
+  `:27` 的「工具不可用→BLOCKED」只在 `cargo` 本体缺失时命中。开关矩阵与本 ADR 的描述已按实测回改。
+- **实测**：`MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
+  **`CHECK_SH_EXIT=0`**；steps 18 行 = 16 PASSED ＋ 2 BLOCKED（`p0-environment`、`fv-bench`）且无 FAILED，
+  `p0-environment` 行带真实回读的 `status=BLOCKED`；`Ran 185 tests / OK`；快照
+  `modlattice/docs/implementation/acceptance/steps-macos-arm64-20261223T004112Z-1c39a18.tsv`（身份
+  `EXEC-1c39a18-85244-003852`）独立复算仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`ACC_EXIT=2`。即开不开
+  P0 开关不改总验收计数（conditional job 无记录与记录 BLOCKED 同样落 BLOCKED），本批未压红也未伪造。
+- **边界与可逆性**：`p0-environment` 仍 BLOCKED（node22／bwrap／真窗口三项真实缺）；本批只消除「任何环境都
+  不可能翻绿」的写死，不声称任何外部条件已满足；未建 `native_window_smoke.rs`、未弹过窗口（需用户许可）；
+  要回退只需把探针改回直接 append 并删守卫，但那会重新造成预检无 PASSED 路径（用例会据此报红）。
+
 ## Validation Evidence
 
 本 ADR 为门禁治理决策记录，PROPOSED 待实施证据齐备后由决策负责人推进；建档时机器校验如下：
 
 - 缺口复核入口（本机可只读复算）：`modlattice/scripts/acceptance-manifest.py`（判定 `:115-140`）、`modlattice/scripts/acceptance-manifest.json`（`:30-33` 四 external job）、`modlattice/scripts/check.sh`（tauri/remote 无记录分支、`:39-42` p0 中断）、`modlattice/scripts/environment-check.py`（`:85-87` 写死项）。
+  上述四项缺口的实施状态逐条见「实施跟进」三节：记录器已补且有真实消费入口、p0 中断已修并按三态记录、
+  写死项已改为 `tauri_window_probe` 真实判定（仅余 `native_window_smoke.rs` harness 与其图形会话真跑未落地）。
 - 机器校验：本 ADR 建档后实跑 `python3 poc/scripts/xref-check.py` 须仍退出 0（PROPOSED 不触发 ACCEPTED 证据报告硬校验）。
 - 关联登记：`docs/adr/RISK-LEDGER.md`（B12-T7b 条目）。
 

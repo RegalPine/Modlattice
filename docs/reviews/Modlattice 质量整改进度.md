@@ -16,7 +16,8 @@
 - **环境预检**：`remote_mcp_lifecycle` 现由 `scripts/environment-check.py` 真实执行 B08 的
   `cargo test --locked -p modlattice-mcp --test remote_mcp_flow`（2026-12-21 实测 **PASSED，2 passed／0 failed**），
   不再写死 `NOT_EXECUTED`；预检总结果仍为 **BLOCKED**，构成是 `node22`（本机 v24.13.0）＋
-  `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（无图形会话）三项，**PG 不再参与判定**。
+  `linux_bwrap_namespace_mount`（非 Linux）＋ `tauri_native_window`（缺真窗口 smoke harness，需图形会话
+  才能真跑）三项，**PG 不再参与判定**。
 - **§十一 A 组已清空**（顺序与出口判据见交付计划 §十一 A 组）：A1 治理对齐＋A2～A7 **全部闭合**
   （A2～A7 见下面六行，A1 取证见 `modlattice/docs/implementation/B12-evidence.md` 开头节）。
   **但 A 组清空不等于本机可闭合缺口已清**：计划 §五 B12 的九个实施项已逐条对表（见
