@@ -11,6 +11,9 @@
 - **「计数」列是该轮 `steps.tsv` 里各状态的行数**（一行 = 门禁记录的一个 job），不是总验收复算出的
   job 数；后者由 `python3 scripts/acceptance-manifest.py --steps <绝对路径>` 给出，本批各轮恒为
   `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`（见 `../../B12-evidence.md`）。
+  **基线变更加注（2026-12-23）**：自快照 `steps-macos-arm64-20261223T105131Z-1d1c6cd.tsv` 起，
+  `acceptance-manifest.json` 新增必需 job `fv-real-engine`（真引擎端到端取证，22 jobs → 23），本机
+  三引擎在场故该轮复算为 `{PASSED: 43, BLOCKED: 6, EXEMPT: 8}`；上方原文是当时各轮现场读数，不回写。
 - 全部行的 `runner` 都是本机 macOS arm64：**没有任何一份快照来自远端 CI**（仓库无 remote），
   因此本表不构成多环境聚合证据，也不改变 `linux-sandbox`／`node22-browser-baseline`／
   `tauri-native-window`／`remote-ci` 四项 BLOCKED 的事实。
@@ -33,3 +36,5 @@
 | steps-macos-arm64-20261223T012431Z-f11d613.tsv | macos-arm64 | `f11d613` | `EXEC-f11d613-59069-012048` | BLOCKED=2, PASSED=16 | — |
 | steps-macos-arm64-20261223T015733Z-cb53075.tsv | macos-arm64 | `cb53075` | `EXEC-cb53075-11904-015538` | BLOCKED=2, PASSED=16 | 定稿轮：harness 落地后本机干净门禁（开 P0_ENV/TASKFLOW_REAL_RUN，未开 TAURI_WINDOW，故 tauri-native-window 无记录） |
 | steps-macos-arm64-20261223T023331Z-8e7c043.tsv | macos-arm64 | `8e7c043` | `EXEC-8e7c043-60580-022806` | BLOCKED=2, PASSED=16 | — |
+| steps-macos-arm64-20261223T091900Z-1d1c6cd.tsv | macos-arm64 | `1d1c6cd` | `EXEC-1d1c6cd-45348-091256` | BLOCKED=2, PASSED=16 | HEAD 1d1c6cd 复跑：开 MODLATTICE_REQUIRE_P0_ENV=1＋MODLATTICE_GATE_TASKFLOW_REAL_RUN=1，未开 TAURI_WINDOW/FV_BENCH/LINUX_SANDBOX/NODE22/REMOTE_CI |
+| steps-macos-arm64-20261223T105131Z-1d1c6cd.tsv | macos-arm64 | `1d1c6cd` | `EXEC-1d1c6cd-63726-104721` | BLOCKED=2, PASSED=17 | 本批：check.sh 新增 fv-real-engine 常规取证步（三引擎台账本轮重写判定），必需 job 22→23，计数基线由 {42,6,8} 变 {43,6,8} |

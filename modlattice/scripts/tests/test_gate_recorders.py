@@ -13,6 +13,10 @@
 同机制再盖一个同类入口：`MODLATTICE_REQUIRE_P0_ENV` 那条 `p0-environment` 记录（主计划阶段 1
 「探测非零不整体中断门禁、按真实状态记录」）。它不需要外部资源即可**逐状态验证**，因为关键风险不在
 环境齐不齐，而在「预检返回非零时整条门禁被 `set -euo pipefail` 打断」与「读不到 status 就当通过」。
+
+`fv-real-engine`（FV 真引擎端到端取证）是同一形状的第三个入口，但它的真实前提不是开关而是
+「本轮是否真重写出了 z3／lean／alloy 三份台账」，所以桩 cargo 的产出集（`FAKE_ENGINES`）就是它的前提：
+台账齐 → PASSED，缺任一份或只有上期残留（mtime 早于本轮标记）→ BLOCKED，用例退码非 0 → FAILED。
 """
 
 from __future__ import annotations
@@ -30,12 +34,12 @@ CHECK_SH = Path(__file__).resolve().parent.parent / "check.sh"
 MODLATTICE_ROOT = CHECK_SH.parent
 
 PASSED_RECORD = re.compile(
-    r"^\s*record[ \t]+(remote-ci|tauri-native-window|p0-environment)[ \t]+PASSED\b"
+    r"^\s*record[ \t]+(remote-ci|tauri-native-window|p0-environment|fv-real-engine)[ \t]+PASSED\b"
 )
-# 三个键各自的真实前提：remote-ci 看 CI 运行标志，tauri 看真窗口 smoke 用例的存否判定，
-# p0-environment 看预检回读的 status。
+# 四个键各自的真实前提：remote-ci 看 CI 运行标志，tauri 看真窗口 smoke 用例的存否判定，
+# p0-environment 看预检回读的 status，fv-real-engine 看本轮台账重写差集。
 PREREQUISITE = {"remote-ci": "GITHUB_ACTIONS", "tauri-native-window": "tauri_smoke",
-                "p0-environment": "env_status"}
+                "p0-environment": "env_status", "fv-real-engine": "fv_missing"}
 
 
 def _block_bounds(marker: str) -> tuple[int, int, list[str]]:
@@ -148,6 +152,9 @@ class RecorderSectionTests(unittest.TestCase):
         """
         script = CHECK_SH.read_text(encoding="utf-8")
         self.assertIn("record remote-ci PASSED", script)
+        # fv-real-engine 的入口必须存在（本批常规化取证的本体），且它的 PASSED 同样要贴着前提。
+        self.assertIn("record fv-real-engine PASSED", script,
+                      "check.sh 已不再无条件记录 fv-real-engine，真引擎取证重新退回不可见")
         self.assertNotIn(
             "record tauri-native-window PASSED", script,
             "原生窗口的 PASSED 必须来自 run_step 真实执行，不得直接写行记录",
@@ -416,6 +423,107 @@ class P0EnvironmentRecorderTests(unittest.TestCase):
         self.assertEqual([row[0] for row in rows], ["p0-environment"])
         self.assertNotEqual(rows[0][1], "PASSED", "退出码与 status 矛盾时必须拦住 PASSED")
         self.assertIn(rows[0][1], {"FAILED", "BLOCKED"})
+
+
+class FvRealEngineRecorderTests(unittest.TestCase):
+    """真引擎取证记录器只认「本轮真重写出台账」，不得拿上期残留或退出码 0 冒充取证。
+
+    风险形状（FV-REAL-ENGINE-EVIDENCE.md §3）：三个端到端用例不是 `#[ignore]`，引擎在场就真跑；
+    但 `MODLATTICE_REQUIRE_*` 默认关时，没引擎的机器也是「一句跳过 ＋ 退出码 0」。所以退出码本身
+    不是充分证据，本记录器的 PASSED 只能来自台账重写。这里桩 `cargo`：`FAKE_ENGINES` 决定它
+    「真写出哪几份台账」，因而各分支与宿主是否装了 z3／lean／alloy 无关，可在任意宿主确定性跑。
+    """
+
+    STUB = """#!/bin/sh
+printf 'argv: %s\\n' "$*" >> "$CALLS"
+for v in Z3 LEAN ALLOY; do
+    eval "value=\\${MODLATTICE_REQUIRE_$v:-}"
+    [ -n "$value" ] && printf 'require: %s\\n' "$v" >> "$CALLS"
+done
+for name in $FAKE_ENGINES; do printf '{"engine":"%s"}\\n' "$name" > "target/gate/fv-$name.json"; done
+exit "${FAKE_CARGO_EXIT:-0}"
+"""
+
+    def setUp(self):
+        self.block = recorder_section("MODLATTICE_GATE_FV_ENGINES")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "target" / "gate").mkdir(parents=True)
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        stub = bindir / "cargo"
+        stub.write_text(self.STUB, encoding="utf-8")
+        stub.chmod(0o755)
+        self.bindir = bindir
+        self.calls = self.root / "cargo.calls"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_recorder(self, engines: str, switch: str | None = None, exit_code: str = "0",
+                     previous: tuple[str, ...] = ()) -> tuple[int, list[list[str]], str]:
+        for name in previous:
+            # 先写上一份「上期台账」（带内容，不是空文件）再跑块：记录器应当先清空再判，
+            # 否则删掉那行 `: > …` 后的伪绿（拿旧产物冒充本轮取证）本用例根本抓不到。
+            ledger = self.root / "target" / "gate" / f"fv-{name}.json"
+            ledger.write_text('{"engine": "上一轮残留"}\n', encoding="utf-8")
+        code, rows = run_block(self.block, {
+            "MODLATTICE_GATE_FV_ENGINES": switch,
+            "PATH": os.pathsep.join([str(self.bindir), os.environ["PATH"]]),
+            "CALLS": str(self.calls),
+            "FAKE_ENGINES": engines,
+            "FAKE_CARGO_EXIT": exit_code,
+            # 别让宿主上残留的断言位影射到桩里（run_block 会真删掉值为 None 的键）。
+            "MODLATTICE_REQUIRE_Z3": None,
+            "MODLATTICE_REQUIRE_LEAN": None,
+            "MODLATTICE_REQUIRE_ALLOY": None,
+        }, cwd=self.root)
+        invoked = self.calls.read_text(encoding="utf-8") if self.calls.exists() else ""
+        return code, rows, invoked
+
+    def test_three_fresh_ledgers_are_the_only_passed_path(self):
+        code, rows, invoked = self.run_recorder("z3 lean alloy")
+        self.assertEqual(code, 0, "本块红了就该记状态，不得靠异常打断整条门禁")
+        self.assertEqual([row[0] for row in rows], ["fv-real-engine"])
+        self.assertEqual(rows[0][1], "PASSED", f"三引擎本轮均重写台账才能算通过：{rows}")
+        for engine in ("z3", "lean", "alloy"):
+            self.assertIn(engine, rows[0][2], "PASSED 明细要写清是哪几份台账")
+        self.assertIn("fv_engine_wiring", invoked)
+        self.assertIn("fv_multi_engine_wiring", invoked)
+
+    def test_missing_engine_ledger_is_blocked_never_passed(self):
+        # lean 没装：用例自报「未探测到」后返回，跳过不是取证。
+        _code, rows, _ = self.run_recorder("z3 alloy")
+        self.assertEqual([row[0] for row in rows], ["fv-real-engine"])
+        self.assertEqual(rows[0][1], "BLOCKED", "缺引擎却记 PASSED 即把跳过当验收")
+        self.assertIn("lean", rows[0][2])
+        self.assertIn("z3", rows[0][2], "明细还需列出已取证的引擎，否则无法分辨缺哪个")
+
+    def test_previous_run_ledgers_are_truncated_not_reused(self):
+        # 三份上期台账都在且非空，但本轮一份也没重写：不能拿旧产物算本轮取证。
+        _code, rows, _ = self.run_recorder("", previous=("z3", "lean", "alloy"))
+        self.assertEqual([row[0] for row in rows], ["fv-real-engine"])
+        self.assertEqual(rows[0][1], "BLOCKED", "复用上期台账等于拿旧证据冒充本轮")
+        self.assertIn("无", rows[0][2])
+
+    def test_engine_failure_is_recorded_failed_and_aborts_the_gate(self):
+        # 引擎在场却跑挂：必须 FAILED 并退 1（由门禁收敛），不得降级成 BLOCKED 放过。
+        code, rows, _ = self.run_recorder("z3", exit_code="101")
+        self.assertEqual(code, 1, "真跑失败就是门禁红，不能被「看起来没事」吞掉")
+        self.assertEqual([row[0] for row in rows], ["fv-real-engine"])
+        self.assertEqual(rows[0][1], "FAILED")
+        self.assertIn("101", rows[0][2])
+
+    def test_default_run_does_not_inject_require_bits(self):
+        # 默认不开断言位：否则没装引擎的普通开发机跑门禁会直接报红（环境缺失应 BLOCKED）。
+        _code, _rows, invoked = self.run_recorder("z3 lean alloy")
+        self.assertNotIn("require:", invoked, "未开开关时不得注入 MODLATTICE_REQUIRE_*")
+
+    def test_switch_on_injects_three_require_bits(self):
+        # 开关开⇒注入三个断言位，用例自己把「声称有引擎却没有」报红（与 linux-sandbox 同构）。
+        _code, _rows, invoked = self.run_recorder("z3 lean alloy", switch="1")
+        for bit in ("Z3", "LEAN", "ALLOY"):
+            self.assertIn(f"require: {bit}", invoked, f"开关开时未注入 {bit}")
 
 
 if __name__ == "__main__":

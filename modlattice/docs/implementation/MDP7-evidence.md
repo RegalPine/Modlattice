@@ -223,3 +223,24 @@
 ## 9. 阶段判定口径
 
 本文件把 MDP7-01~07 判为「卡内正向判据正面达成（代码门禁 + 复用面 + 零第二套）」，**不等于**阶段 VERIFIED、不等于主计划 §14/§15 验收 VERIFIED、不等于 G3 闭合。§4 门禁读数只证明无门禁回归，**不构成** A13~A17 的功能 VERIFIED 证据；真跑/端到端绑定 z3/lean/tlc + CI 环境，缺位一律 NOT_EXECUTED；A10 按 MC-10 预期 BLOCKED。两级冻结清单（§8）是候选声明，非验收替代。
+
+## 10. 追加更正（2026-12-23，HEAD `1d1c6cd` 现场复测；不回写 §0／§7 历史行）
+
+取证现场：FV-REAL-ENGINE-EVIDENCE.md（同 commit，含引擎指纹、逐义务台账原文与运行身份）。
+
+1. **本文件与 MDP6-evidence.md §0 的「缺 z3/lean → NOT_EXECUTED」措辞在本机不成立**。
+   实测：z3 5.5.0 / Lean 4.37.1 / Alloy 6.2.0 均在 PATH，`real_z3_end_to_end_gated`、
+   `real_alloy_end_to_end_gated`、`real_lean_end_to_end_gated` 三个用例真跑子进程并产出逐义务台账。
+   准确口径为：**用例不依赖开关即会真跑，开关 `MODLATTICE_REQUIRE_*` 只把「探测不到引擎」从静默跳过
+   改为 panic 报红**——即真跑对验收不可见，而不是真跑不可达。§7 表 A08 的「依据」栏按此重读。
+2. **但 A08 不得因此推 `VERIFIED`，反而新增一项准入缺陷登记**：
+   `EngineDescriptor::supported_query_semantics` 全仓零消费点，导致 Lean（只声明
+   `THEOREM_PROVEN`/`PROPERTY_SATISFIABILITY`）被问 `MODEL_SATISFIABILITY` 时不被拒，
+   而定理证成被 `classify_lean` 归一为 `Unsat`、再渲染成台账里的 `UNSATISFIABLE`；
+   加上夹具是 `True := trivial`（必然证成），该台账既跨引擎语义不可比、又不构成能力证据。
+   详见 FV-REAL-ENGINE-EVIDENCE.md §5。修前 A08 维持 `IMPLEMENTED`／`NOT_EVALUATED`。
+3. **主链判定不受影响**：本轮在 `1d1c6cd` 复跑
+   `MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
+   **退出码 0**、steps 18 行 = 16 PASSED + 2 BLOCKED、`acceptance-manifest.py` 仍
+   `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／`verdict=BLOCKED`。因此 G3 仍为 FALSE、
+   本批「不声明阶段 VERIFIED、不声明 G3 闭合」的结论不变。

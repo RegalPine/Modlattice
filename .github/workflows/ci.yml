@@ -41,7 +41,17 @@
 #                                      node22＋bwrap＋图形会话＋tauri CLI 齐备的专用 self-hosted runner
 #   MODLATTICE_GATE_FV_BENCH         → no-runner: 故意不设——本机三轮实测基准不可复现（见 B12-evidence.md
 #                                      「fv-bench 本机开关实测」节），在 CI 开它只会制造假红，该 job 保持 BLOCKED
+#   MODLATTICE_GATE_FV_ENGINES       → no-runner: 故意不设——托管 runner（ubuntu/macos/windows-latest）默认无
+#                                      z3／lean／alloy，而本开关的语义是「声称具备引擎却没有就报红」，
+#                                      在没装引擎的 runner 上开它只会把 BLOCKED 换成假红。真取证不靠它：
+#                                      check.sh 的 fv-real-engine 步无条件记录，每轮按「本轮是否真重写出
+#                                      三份台账」判 PASSED／BLOCKED（见 FV-REAL-ENGINE-EVIDENCE.md）；
+#                                      具备三引擎的 runner（如自托管 macOS）可直接开本位强取证
 #   MODLATTICE_REQUIRE_LINUX_SANDBOX → internal: 由 check.sh 在 linux-sandbox 开关下自行注入，不在本文件重复设置
+#   MODLATTICE_REQUIRE_Z3            → internal: 由 check.sh 的 fv-real-engine 步在 FV_ENGINES 开关下自行注入，
+#                                      本文件不重复设置（与 linux-sandbox 同构，注入与判定只有一个入口）
+#   MODLATTICE_REQUIRE_LEAN          → internal: 同上，由 fv-real-engine 步注入，让用例自己区分「没引擎」与「引擎跑挂」
+#   MODLATTICE_REQUIRE_ALLOY         → internal: 同上；alloy 额外依赖 JAVA_HOME，用例 health_check 不可用时报红而不是跳过
 #
 # 快照与聚合（主计划阶段 3）：每个 job 跑完 `bash scripts/check.sh` 后立刻用
 # `python3 scripts/steps-snapshot.py` 把 target/gate/steps.tsv（gitignored）按

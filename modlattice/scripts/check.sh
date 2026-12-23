@@ -166,6 +166,53 @@ else
     record fv-bench BLOCKED '默认不跑：需 MODLATTICE_GATE_FV_BENCH=1（基准 diff 属环境门控证据，缺位不伤核心绿）'
 fi
 
+# FV 真引擎端到端取证（常规记录步，非条件步；见 docs/implementation/FV-REAL-ENGINE-EVIDENCE.md §3/§5）。
+# 背景：z3／lean／alloy 三个端到端用例（fv_engine_wiring.rs、fv_multi_engine_wiring.rs）不是
+# `#[ignore]`，引擎在场就会真跑并把台账重写进 target/gate/（gitignored）。此前的缺口不是「没跑」，
+# 而是「跑了也没人知道」：`MODLATTICE_REQUIRE_*` 断言位默认关，换台没装引擎的机器用例打印一句
+# 「跳过（NOT_EXECUTED）」仍以退出码 0 通过，总验收里既看不见真跑、也看不见跳过。
+# 本步把该事实抬进结构化记录，判定只认「本轮是否真的重写出三份台账」这一可回读证据：
+#   三份齐 → PASSED；缺任一份（引擎未装／health_check 不可用／只有上期残留）→ BLOCKED 并列出清单；
+#   用例本身退出码非 0 → FAILED 并中断门禁（引擎在场却跑挂是真缺陷，不许降级为跳过）。
+# 开 MODLATTICE_GATE_FV_ENGINES=1 时额外注入三个 REQUIRE 位，把「声称具备引擎却没有」从 BLOCKED
+# 抬成用例自己报红——供真具备三引擎的 runner 强取证用（托管 runner 默认不具备，三个 REQUIRE 位
+# 只在 check.sh 内部注入，workflow 里按 internal 登记，见 ci.yml 开关消费矩阵）。
+echo "-- FV 真引擎端到端取证 --"
+# 空数组在 bash 3.2 + `set -u` 下展开会报 unbound variable（本机 /bin/bash 即 3.2），故用字符串
+# 有意做词拆分；这里只可能有 `NAME=VALUE` 形态的若干个词，不含空格值。赋值写进 if 的两个分支，
+# 是为了让 `test_gate_recorders.py` 抽出的区间（只含顶格 if 块及其上文注释）自身就是完整的。
+if [[ ${MODLATTICE_GATE_FV_ENGINES:-0} == 1 ]]; then fv_require='MODLATTICE_REQUIRE_Z3=1 MODLATTICE_REQUIRE_LEAN=1 MODLATTICE_REQUIRE_ALLOY=1'; else fv_require=''; fi
+mkdir -p target/gate
+# 先清空上期台账再判定（与 `: > target/gate/fv-gate.json` 同一条「禁复用上期产物」纪律）：
+# 本轮用例没重写就是空文件。判定只看「非空」这个无精度歧义的事实，不看 mtime——本机 bash 3.2
+# 的 `-nt` 只比整秒，同一秒内重写的台账会被误判成上期残留（假灰正是本批要消除的那类失真）。
+for engine in z3 lean alloy; do : > "target/gate/fv-${engine}.json"; done
+set +e
+# shellcheck disable=SC2086  # $fv_require 为空时必须词拆分成零个参数
+env $fv_require CARGO_TERM_COLOR=never cargo test -p modlattice-runtime \
+    --test fv_engine_wiring --test fv_multi_engine_wiring 2>&1 | tee target/gate/fv-real-engine.log
+fv_status=${PIPESTATUS[0]}
+set -e
+fv_present=''
+fv_missing=''
+for engine in z3 lean alloy; do
+    if [[ -s "target/gate/fv-${engine}.json" ]]; then
+        fv_present="${fv_present}${fv_present:+,}${engine}"
+    else
+        fv_missing="${fv_missing}${fv_missing:+,}${engine}"
+    fi
+done
+if [[ "${fv_status}" != 0 ]]; then
+    record fv-real-engine FAILED "真引擎端到端用例退出码 ${fv_status}（详见 target/gate/fv-real-engine.log）"
+    exit 1
+elif [[ -n "${fv_missing}" ]]; then
+    record fv-real-engine BLOCKED "本轮只重写出台账 [${fv_present:-无}]，缺 [${fv_missing}]：引擎未装或 health_check 不可用即属未取证，跳过不得记 PASSED"
+else
+    # PASSED 的前提是 `fv_missing` 为空——真实前提就在上方判定行里，
+    # `test_gate_recorders.py::unguarded_passed_records` 会核这条邻接关系。
+    record fv-real-engine PASSED "z3/lean/alloy 三引擎端到端本轮均真跑并重写台账 [${fv_present}]"
+fi
+
 # 环境专项（台账 B12-T7a）：这三项属计划 §五 B12 实施项 7「CI 按真实环境划分」。
 # 默认不跑也不记录 ⇒ 总验收保持 BLOCKED（不得拿「没跑」当通过）；CI 在对应 runner 上
 # 显式开启开关。宿主不具备该能力时记 **BLOCKED 并给出原因**，绝不把跳过记成 PASSED。

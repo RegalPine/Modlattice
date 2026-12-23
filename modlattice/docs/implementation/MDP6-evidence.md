@@ -150,3 +150,16 @@
 ## 6. 阶段判定口径
 
 本文件把 MDP6-01~07 判为「卡内正向判据正面达成」，**不等于**阶段 VERIFIED、不等于主计划 §14 验收 VERIFIED。§4 门禁读数只证明无门禁回归，**不构成** A07~A12 的功能 VERIFIED 证据；A08/A09 真跑判定绑定本机 z3/lean 环境，缺位一律 NOT_EXECUTED；A10（TLA+）按 MC-10 预期 BLOCKED。
+
+## 7. 追加更正（2026-12-23，HEAD `1d1c6cd`；不回写 §0 历史行）
+
+上面“A08/A09 真跑判定绑定本机是否有 z3/lean 二进制”在本机不成立：z3 5.5.0 / Lean 4.37.1 /
+Alloy 6.2.0 均在 PATH，三个 `*_end_to_end_gated` 用例真跑子进程并产出逐义务台账（现场与原文
+见 FV-REAL-ENGINE-EVIDENCE.md）。所以卡住 A08 的不是环境，而是两件事：
+
+1. 开关 `MODLATTICE_REQUIRE_Z3/LEAN/ALLOY` 默认关 ⇒ 真跑与否对 steps 与总验收计数不可见；
+2. 新增准入缺陷：`supported_query_semantics` 零消费点，Lean 被问 `MODEL_SATISFIABILITY` 不被拒，
+   证成果被借用为 SMT 结论词 `UNSATISFIABLE`（夹具 `True := trivial` 另属恒真）。
+
+因此 §0 的诚实门槛保留且只紧不松：A08 在本仓当前形态下既非“环境不可得”，也不能凭本轮
+台账推 `VERIFIED`。
