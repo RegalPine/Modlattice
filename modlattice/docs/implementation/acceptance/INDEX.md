@@ -30,3 +30,4 @@
 | steps-macos-arm64-20261222T230927Z-a83dbc6.tsv | macos-arm64 | `a83dbc6` | `EXEC-a83dbc6-49849-230632` | BLOCKED=1, PASSED=16 | 开 MODLATTICE_GATE_TASKFLOW_REAL_RUN（不开 FV_BENCH）；本轮加 ci.yml 开关消费矩阵 + steps 快照/合并工具 + 38 例守卫 |
 | steps-macos-arm64-20261223T004112Z-1c39a18.tsv | macos-arm64 | `1c39a18` | `EXEC-1c39a18-85244-003852` | BLOCKED=2, PASSED=16 | 开 MODLATTICE_REQUIRE_P0_ENV=1＋TASKFLOW_REAL_RUN=1；本轮把 p0 记录器与写死探针改真实判定（steps 18 行，总验收计数不变） |
 | steps-macos-arm64-20261223T011123Z-5d30d7e.tsv | macos-arm64 | `5d30d7e` | `EXEC-5d30d7e-38602-010635` | BLOCKED=2, PASSED=16 | — |
+| steps-macos-arm64-20261223T012431Z-f11d613.tsv | macos-arm64 | `f11d613` | `EXEC-f11d613-59069-012048` | BLOCKED=2, PASSED=16 | — |
