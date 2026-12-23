@@ -259,6 +259,14 @@ fn stdio_subprocess_initialize_tools_and_call_share_admission() {
         names.contains(&"execution.cancel"),
         "tools/list 缺 execution.cancel"
     );
+    // 本测试的子进程只提供最小 stub registry（sync.echo + 3 受理元工具）；
+    // 全 33 工具面的帧级验证在 modlattice-local/tests/mcp_stdio_surface_flow.rs
+    // 直接 spawn 真实 `modlattice-local mcp-stdio` 完成（mcp 不得反向依赖 local）。
+    assert_eq!(
+        names.len(),
+        4,
+        "stub registry 应只挂 1 同步 + 3 受理工具：{names:?}"
+    );
 
     // 4. tools/call execution.accept → ACCEPTED 回执
     send(
@@ -286,6 +294,18 @@ fn stdio_subprocess_initialize_tools_and_call_share_admission() {
     assert_eq!(
         status_sc["status"], "ACCEPTED",
         "status 应回读同一执行: {status}"
+    );
+
+    // 6. tools/call sync.echo → 同步分支帧同样走真实 stdin/stdout（与受理分支同一连接）
+    send(
+        r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"sync.echo","arguments":{"message":"surface"}}}"#,
+    );
+    let echoed = read_json_line(&mut reader);
+    assert_eq!(echoed["id"], 5);
+    assert_ne!(
+        echoed["result"]["isError"].as_bool(),
+        Some(true),
+        "同步工具帧不应报错：{echoed}"
     );
 
     // 关闭 stdin → 子进程 EOF 正常退出。

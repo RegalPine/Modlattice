@@ -331,6 +331,16 @@ Remote MCP 生命周期由 B08 的 `modlattice-mcp/tests/remote_mcp_flow` 真实
 > 本机真数据实跑仍是 `AGGREGATE_EXIT=2`／`verdict=BLOCKED`，**不改变任何计数**；本批只是把「等真
 > runner 就位时还得先补聚合」这一项从台账里摘掉。
 
+## 七、MCP 工具面验证轮新增登记（2026-12-23）
+
+> 本轮为纯测试/文档轮（不改生产代码），在验证 33 个 MCP 工具面时逼出一条真实缺口。
+> 编号续 §五 的 `R-nn` 序列（R-12～R-16 已占用，故取 **R-17**）；§一 的 `R-006` 是
+> 「增量生成覆盖用户代码」且已于 B08 CLOSED，与本条无关，不得混用编号。
+
+| ID | 风险 | 现状 | 缓解/前置 | 触发条件 |
+|---|---|---|---|---|
+| R-17 | `execution.*` 受理路径以 `ActorType::System` 落库，accept 期不做 §8.2 授权：MCP 网关把真实 `McpClient` 的 `actor_id` 交进 `AdmissionCommand`，但 `AdmissionCommand` 无 `actor_type` 字段，`DispatcherAdmission::to_accept_command`（`modlattice-runtime/src/dispatch.rs:703`）硬编码 `ActorType::System`，`Dispatcher::accept`（:192-259）只做载荷/预算准入即落库入队。任何按 `actor_type` 判定「是否受委托主体」的下游一律看不见委托约束 | **受理期已绕过、执行期无越权后果**（本轮实测）：① 真实 stdio 帧 + 零委托数据目录下 `execution.accept` 照样 `ACCEPTED`，独立连接读回该行 `actor_type=System`／`actor_id=` 真实稳定 MCP 身份／`handler_id=NULL`／无输出摘要（`modlattice-local/tests/mcp_admission_inert.rs` 2 例）；② 同一实例同一 agent 同一时刻，同步路径 `requirement.source.import` 被 §8.2 拒（`mcp_delegation_flow.rs` 同口径），证不对称是路径级而非输入级；③ 无真实越权执行的原因：`generation.run` 等被受理能力**未在 runtime 能力目录注册**（30 项中无它）、`WorkerManager` 仅有 `_config` 骨架（`modlattice-server/src/execution_worker.rs:60-70`）、REST `run_generation` 恒 `unavailable`（`controllers/generations.rs:108/116`）；**但须更正一处早期假设**：`mcp-stdio` 子命令确实不启派发循环（`main.rs:195-206`）故行停在 `ACCEPTED`，而 `serve`（`main.rs:182`）与 `LocalHost::start`（`host.rs:92`）**已在跑 `run_dispatch_loop`** → `dispatch_next()`，它会把同一行无经授权地推到 `AUTHORIZED→RUNNING` 后丢弃任务（`main.rs:180-181` 自陈「真正的进程级执行和终态收尾属 B09」）。本轮已用反事实例把它钉住：零委托下行能到 `RUNNING` 且委托表始终为空 | 共享切点修复（不得只在 `gateway.rs` 加检查，否则破三协议同一 `DispatcherAdmission` 不变量且 REST 同洞未修）：`AdmissionCommand` 增 `actor_type` 由协议层权威注入 → `Dispatcher::accept` 注入 `Option<Arc<dyn PermissionCheckPort>>`，当 `is_delegated_subject` 时做 accept 期 §8.2 预检 → `modlattice-local/src/assembly.rs` 装配时传入 `delegation_resolver` + `PolicyGate`（四 crate 联动的被否决方案与取舍理由见 `modlattice/docs/implementation/B08-evidence.md` §MCP 工具面验证轮取证） | worker 侧按 `capability_id` 真正派发执行的那个提交（B09/B10/B12 的 WorkerManager 接线）必须**同一提交**补上 accept 期授权断言；否则 `mcp_admission_inert.rs` 锁定的 `System` 标签即为可用的 §8.2 绕过路径。本条为**看守型**：测试绿只说明当前语义未漂移，不代表风险已缓解 |
+
 ## 状态说明
 
 - 「已按最小夹具执行 / PoC 验证 / 预研」等表示阶段 0 内的处置进度，非风险关闭。

@@ -123,3 +123,102 @@ passed／0 failed**。本批较 B07 净增 CLI 客户端与三协议一致性用
 - `scripts/acceptance-manifest.py` 对本文件按 `declared` ＋`execution_ref` 判定：正文里的执行编号
   必须能在 `RUN-LEDGER.md` 中回读，否则判 FAILED；
 - 该轮无 git remote、未推送，不声明外部 CI／GitHub Actions 运行过。
+
+## MCP 工具面验证轮取证（2026-12-23，纯测试/文档轮）
+
+基础 HEAD：`51de8b1`（宿主可信侧委托解析与注入）。本轮**不改任何生产代码**，只为 B08 的 MCP
+工具面补可执行覆盖，并把逼出的一条真实缺口登记为 RISK-LEDGER **R-17**（见
+`docs/adr/RISK-LEDGER.md` §七）。下列数字均为本轮 `cargo test` 实测输出，不是推算。
+
+### 33 = 30 同步 + 3 受理 的清单实测
+
+三个互相独立的来源给出同一个数：
+
+| 来源 | 取证方式 | 结果 |
+|---|---|---|
+| 领域侧常量 | `mcp_tool_surface_flow.rs::tool_surface_matches_runtime_catalogues_and_is_fully_touched` 枚举 9 个 runtime catalogue（requirement/model/modeling/consistency/prototype/engineering/formal/fsir/incremental）取 `id` 去重 | 恰 **30** 项 |
+| 受理元工具 | 断言 `modlattice_mcp::gateway::TOOL_EXECUTION_{ACCEPT,STATUS,CANCEL}` 三个字面量逐项等于 wire 名 | `execution.accept/status/cancel` |
+| 真实进程 | `mcp_stdio_surface_flow.rs` spawn `modlattice-local mcp-stdio` 子进程发 `tools/list` | 恰 **33** 个工具名 |
+
+同一门禁用例还用 `std::include_str!` 断言 33 个工具名逐一以字面量出现在测试源里，于是
+**新增第 34 个工具而未覆盖即 CI 红**（把「工具数膨胀」这条 R-005 纪律从口头变成断言）。
+
+### 本轮新增/修改用例与结果
+
+| 命令 | 实际结果 | 证明边界 |
+|---|---|---|
+| `cargo test -p modlattice-local --test mcp_tool_surface_flow` | **18 passed／0 failed** | 30 个同步工具全部经 `CapabilityExecutionService::execute` 实际调用：桶 1 零先决 11 例（adapter catalogue/detect/parse、validate.semantic、quality.gate、consistency.check、formalization.map、incremental.analyze、engineering.plan、prototype.discover、model.read）全绿；桶 1 另 1 例钉住幂等键策略（计划 §1.1 的负向断言，见下）；桶 2 三例（requirement 链／model 链／prototype 链）覆盖 20 个工具，与桶 1 去重后恰为 30 个同步工具。3 个受理元工具在本二进制内经 `inst.admission()` 的 accept→status→cancel 三态实调 + wire 名钉住（字面量门禁），其**帧级**调用见下一行；桶 3 两条诚实边界 |
+| `cargo test -p modlattice-local --test mcp_stdio_surface_flow` | **1 passed／0 failed** | 真实 stdio 帧：33 工具面 + 同步分支帧（`model.adapter.catalogue`）+ 受理分支帧（accept→status→cancel）共用同一条 stdin/stdout |
+| `cargo test -p modlattice-local --test mcp_admission_inert` | **2 passed／0 failed** | R-17 取证，见下小节 |
+| `cargo test -p modlattice-local -p modlattice-mcp` | 全绿：local **63 passed**（lib 26＋cli_rest_parity 3＋host_http_flow 1＋admission_inert 2＋delegation_flow 2＋stdio_surface 1＋tool_surface 18＋rest_genuine 2＋rest_read_side 8；另 `src/main.rs` 单元目标 0 例、doctest 0 例）、mcp **129 passed**（lib 124＋remote 2＋stdio_process_flow 3） | 无回归；`stdio_process_flow` **用例数不变（HEAD 已 3 例，本轮仍 3 例）**，改动是在既有 `stdio_subprocess_initialize_tools_and_call_share_admission` 内 +2 处断言（stub registry 工具数 `==4` 的边界钉住、`sync.echo` 同步分支帧），净增 20 行 |
+| `cargo fmt --check --all` / `cargo clippy --workspace --all-targets -- -D warnings` / `python3 scripts/deps-check.py` | 退出码均 0，clippy `Finished` 无告警（覆盖 mcp/rest/cli/runtime/taskflow/local/server），deps-check 报完整成员依赖禁令通过 | 门禁未破；`modlattice-mcp` 仍不依赖 runtime/local |
+| `cargo test --workspace` | **2603 passed／0 failed／1 ignored**（219 个测试目标），命令退出码 0 | 本轮新增的 **21 例**（18＋1＋2，均在 `modlattice-local`）无回归；该跑次同时含 taskflow Golden Project 与全部跨 crate 真库用例。**那 1 例 ignored 与本批无关**：`crates/modlattice-mcp/src/protocol/transport.rs:8` 的 ```` ```ignore ```` 用法示意 doctest（既有），本批未新增也不豁免任何 `#[ignore]` 用例 |
+| `python3 ../poc/scripts/xref-check.py` | ✓ 四向交叉引用全部可解析 | 本批新登记的 R-17 不破坏台账校验 |
+
+链式取证的具体结论：`requirement.source.import → structure.extract → model.create →
+analysis.detect → finding.record → clarification.open → clarification.resolve(CLOSED) →
+element.add → element.update → model.read → model.map` 与
+`model.update(CONFIRMED) → baseline.freeze → model.baseline.create → element.derive →
+mapping.apply(appliedCount≥1) → mapping.adjudicate(decisionDigest) → fsir.build(fsirDigest)`
+两条链在真实 SQLite 上跑通，产出键逐条断言（非「只要不报错就算过」）。本轮另补一条
+`prototype.register → prototype.discover` 链，使 `discover` 断言的是**非空命中**而非空数组。
+
+### 契约纠偏（本轮实测推翻的 12 处直觉假设）
+
+这些不是测试技巧，而是能力契约的既有事实，此前无任何文档记录：
+
+1. `model.validate.semantic` 注册版本是 **1.1.0**（`SEMANTIC_VALIDATE_CONTRACT_VERSION`），1.0.0 未注册；
+2. `requirement.spec.statement` 必须是**对象**（手写字符串被 schema 拒），故夹具改用领域构造器；
+3. `requirement.element.add` 的 `payload` 与 `element.update` 的 `patch` 都必须含 `id`；
+4. `requirement.finding.record` 要求 `extractionModelId`/`extractionRevisionId`，而 `structure.extract`
+   只有在入参带 `sourceModelId`+`sourceRevisionId` 时才回产这两个 id；
+5. `requirement.model.read` **不查库**，它是要求调用方回传 spec 的恒等投影（缺 spec 即诚实拒绝）；
+6. `requirement.model.update` 需 `expectedRevision = 当前 revision`，`baseline.freeze` 取的是 CONFIRMED 后的 revisionId；
+7. `model.baseline.create` 返回键是 **`baselineId`**（非 `baselineModelId`）；
+8. `model.element.derive` 的 `derivationKind` 词表仅 **RENAME/WRAP/PROJECT**；
+9. `prototype.discover` 会丢弃无 `latest_version` 的候选，故 register 必须 `set_latest_version`；
+10. `model.validate.semantic` 的扩展类型词表全小写（number/duration/identifier/uri/list/set/map/domain-type），写 `STRING/INTEGER` 判 unknown；
+11. `analysis.detect` 对「干净」spec 返回 0 findings，链式取证必须让 statement 含模糊词（如「尽快」）
+    才有 Ambiguity finding 可继续走 finding/clarification 链——否则该链是静默空跑；
+12. **缺幂等键的拒形不在预期位置**：`IdempotencyPolicy::RequestKey` 能力无键时，执行器不是
+    返回一个「带 `error` 的结果」（§8.2 拒就是那个形状），而是直接**服务层
+    `Err(ApplicationError { category: Validation, code: INVALID_ARGUMENT })`**，`path` 为
+    `/idempotency_key`、消息逐字带上契约申报的 `REQUEST_KEY` 与「（§9.1）」（executor.rs L198-223）。
+    而 MCP wire 层（`gateway.rs::resolve_sync_idempotency_key`）对无键调用会兜底生成一次性键，所以
+    **该拒在 `tools/call` 帧路径上不会重现**——本轮把它固定在服务入口（`mcp_tool_surface_flow.rs::
+    bucket1_request_key_tools_reject_missing_idempotency_key`）：缺键拒（且不掺 §8.2）→ 带同一稳定键
+    首调不判复用且产输出→同键同载荷重放必须 `reused=true` 且指认同一 `execution_id`/`output_digest`，
+    并以 `IdempotencyPolicy::None` 工具无键照常通过作对照。
+
+### `execution.*` 受理期无授权、执行期无越权消费的取证
+
+`mcp_admission_inert.rs` 把当前语义钉成断言（两条用例）：
+
+- **真实 stdio 路径 + 零委托数据目录**：`execution.accept` 仍返回 `ACCEPTED`；由**第二个独立
+  SQLite 连接**读回该行 —— `actor_type = System`（**不是** `McpClient`）而 `actor_id` 确实是
+  稳定的 MCP 客户端身份，`handler_id = NULL`、无输出摘要、无 `completed_at`、按能力计数恰 +1、
+  出现在 `list_unfinished`；随后 `execution.status` 回读 `ACCEPTED`、`execution.cancel` 后库内
+  行转终止态且 `completed_at` 非空（回执与落库同一事实）。
+- **同实例同 agent 同时刻的路径不对称**：委托表为空时，同步 `requirement.source.import` 被 §8.2
+  拒（诊断含 §8.2/Delegation），而受理路径照样 `ACCEPTED` —— 证明缺口是路径级，不是输入级。
+- **触发条件的反事实**：显式扮演 worker 消费者调用 `Dispatcher::dispatch_next()`，同一行零委托
+  也从 `ACCEPTED` 直达 `AUTHORIZED→RUNNING`，推进全程委托表始终为空，且 `actor_type` 仍是 `System`。
+- **一处对早期假设的更正**：`mcp-stdio` 子命令确实不启派发循环（`modlattice-local/src/main.rs:195-206`），
+  但 `serve`（:182）与 `LocalHost::start`（`host.rs:92`）**已经在跑** `run_dispatch_loop` → `dispatch_next()`，
+  推进后丢弃任务（`main.rs:180-181` 自陈「真正的进程级执行和终态收尾属 B09」）。故 R-17 的现状不是
+  「完全惰性」，而是「无越权执行、但状态标签不实且推进不经授权」。
+
+### 本轮未做与不声称
+
+- 未跑 `cargo build --release` 的 release-stdio 手工复现清单（CI 不做 release 构建），帧级证据来自
+  debug 二进制的真实 `mcp-stdio` 子进程；
+- 未改 `AdmissionCommand`／`Dispatcher::accept`／`gateway.rs`，R-17 **OPEN**，修复切点与
+  被否决方案已写进 `docs/adr/RISK-LEDGER.md` §七的 R-17 行（共享切点修，不得只在
+  `gateway.rs` 加检查：那会破坏三协议同一 `DispatcherAdmission` 不变量，且
+  `modlattice-rest/src/controllers/executions.rs` 同洞未修），触发点为 worker 派发消费者接线的同一提交；
+- 本节不关闭 R-3／R-4／R-003／R-006／R-007，也不改变 B08 既有的关闭结论；
+- **本节无 RUN-LEDGER 绑定**：本轮跑了上表逐条列出的定向用例、`cargo test --workspace`
+  全量用例与 fmt／clippy／deps-check，但**未跑** `bash scripts/check.sh` 全量六步（该脚本
+  会同时跑 fixtures／xref／doc／acceptance-manifest 并维护 `RUN-LEDGER.md`），故刻意不写
+  `EXEC-…` 执行编号（不得拿未过完整门禁的结果冒充已绑定轮次）；
+  上一轮 `EXEC-b7a8ef8-70077-162722` 的绑定仍只覆盖上方「执行身份绑定复补」节所列内容。
