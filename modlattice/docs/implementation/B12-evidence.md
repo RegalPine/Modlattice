@@ -636,7 +636,7 @@ detail: "0001_init：table models already exists" })`：
 | 5 首次／重复生成确定性、真实标签增量、重启恢复、用户编辑冲突、失败注入；**增量后重跑原有 GT** | **已闭合**（T-1 由本批承接） | `tag_incremental_runs_thirteen_steps_and_preserves_prior_data`（标签增量＋旧数据仍在）、`gp_w_11`～`gp_w_13`（保留用户改动／更新未改文件／不安全合并报冲突）、`golden_backup_restore.rs` 2 例、`e2e_input_io_failure_does_not_generate_downstream_assets`、`injected_type_error_breaks_the_frontend_dimension`；**增量后重跑原有 GT** 由 `functional_tests_gt.rs::gt_suite_is_rerun_after_the_real_tag_incremental` 承接（现场见下面 T-1 节）；**T-1 里登记的「带标签的新工程仍跑对旧 GT」残余已于 2026-12-23 由 C7 闭合**（`regenerate_from_journal_with_model` ＋ `tag_incremental_model_drives_an_in_place_re_render_of_the_project`，重渲染工程 build/test/GT 真退码全 0，见下面「C7 渲染链模型化」节） | 重跑那一半属**环境门控**：默认核心门禁只跑「不产出结论」分支，结论需 `MODLATTICE_TASKFLOW_REAL_BUILD=1` 现场 |
 | 6 工程质量门禁（fmt／check／Clippy `-D warnings`／单元·集成·文档测试／**rustdoc 断链**／依赖双锁／xref／前端四步） | **已闭合**（T-2 由本批承接） | `scripts/check.sh` 六步全绿（A7-7）；Doc-tests 确实在 `cargo test --workspace` 内跑（本轮 22 个 Doc-tests 目标）；前端四步见 A5；**rustdoc 断链现由 `RUSTDOCFLAGS="-D warnings"` 阻断**（原 23 条警告逐条修除，见下面 T-2 节） | `cargo doc --workspace` 只跑默认 features 的缺口**已于 2026-12-23 闭合**：`modlattice-desktop --features desktop` 的 rustdoc（`RUSTDOCFLAGS="-D warnings"`）已并入 `desktop-feature` 记录，现场见下面「阶段 1 附带修正」节；残余仅发生在 Tauri 系统依赖缺失的宿主，那时该步随 `desktop-feature` 一起记 BLOCKED，不伪称已验 |
 | 7 CI 按真实环境划分（核心／Local 三平台、Server＋bwrap Linux、Desktop 三平台、Web 专项） | **未闭合（环境阻塞）** | `.github/workflows/ci.yml` 已声明 `matrix.os: ubuntu/macos/windows` 的 gate job ＋ governance job | 无 git remote，**从未运行**；冷／热构建与并发预算的原始耗时／内存未采集 |
-| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（现 31 例）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 早期身份绑定欠账**已于 2026-12-23 核实为零**：本行原写的「18 份未绑定判 `OPEN_LEGACY`」是 T-3 当时的现场数。现 `acceptance-manifest.json` 的 34 项资产中标 `early` 的 18 份已全部收敛：**10 份按 `declared` ＋ `execution_ref=EXEC-b7a8ef8-70077-162722` 复补**（该编号在 `RUN-LEDGER.md` 可回读），**8 份按 `B12-T3b-EX-1`～`EX-8` 归档豁免**（豁免编号均已在 `docs/adr/RISK-LEDGER.md` 登记，自宣布的豁免不算豁免）；以最新快照复算得 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且**`OPEN_LEGACY` 出现 0 次**（现场见下面「阶段 1 附带修正」节）。本项只证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿；6 项 BLOCKED 全是环境／外部维度（属实施项 7），不因本行消列而变绿 |
+| 8 证据绑定同次运行与 commit／工作树指纹；**必需 job／资产缺失使总验收 BLOCKED／FAILED** | **后半句已由 T-3 承接** | `evidence.py` 每条记录带 `commit_id`／`worktree_digest`／原始日志 SHA-256／`execution_id`，本轮 RED（`EXEC-39928cf-45140-153534`）与 GREEN（`EXEC-5362995-74724-154609`）均可反查；必需项判定由 `scripts/acceptance-manifest.py` ＋ `scripts/acceptance-manifest.json` ＋ `scripts/tests/test_acceptance_manifest.py`（现 36 例：T-3 当时 31 例，后续轮次与本轮 StepsInput 共 +5）承接，`check.sh` 逐步写 `target/gate/steps.tsv`（现场见下面 T-3 节） | 早期身份绑定欠账**已于 2026-12-23 核实为零**：本行原写的「18 份未绑定判 `OPEN_LEGACY`」是 T-3 当时的现场数。现 `acceptance-manifest.json` 的 34 项资产中标 `early` 的 18 份已全部收敛：**10 份按 `declared` ＋ `execution_ref=EXEC-b7a8ef8-70077-162722` 复补**（该编号在 `RUN-LEDGER.md` 可回读），**8 份按 `B12-T3b-EX-1`～`EX-8` 归档豁免**（豁免编号均已在 `docs/adr/RISK-LEDGER.md` 登记，自宣布的豁免不算豁免）；以最新快照复算得 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}` 且**`OPEN_LEGACY` 出现 0 次**（现场见下面「阶段 1 附带修正」节）。本项只证明「缺记录／缺资产会变红」，不能替缺失的证据凭空变绿；6 项 BLOCKED 全是环境／外部维度（属实施项 7），不因本行消列而变绿 |
 | 9 无 remote 时只声明本地门禁 | **已闭合（纪律）** | 本文件与 B11／M8／进度各节逐次写明「未推送、无 remote、不声称 GitHub Actions 运行过」 | — |
 
 对表结论（三处新登记）：
@@ -1666,8 +1666,9 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
 ### 真跑取证（只认退出码，不拿解析当执行）
 
 1. **主树全量**：`python3 scripts/evidence-paths-check.py` → **`EVP_EXIT=0`**，扫 **73 份** tracked 证据
-   文档／ADR 正文共 **911 个**路径声称（含本节自身写的每一个文件），其中 **863 个**直接在 tracked
-   集合里解析得到，剩下 **48 处**由 **30 条**豁免覆盖（同一文档里重复出现同一文件算多处）：
+   文档／ADR 正文共 **914 个**路径声称（含本节自身写的每一个文件——该计数随文档行文浮动，故只以
+   本批定稿提交为准），其中 **866 个**直接在 tracked 集合里解析得到，剩下 **48 处**由 **30 条**豁免
+   覆盖（同一文档里重复出现同一文件算多处）：
    `gitignored-artifact` 13／`superseded-batch` 5（均为已作废的 B10 PostgreSQL 侧）／`planned-or-normative` 4／
    `generated-project-output` 3／`quoted-source-text` 3／`stale-assertion` 1／`historical-mention` 1，
    19 条带 `verified_by`（共指向 21 个仍存在的 tracked 文件）。
@@ -1692,7 +1693,7 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
    `python3 scripts/acceptance-manifest.py --steps <绝对路径>` → **`{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／
    `ACC_EXIT=2` 不变**。
 
-### 两个实测拓出的真问题
+### 三个实测拓出的真问题
 
 - **目录专用 gitignore 模式与本机状态耦合**（判定器自己的缺陷，首轮即红）：`modlattice/.gitignore:7` 的
   `/docs/implementation/_raw/` 与前端 `dist/` 都以斜杠结尾，对「干净检出里根本不存在的目录」本身**不命中**，
@@ -1706,9 +1707,21 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
   `stdio_process_flow`／`remote_mcp_flow`。按 §16 历史不回写：原句保留，只加 2026-12-23 实测注写明事实
   与真实落点（提交于本批第二刀），并把它登记成全台账唯一一条 `stale-assertion`。
 
+- **`acceptance-manifest.py --steps` 打错路径会静默退化成「本轮无记录」**（本轮自己踩到的，已修）：
+  跑阶段 3 的终判命令时必须把 `--steps` 指到 `docs/implementation/acceptance/` 下的快照名，而快照名
+  含 UTC 时间戳——靠记忆写就会错。本轮先拿 `--dry-run` 预测的文件名去跑，实际写入时时间戳已变，
+  那个路径根本不存在：旧行为是 `OSError` 后当空记录继续算，输出 `{NOT_RECORDED: 15, BLOCKED: 7,
+  PASSED: 26, EXEMPT: 8}` 这样一份**看着成立**的计数（只有末尾 verdict 行能看出不对）。现改为：显式
+  `--steps` 指向读不到的文件 ⇒ 报用法错误退出 **1** 且不输出计数；默认路径缺失仍按「门禁还没跑」
+  判 BLOCKED／退出 **2**（本批不扩大改动，`scripts/check.sh` 里的调用用默认路径、不受影响）。补
+  `StepsInputTests` 3 例（缺文件／默认缺失／显式指向空文件），`scripts/tests` 由 205 → **208 例全过**；
+  真退码现场：故意把快照名末位 commit 写错 → **`MIS_EXIT=1`**，正确绝对路径 → 合计
+  `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／退出 **2** 不变。
+
 ### 边界（本批不翻任何结论、不降级任何判定）
 
-- 本批改的是**证据可核性**，不是验收判定：6 项 BLOCKED（`p0-environment`／`fv-bench`／`linux-sandbox`／
+- 本批改的是**证据可核性**加上判定器自身的两处 fail-closed 缺口（gitignored 证明与 `--steps` 误路径），
+  不是验收判定：6 项 BLOCKED（`p0-environment`／`fv-bench`／`linux-sandbox`／
   `tauri-native-window`／`node22-browser-baseline`／`remote-ci`）逐条原因不变，总验收仍 `verdict=BLOCKED`／
   `EXIT=2`，计数仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`；`G3` 与 `B12_VERIFIED` 均未达成。
 - 未动 `acceptance-manifest.json` 的 job 集合、未降级 `required`、未改 `fv-bench-diff.py` 的 10% 阈值、
