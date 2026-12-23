@@ -1808,7 +1808,21 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
 | --- | --- | --- |
 | harness 仍 untracked | **EVP_EXIT=0** | 914 个路径声称、豁免 48 条，全部可解析 |
 | 代码刀入库后（`f85c264`） | **EVP_EXIT=2** | 三条「失效豁免」，与预期逐字对得上 |
-| 删除三条后 | **EVP_EXIT=0** | 见下面「定稿轮」记录 |
+| 删除三条后 | **EVP_EXIT=0** | 929 个路径声称、豁免命中 45 次，干净检出全部可解析 |
+
+### 定稿轮（最终树干净门禁，只认退码与落盘记录）
+
+`MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1 bash scripts/check.sh` →
+**`CHECK_SH_EXIT=0`**（不开 `MODLATTICE_GATE_TAURI_WINDOW`）。现场核对：
+
+| 项 | 结果 |
+| --- | --- |
+| steps 行数 | 18 行 = **16 PASSED ＋ 2 BLOCKED**（`p0-environment`、`fv-bench`），无 FAILED |
+| `tauri-native-window` | **根本不在 steps 里**（未开开关就不写行）——而非被记成 PASSED／BLOCKED 冒充 |
+| 门禁内的 fixtures | `Ran 213 tests / OK`（日志行 28） |
+| 快照 | `modlattice/docs/implementation/acceptance/steps-macos-arm64-20261223T015733Z-cb53075.tsv`（由 `steps-snapshot.py` 自己产出，身份 `EXEC-cb53075-11904-015538`，计数 `{'PASSED': 16, 'BLOCKED': 2}`） |
+| 独立复算 | `python3 scripts/acceptance-manifest.py` → `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`、`ACC_EXIT=2`（与基线逐项一致，本批不改变计数） |
+| 逐用例证据台账 | `CI-evidence.md` 整批换成本轮 2407 行（该文件存「最新一轮」而非累积，行数与原一致）；形如 `… (line 46) - compile fail ... ok` 的行已回查原始日志——那是 rustdoc 对仅做编译校验的 doctest 自己的命名，状态列确实是 `ok`，全轮 `... FAILED` 计数为 **0** |
 
 删的是 `scripts/evidence-paths-exemptions.json` 里这三条：ADR-031 的
 `crates/modlattice-desktop/tests/native_window_smoke.rs`（planned-or-normative）、B12 的
