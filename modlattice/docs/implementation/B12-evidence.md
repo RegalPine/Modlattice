@@ -1642,6 +1642,81 @@ PASSED。这与上一批查出的「记录器有实现但无触发入口」同�
   不重写历史；本轮真跑输出的 reason 已是「缺哪一前提」，以本节为准。上面「阶段 3/4/5」那条里的
   「写死 NOT_EXECUTED」已就地标成「当时写死」并补了跟进。
 
+## 追加（2026-12-23，主计划阶段 1 附带修正）：证据路径可复现核查——把「只写已入库路径」从散文变成判定
+
+> 触发：本轮要在干净 worktree 里复跑门禁守卫（计划 Test Plan「干净 worktree 复跑 xref」），顺手核
+> `MDP0-evidence.md` §11 那条方法学结论「任何 ADR／报告的 Validation Evidence 一律只写已纳入版本控制的
+> 路径」——它当时只让 ADR-027/028 改对了三处，**没有任何判定器守着**，同类失效可再犯而无人与告警。
+
+### 缺口与手段
+
+- 该纪律此前只靠写文档的人自觉：`xref-check.py` 只校 ADR 的 Validation Evidence 章节与 PoC 报告
+  front-matter，**不看证据文档正文里的反引号路径**；`acceptance-manifest.py` 只校 34 项资产的路径存否。
+  也就是说「在 `B12-evidence.md` 里写一条本机才有路径当现场」不触任何红灯。
+- 新脚本 `modlattice/scripts/evidence-paths-check.py`（只读，不改任何文件）：在 `git ls-files` 的 tracked
+  集合里解析每个被反引号声称存在的路径，允许三种常见写法（crate 内相对、省略扩展名的模块名、目录式
+  提及）并剥掉 `:行号`／`@commit` 后缀；解析不到且未登记豁免 → 退出码 1。
+- 新台账 `modlattice/scripts/evidence-paths-exemptions.json`：豁免必须可审——逐条带 `category`＋不少于
+  16 字的 `reason`；除 `gitignored-artifact`（由 `git check-ignore` 现场证明）外一律要给 `verified_by`，
+  且 `verified_by` 自身必须能在 tracked 里解析（白名单式自宣布不算豁免，与 `acceptance-manifest.py` 的
+  归档豁免同一口径）；条目失效（路径已可解析或已不再出现）→ 退出码 2，逼着随仓库演进清账。
+- **不新增 steps 记录键**：核查经 `check.sh:35` 既有的 `fixtures-scripts`（`python3 -m unittest discover
+  -s scripts/tests`）步真跑，故未动 `acceptance-manifest.json` 的 job 集合，也不改任何判定阈值。
+
+### 真跑取证（只认退出码，不拿解析当执行）
+
+1. **主树全量**：`python3 scripts/evidence-paths-check.py` → **`EVP_EXIT=0`**，扫 **73 份** tracked 证据
+   文档／ADR 正文共 **911 个**路径声称（含本节自身写的每一个文件），其中 **863 个**直接在 tracked
+   集合里解析得到，剩下 **48 处**由 **30 条**豁免覆盖（同一文档里重复出现同一文件算多处）：
+   `gitignored-artifact` 13／`superseded-batch` 5（均为已作废的 B10 PostgreSQL 侧）／`planned-or-normative` 4／
+   `generated-project-output` 3／`quoted-source-text` 3／`stale-assertion` 1／`historical-mention` 1，
+   19 条带 `verified_by`（共指向 21 个仍存在的 tracked 文件）。
+2. **守卫用例**：`scripts/tests/test_evidence_paths_check.py` 20 例（抽取口径 4／解析 4／判定行为 6／
+   豁免证明 2／台账 schema 3／真仓 1），`python3 -m unittest discover -s scripts/tests -p 'test_*.py'` →
+   **`Ran 205 tests / OK`**（基线 185 → 本批 ＋20）。
+3. **干净 worktree 复跑**（计划 Test Plan 那一条的首次真实执行，`git worktree add --detach … HEAD`；该树里
+   无 `target/`、无 `_raw/`、无 `node_modules/`）：`xref-check.py` **EXIT=0**、`scripts/tests` **205 例 OK**、
+   核查器自身 **`EVP_CLEAN_EXIT=0`**；同时 `steps-snapshot.py` 因无 `target/gate/steps.tsv` **fail-closed
+   退出 1**、`acceptance-manifest.py --field verdict` → **`BLOCKED`／退出码 2**（干净检出里没有本轮记录，
+   因而不得声称通过）；取完即 `git worktree remove --force` 回收，主工作树未动。
+4. **变异负控**（均在上述 worktree 内做，事后逐件复位）：向 `B12-evidence.md` 追一条指向不存在文件的
+   悬空路径（临时构造，不入库也不当证据）→ 退出码 **1** 且报告行逐字列出该路径原文；把 ADR-013
+   豁免的 `verified_by` 换成不存在的路径 → **2**（“verified_by 自身解析不到”）；凭空追一条无关豁免 →
+   **2**（“失效豁免”）；复位后再跑 → **0**。即本核查不是装饰性断言，判定器也不靠自觉。
+5. **定稿门禁复跑**（本批最终树，`MODLATTICE_REQUIRE_P0_ENV=1 MODLATTICE_GATE_TASKFLOW_REAL_RUN=1
+   bash scripts/check.sh`）→ **`CHECK_SH_EXIT=0`**，`target/gate/steps.tsv` **18 行 = 16 PASSED + 2
+   BLOCKED、无 FAILED**；门禁日志第 28 行为 **`Ran 205 tests in 5.526s`**，即上面那 20 例是跑在门禁的
+   `fixtures-scripts` 步内（不是旁路日志）。快照由 `scripts/steps-snapshot.py` 自己产出（dogfood）→
+   `docs/implementation/acceptance/steps-macos-arm64-20261223T011123Z-5d30d7e.tsv`，与现场 steps **逐字节
+   相同**、`INDEX.md` 自动追加该行执行身份 `EXEC-5d30d7e-38602-010635`；再以该快照独立复算
+   `python3 scripts/acceptance-manifest.py --steps <绝对路径>` → **`{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`／
+   `ACC_EXIT=2` 不变**。
+
+### 两个实测拓出的真问题
+
+- **目录专用 gitignore 模式与本机状态耦合**（判定器自己的缺陷，首轮即红）：`modlattice/.gitignore:7` 的
+  `/docs/implementation/_raw/` 与前端 `dist/` 都以斜杠结尾，对「干净检出里根本不存在的目录」本身**不命中**，
+  导致 `git check-ignore` 在本机绿、worktree 里把 13 条合法豁免中的 3 条判成不成立（`EVP_CLEAN_EXIT=2`）。
+  改为先探「目录内一个子项」（`…/_raw/.probe`），证明不再依赖本机是否已建出该目录；补
+  `GitIgnoredProofTests` 2 例把这个陷阱锁住。**这正是本核查要抓的那类缺陷——它把结论绑在了本机状态上。**
+- **`MLT-ADR-013` 的契约断言系于一个从未存在的文件**：决策第 9 条与 Consequences 都写「由
+  `tests/tri_contract_consistency.rs` 断言」，而 `git log --all --name-only -- '*tri_contract_consistency*'`
+  **零命中**（不是重命名也不是删除，是从未入库）。真实强制是 B08 交付并登记在 `docs/adr/RISK-LEDGER.md`
+  R-3（已 CLOSED）的五个 tracked 用例：`cli_rest_parity`（3 例）／`rest_genuine_flow`／`api_contract_flow`／
+  `stdio_process_flow`／`remote_mcp_flow`。按 §16 历史不回写：原句保留，只加 2026-12-23 实测注写明事实
+  与真实落点（提交于本批第二刀），并把它登记成全台账唯一一条 `stale-assertion`。
+
+### 边界（本批不翻任何结论、不降级任何判定）
+
+- 本批改的是**证据可核性**，不是验收判定：6 项 BLOCKED（`p0-environment`／`fv-bench`／`linux-sandbox`／
+  `tauri-native-window`／`node22-browser-baseline`／`remote-ci`）逐条原因不变，总验收仍 `verdict=BLOCKED`／
+  `EXIT=2`，计数仍 `{PASSED: 42, BLOCKED: 6, EXEMPT: 8}`；`G3` 与 `B12_VERIFIED` 均未达成。
+- 未动 `acceptance-manifest.json` 的 job 集合、未降级 `required`、未改 `fv-bench-diff.py` 的 10% 阈值、
+  未手改 steps；未创建 `native_window_smoke.rs`、未弹用户桌窗口（需许可）、未 push（仓库仍无 remote）。
+- 历史证据文档（B02／B03／B10／F7／FVP2／FVP5／MDP0 等）里的非 tracked 路径**不删不改**，只按上述
+  7 类逐条给出可审解释；若后续这些路径重新可解析，核查器会因「失效豁免」退出 2 而逼着把条目删掉。
+
+
 
 
 

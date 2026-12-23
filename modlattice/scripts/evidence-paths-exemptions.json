@@ -14,6 +14,20 @@
     ]
   },
   {
+    "doc": "modlattice/docs/implementation/B12-evidence.md",
+    "path": "tests/tri_contract_consistency.rs",
+    "category": "quoted-source-text",
+    "reason": "本节引述 MLT-ADR-013 原句里的文件名以描述该缺陷本身（同句已写明它从未入库、并给出真实强制的五个 tracked 用例）；被引述的路径不是本轮可核对证据。",
+    "verified_by": [
+      "docs/adr/MLT-ADR-013-rest-cli-mcp-contract.md",
+      "modlattice/crates/modlattice-local/tests/cli_rest_parity.rs",
+      "modlattice/crates/modlattice-local/tests/rest_genuine_flow.rs",
+      "modlattice/crates/modlattice-rest/tests/api_contract_flow.rs",
+      "modlattice/crates/modlattice-mcp/tests/stdio_process_flow.rs",
+      "modlattice/crates/modlattice-mcp/tests/remote_mcp_flow.rs"
+    ]
+  },
+  {
     "doc": "docs/adr/MLT-ADR-031-acceptance-external-job-closure.md",
     "path": "crates/modlattice-desktop/tests/native_window_smoke.rs",
     "category": "planned-or-normative",
