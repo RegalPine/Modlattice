@@ -9,6 +9,10 @@
 - 开关不开 ⇒ 一条记录都不许写（不记录 ≠ 通过，也不冒充阻塞）；
 - 开关开但真实前提缺失 ⇒ 只能 BLOCKED，且明细要说清不得冒充什么；
 - 开关开且真实前提齐备 ⇒ 才允许 PASSED，明细须带可回读的运行标识。
+
+同机制再盖一个同类入口：`MODLATTICE_REQUIRE_P0_ENV` 那条 `p0-environment` 记录（主计划阶段 1
+「探测非零不整体中断门禁、按真实状态记录」）。它不需要外部资源即可**逐状态验证**，因为关键风险不在
+环境齐不齐，而在「预检返回非零时整条门禁被 `set -euo pipefail` 打断」与「读不到 status 就当通过」。
 """
 
 from __future__ import annotations
@@ -26,10 +30,12 @@ CHECK_SH = Path(__file__).resolve().parent.parent / "check.sh"
 MODLATTICE_ROOT = CHECK_SH.parent
 
 PASSED_RECORD = re.compile(
-    r"^\s*record[ \t]+(remote-ci|tauri-native-window)[ \t]+PASSED\b"
+    r"^\s*record[ \t]+(remote-ci|tauri-native-window|p0-environment)[ \t]+PASSED\b"
 )
-# 两个键各自的真实前提：remote-ci 看 CI 运行标志，tauri 看真窗口 smoke 用例的存否判定。
-PREREQUISITE = {"remote-ci": "GITHUB_ACTIONS", "tauri-native-window": "tauri_smoke"}
+# 三个键各自的真实前提：remote-ci 看 CI 运行标志，tauri 看真窗口 smoke 用例的存否判定，
+# p0-environment 看预检回读的 status。
+PREREQUISITE = {"remote-ci": "GITHUB_ACTIONS", "tauri-native-window": "tauri_smoke",
+                "p0-environment": "env_status"}
 
 
 def _block_bounds(marker: str) -> tuple[int, int, list[str]]:
@@ -85,10 +91,11 @@ def unguarded_passed_records(script: str, window: int = 12) -> list[str]:
     return offenders
 
 
-def run_block(block: str, extra_env: dict) -> tuple[int, list[list[str]]]:
+def run_block(block: str, extra_env: dict, cwd: Path | None = None) -> tuple[int, list[list[str]]]:
     """在临时目录里用真实 bash 执行该块，返回（退出码, record 写出的行）。
 
     `extra_env` 里值为 None 的键会被从环境里真删掉，避免宿主上残留的开关影响判定。
+    `cwd` 默认仓库根；需要隔离写出产物（如 `tee target/gate/…`）的用例传临时目录。
     """
     bash = shutil.which("bash")
     if bash is None:  # pragma: no cover - 无 bash 的宿主上不给假绿
@@ -117,7 +124,7 @@ def run_block(block: str, extra_env: dict) -> tuple[int, list[list[str]]]:
             capture_output=True,
             text=True,
             env=env,
-            cwd=MODLATTICE_ROOT,
+            cwd=str(cwd or MODLATTICE_ROOT),
         )
         rows = (
             [
@@ -221,6 +228,102 @@ class TauriWindowRecorderTests(unittest.TestCase):
         else:
             self.assertEqual(status, "BLOCKED", "缺真窗口前提却记 PASSED 即冒充验收")
             self.assertIn("冒充", detail)
+
+
+#: 预检桩：只伪 `environment-check.py` 的输出与退出码，其余 python3 调用（门禁自己那条
+#: `python3 -c` 回读）必须转给真解释器，否则连 status 回读这一步都是假的。
+PROBE_STUB = """#!/bin/sh
+if [ "$1" = "-c" ]; then exec "$REAL_PY" "$@"; fi
+if [ "$1" = "scripts/environment-check.py" ]; then
+    if [ -n "${STUB_JSON:-}" ]; then printf '%s\\n' "$STUB_JSON"; fi
+    exit "${STUB_EXIT:-0}"
+fi
+exec "$REAL_PY" "$@"
+"""
+
+
+class P0EnvironmentRecorderTests(unittest.TestCase):
+    """`p0-environment` 的三态记录只能由预检真实结果决定，且不得把门禁自己点断。
+
+    旧写法在 `set -euo pipefail` 下让非零的预检在 `record` 之前中断整条门禁 → 该键永远
+    `NOT_RECORDED`。本组用例把“开了开关会怎样”逐状态实测，并拿哨兵记录证真「后续仍在跑」。
+    """
+
+    def setUp(self):
+        self.block = recorder_section("MODLATTICE_REQUIRE_P0_ENV")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "target" / "gate").mkdir(parents=True)
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        stub = bindir / "python3"
+        stub.write_text(PROBE_STUB, encoding="utf-8")
+        stub.chmod(0o755)
+        self.bindir = bindir
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_p0(self, switch: str | None = "1", json_text: str | None = None, exit_code: str = "0"):
+        return run_block(self.block, {
+            "MODLATTICE_REQUIRE_P0_ENV": switch,
+            "PATH": os.pathsep.join([str(self.bindir), os.environ["PATH"]]),
+            "REAL_PY": sys.executable,
+            "STUB_JSON": json_text,
+            "STUB_EXIT": exit_code,
+        }, cwd=self.root)
+
+    def test_switch_off_writes_no_record_at_all(self):
+        code, rows = self.run_p0(switch=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(rows, [], "未开 P0 开关时不得补写 p0-environment 记录")
+
+    def test_blocked_probe_with_nonzero_exit_does_not_abort_the_gate(self):
+        # 这是本修正的本体：预检非零退出不能中断门禁，且必须留下 BLOCKED 与来源状态。
+        code, rows = self.run_p0(json_text='{"status": "BLOCKED", "checks": []}', exit_code="1")
+        self.assertEqual(code, 0, "预检非零退出不得把整条门禁点断（否则该键永远 NOT_RECORDED）")
+        self.assertEqual([row[0] for row in rows], ["p0-environment"])
+        self.assertEqual(rows[0][1], "BLOCKED")
+        self.assertIn("status=BLOCKED", rows[0][2])
+        self.assertTrue((self.root / "target" / "gate" / "environment.json").is_file(),
+                        "预检产物必须真实落盘，不然 status 回读无源可回")
+
+    def test_execution_continues_after_the_probe_block(self):
+        # 哨兵：把块后的下一行也跑上，确认 BLOCKED 不是以 exit 换来的“看起来没事”。
+        code, rows = run_block(
+            self.block + '\nrecord after-probe PASSED "哨兵"\n',
+            {"MODLATTICE_REQUIRE_P0_ENV": "1",
+             "PATH": os.pathsep.join([str(self.bindir), os.environ["PATH"]]),
+             "REAL_PY": sys.executable,
+             "STUB_JSON": '{"status": "BLOCKED"}', "STUB_EXIT": "1"},
+            cwd=self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual([row[0] for row in rows], ["p0-environment", "after-probe"])
+
+    def test_failed_probe_is_recorded_failed_not_silently_downgraded(self):
+        _, rows = self.run_p0(json_text='{"status": "FAILED", "checks": []}', exit_code="1")
+        self.assertEqual([row[0] for row in rows], ["p0-environment"])
+        self.assertEqual(rows[0][1], "FAILED", "真实失败不得被改成 BLOCKED 放过")
+
+    def test_all_green_probe_is_the_only_passed_path(self):
+        _, rows = self.run_p0(json_text='{"status": "PASSED", "checks": []}', exit_code="0")
+        self.assertEqual(rows[0][:2], ["p0-environment", "PASSED"])
+
+    def test_unreadable_probe_output_blocks_and_never_passes(self):
+        for text, exit_code in (("", "0"), ("不是 JSON", "2")):
+            with self.subTest(text=text, exit_code=exit_code):
+                code, rows = self.run_p0(json_text=text, exit_code=exit_code)
+                self.assertEqual(code, 0, "预检崩掉也不得把门禁点断")
+                self.assertEqual([row[0] for row in rows], ["p0-environment"])
+                self.assertEqual(rows[0][1], "BLOCKED", "读不到 status 就当通过是假绿")
+                self.assertIn("status=UNKNOWN", rows[0][2])
+
+    def test_self_contradictory_probe_is_not_taken_as_passed(self):
+        # 自称 PASSED 却非零退出：两者相互矛盾，不能拿其中宽松的一条放行。
+        _, rows = self.run_p0(json_text='{"status": "PASSED", "checks": []}', exit_code="3")
+        self.assertEqual([row[0] for row in rows], ["p0-environment"])
+        self.assertNotEqual(rows[0][1], "PASSED", "退出码与 status 矛盾时必须拦住 PASSED")
+        self.assertIn(rows[0][1], {"FAILED", "BLOCKED"})
 
 
 if __name__ == "__main__":

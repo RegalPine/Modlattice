@@ -42,10 +42,18 @@ if [[ ${MODLATTICE_REQUIRE_P0_ENV:-0} == 1 ]]; then
     # 改为捕获退出码、按其 JSON status 三态记录；FAILED 交由末尾 acceptance-manifest 收敛为总门禁失败。
     set +e
     python3 scripts/environment-check.py | tee target/gate/environment.json
+    env_exit=${PIPESTATUS[0]}
     set -e
     env_status=$(python3 -c "import json;print(json.load(open('target/gate/environment.json'))['status'])" 2>/dev/null || echo UNKNOWN)
     case "${env_status}" in
-        PASSED) record p0-environment PASSED '完整 P0 环境预检全项通过' ;;
+        PASSED)
+            # status 与退出码必须相互印证：预检自称全项通过却非零退出，说明它自己没跑成，
+            # 不能只信 JSON 就记 PASSED（`test_gate_recorders.py` 对该矛盾行实测拦得住）。
+            if [[ ${env_exit} -eq 0 ]]; then
+                record p0-environment PASSED '完整 P0 环境预检全项通过'
+            else
+                record p0-environment FAILED "预检 status=PASSED 但退出码 ${env_exit}（自相矛盾，不予放行）"
+            fi ;;
         FAILED) record p0-environment FAILED '完整 P0 环境预检存在失败项（详见 target/gate/environment.json）' ;;
         *) record p0-environment BLOCKED "完整 P0 环境预检存在未执行／阻塞项（status=${env_status}）" ;;
     esac
